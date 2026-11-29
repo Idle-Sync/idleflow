@@ -316,7 +316,9 @@ save_unfinished() {
   git -C "$p" add -u -- . ':(exclude).idleflow-run' || unsaved "$tid" "$p"
   # the new files the globs cover: every untracked file less those `outside` names, as resume's check reads them
   new="$(git -C "$p" ls-files -o --exclude-standard -z 2>/dev/null | tr '\0' '\n' | grep -v '^\.idleflow-run/' || true)"
-  outside="$(printf '%s\n' "$new" | awk 'NF' | tr '\n' '\0' | idleflow_rt outside "$owned" 2>/dev/null || true)"
+  # a matcher that fails would make every new file look owned, so the save stops instead
+  outside="$(printf '%s\n' "$new" | awk 'NF' | tr '\n' '\0' | idleflow_rt outside "$owned")" ||
+    { echo "resume: the glob matcher failed on $tid's new files" >&2; unsaved "$tid" "$p"; }
   while IFS= read -r f; do git -C "$p" add -- ":(literal)$f" || unsaved "$tid" "$p"; done < <(
     awk 'NR == FNR { if (NF) skip[$0] = 1; next } NF && !($0 in skip)' <(printf '%s\n' "$outside") <(printf '%s\n' "$new"))
   git -C "$p" diff --cached --quiet && return 1
