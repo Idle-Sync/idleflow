@@ -37,7 +37,8 @@
 #   run.sh wait <task-id> <job>           -> waits for a job again, the same way
 #   run.sh stop <task-id> <job>           -> ends a job and every process it started
 #   run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
-#   run.sh set <key> <json>               -> sets a value in run.json (dotted keys ok)
+#   run.sh set <key> <json>               -> sets a value in run.json (dotted keys ok); never a task's approval
+#   run.sh approved <task-id>             -> marks the task approved at its branch's current commit, the one merge takes
 #   run.sh inc <key> [n]                  -> adds n (default 1) to a counter in run.json
 #   run.sh plan-field <task-id> <key>     -> one field of the task's plan section (blocked_until, model, ...), empty when missing
 #   run.sh plan-check                     -> checks plan.md before anyone builds: every file a task's entry points or
@@ -1667,7 +1668,31 @@ JSON
     ;;
   set)
     key="${1:?key}"; val="${2:?json value}"; active_id >/dev/null
+    # an approval names the commit it approved, so it is written only by `approved`, with that commit;
+    # a whole task, or every task, is never written at once, since that could carry one
+    case "$key" in tasks|tasks.*) case "${key#tasks}" in ""|.*.*) ;; *) echo "set: write one field of a task (tasks.<id>.<field>), never the whole task" >&2; exit 1;; esac;; esac
+    [ "$key" != tasks ] || { echo "set: write one field of a task (tasks.<id>.<field>), never every task" >&2; exit 1; }
+    case "$key" in .*|*.|*..*) echo "set: '$key' has an empty part" >&2; exit 1;; esac
+    case "$key" in tasks.*.status|tasks.*.approved_sha)
+      case "$key:$(printf '%s' "$val" | tr -d ' ')" in
+        *.status:'"approved"'|*.approved_sha:*) echo "set: a task is approved with run.sh approved <task-id>, which records the commit its reviewers saw" >&2; exit 1;;
+      esac;;
+    esac
     idleflow_rt set "$ACTIVE/run.json" "$key" "$val"
+    # any other status takes the approval back
+    case "$key" in tasks.*.status)
+      case "$(idleflow_rt get "$ACTIVE/run.json" "${key%.status}.approved_sha" 2>/dev/null || true)" in ""|null) ;;
+        *) idleflow_rt set "$ACTIVE/run.json" "${key%.status}.approved_sha" null;; esac;;
+    esac
+    ;;
+  approved)
+    # The task's reviewers approved what its branch holds now: the status and that commit are written
+    # together, and `merge` merges exactly that commit or refuses.
+    tid="${1:?task-id}"; check_task_id "$tid"; id="$(active_id)"
+    sha="$("${G[@]}" rev-parse -q --verify "refs/heads/idleflow/$id/$tid^{commit}")" || { echo "approved: $tid has no branch idleflow/$id/$tid" >&2; exit 1; }
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"approved"'
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" "\"$sha\""
+    echo "approved $tid at ${sha:0:12}"
     ;;
   inc)
     key="${1:?key}"; n="${2:-1}"; active_id >/dev/null
@@ -1963,6 +1988,12 @@ JSON
     # the "never merge an unapproved task" rule, enforced here and not only in the prompt
     st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
     [ "$st" = "approved" ] || { echo "refusing to merge $tid: status is '${st:-unset}', not approved" >&2; exit 4; }
+    # and what merges is the commit that was approved: anything that reached the branch since was
+    # neither gated nor reviewed
+    asha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.approved_sha" 2>/dev/null || true)"
+    now="$("${G[@]}" rev-parse -q --verify "refs/heads/$br^{commit}" || true)"
+    case "$asha" in ""|null) echo "refusing to merge $tid: its approval names no commit (approve it with run.sh approved $tid after its reviews)" >&2; exit 4;; esac
+    [ "$asha" = "$now" ] || { echo "refusing to merge $tid: its branch is at ${now:0:12}, not at ${asha:0:12}, the commit its reviewers approved; gate and review it again" >&2; exit 4; }
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos
     # often check every subject in CI); the ids live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
