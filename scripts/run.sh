@@ -10,8 +10,11 @@
 #   run.sh services start                 -> runs the approved `services_start:` command once, from the main checkout, then
 #                                            the check again for up to SERVICES_START_SECONDS while they come up; exit 1 when
 #                                            they are still down (unavailable here), 7 unapproved. Records what it ran
-#   run.sh resume [--park] <run-id>       -> makes a stopped run active again from its locked plan: its merged tasks
-#                                            stay merged, every other task starts afresh from the branch as it is now
+#   run.sh resume [--park] [--save-work] <run-id> -> makes a stopped run active again from its locked plan: merged
+#                                            tasks stay merged, a task with commits of its own goes on from merge, gate
+#                                            or build (tasks.<id>.resume_at), rebased when the branch moved on; the rest
+#                                            start afresh. --save-work commits a task worktree's uncommitted work first
+#   run.sh wt add <task-id> --keep        -> the worktree of a task a resume kept, on its branch as it is (its base kept)
 #   run.sh wt add <task-id> [base-ref]    -> creates the task's worktree and branch, records its base sha, runs the approved
 #                                            worktree_setup there (exit 6: setup failed, 7: not approved, 8: the plan
 #                                            marks it blocked_until a revision, 9: its from: names work that cannot
@@ -290,6 +293,94 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
 check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
+# A task's reviews, gate result and (with `report`) report, moved aside as <name>.<n>.md, when the
+# build they judged is gone or its commits were rewritten
+task_records_aside() {
+  local rel
+  for rel in "review/$1-correct.md" "review/$1-conform.md" "review/$1-design.md" "review/$1-api.md" "review/$1-security.md" "review/$1-ux.md" "tasks/$1/gate.json" ${2:+"tasks/$1/report.md"}; do
+    [ ! -f "$ACTIVE/$rel" ] || bash "$0" keep --move "$rel" >/dev/null
+  done
+}
+# resume --save-work: what the task's implementer left uncommitted when the run stopped (changes to
+# tracked files, new files inside its globs) becomes one commit on its branch, so it goes on from there.
+# Returns 0 only when it committed something.
+unsaved() { # unsaved <task-id> <worktree>: a save that failed stops the resume before the worktree goes
+  echo "resume: $1's uncommitted work could not be committed (git's words above); it is still in $(native_path "$2"), and nothing else was changed for $1" >&2
+  exit 1
+}
+save_unfinished() {
+  local tid="$1" p owned subject new outside
+  p="$(wt_path "$tid")"; [ -d "$p" ] || return 1
+  owned="$(idleflow_rt get "$ACTIVE/ownership.json" "tasks.$tid.owns" 2>/dev/null || true)"
+  case "$owned" in "["*) ;; *) owned='["*"]';; esac
+  git -C "$p" add -u -- . ':(exclude).idleflow-run' || unsaved "$tid" "$p"
+  # the new files the globs cover: every untracked file less those `outside` names, as resume's check reads them
+  new="$(git -C "$p" ls-files -o --exclude-standard -z 2>/dev/null | tr '\0' '\n' | grep -v '^\.idleflow-run/' || true)"
+  # a matcher that fails would make every new file look owned, so the save stops instead
+  outside="$(printf '%s\n' "$new" | awk 'NF' | tr '\n' '\0' | idleflow_rt outside "$owned")" ||
+    { echo "resume: the glob matcher failed on $tid's new files" >&2; unsaved "$tid" "$p"; }
+  while IFS= read -r f; do git -C "$p" add -- ":(literal)$f" || unsaved "$tid" "$p"; done < <(
+    awk 'NR == FNR { if (NF) skip[$0] = 1; next } NF && !($0 in skip)' <(printf '%s\n' "$outside") <(printf '%s\n' "$new"))
+  git -C "$p" diff --cached --quiet && return 1
+  case "$(commit_style)" in
+    plain) subject="Save the unfinished work the run stopped with";;
+    *) subject="chore: save the unfinished work the run stopped with";;
+  esac
+  # --no-verify: the work is unfinished, so the repo's hooks may well refuse it; the gate runs later
+  git -C "$p" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" -m "Task: $tid" >/dev/null || unsaved "$tid" "$p"
+  echo "[idleflow] resume: saved $tid's uncommitted work as $(git -C "$p" rev-parse --short HEAD) on its branch" >&2
+}
+# Where a stopped task goes on from, printed: `merge` (approved, and its commits still sit on the
+# branch as it is), `gate` (built: its report says done; gate it, and review what has no current
+# review), `build` (commits of its own but no finished build: its implementer goes on from them);
+# otherwise the reason it starts afresh, or nothing when it has no commits of its own. A branch the
+# run's branch moved past is rebased onto it first; that rewrites the commits, so their gate result
+# and reviews are moved aside.
+resume_task() {
+  local tid="$1" rid="$2" br base head tmp verdict st f
+  br="idleflow/$rid/$tid"
+  base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
+  "${G[@]}" show-ref -q --verify "refs/heads/$br" || return 0
+  case "$base" in ""|null) return 0;; esac
+  "${G[@]}" merge-base --is-ancestor "$base" "$br" 2>/dev/null || { echo "its branch no longer starts from its base"; return 0; }
+  [ "$("${G[@]}" rev-list --count "$base..$br")" -gt 0 ] || return 0
+  # a build its reviewers rejected was judged wrong: keeping it would only meet the same verdict
+  for f in correct conform design api security ux; do
+    f="$ACTIVE/review/$tid-$f.md"; [ -f "$f" ] || continue
+    verdict="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r')"
+    [ "$verdict" != reject ] || { echo "its reviews rejected the build"; return 0; }
+  done
+  head="$("${G[@]}" rev-parse HEAD)"
+  if [ "$base" != "$head" ]; then
+    # the commits are about to be rewritten onto the branch as it is, so what judged them goes first;
+    # a resume stopped after the rebase finds the branch on HEAD and records the base the same way
+    task_records_aside "$tid"
+    [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" != approved ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+    if ! "${G[@]}" merge-base --is-ancestor "$head" "$br"; then
+      tmp="$(wt_path "_resume-$tid")"
+      "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune
+      "${G[@]}" worktree add -q "$tmp" "$br" >/dev/null 2>&1 || { echo "its branch could not be checked out to bring it up to date"; return 0; }
+      if git -C "$tmp" ${IDENTITY[@]+"${IDENTITY[@]}"} rebase -q --onto "$head" "$base" >/dev/null 2>&1; then
+        "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune
+      else
+        git -C "$tmp" rebase --abort >/dev/null 2>&1 || true
+        "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune
+        echo "its commits no longer apply to the branch as it is now"; return 0
+      fi
+    fi
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$head\""
+    [ "$("${G[@]}" rev-list --count "$head..$br")" -gt 0 ] || { echo "the branch as it is now already holds its changes"; return 0; }
+  fi
+  st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
+  if [ "$st" = approved ]; then echo merge; return 0; fi
+  if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
+    echo gate
+  else
+    # a report of a build that did not finish says nothing of the commits the implementer goes on with
+    [ ! -f "$ACTIVE/tasks/$tid/report.md" ] || bash "$0" keep --move "tasks/$tid/report.md" >/dev/null
+    echo build
+  fi
+}
 # The style of the last 50 commit subjects, as "<conventional|plain><TAB><evidence>", or nothing
 # when there are fewer than 10 or no style covers 80% of them.
 history_commit_style() {
@@ -1498,14 +1589,23 @@ JSON
     case "$sub" in
       add)
         id="$(active_id)"
-        tid="${1:?task-id}"; check_task_id "$tid"; base="${2:-$(idleflow_rt get "$ACTIVE/run.json" base)}"
+        tid="${1:?task-id}"; check_task_id "$tid"; keep=""
+        # --keep: a task a resume kept goes on from its branch as it is, from the base it records
+        if [ "${2:-}" = --keep ]; then
+          keep=1; base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
+          "${G[@]}" show-ref -q --verify "refs/heads/idleflow/$id/$tid" && [ -n "$base" ] && [ "$base" != null ] ||
+            { echo "wt add: $tid has no branch and base of its own to keep; add it without --keep" >&2; exit 1; }
+          # resume released the stopped run's port claims, so a kept task claims ports afresh
+          for pf in port port_api port_db; do idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.$pf" null; done
+        else base="${2:-$(idleflow_rt get "$ACTIVE/run.json" base)}"; fi
         # a task the plan could not finish until an earlier group ran waits for its revision, so it never
         # starts from a section with placeholders in it
         blocked="$(plan_field "$tid" blocked_until)"
         case "$(printf '%s' "$blocked" | tr '[:upper:]' '[:lower:]')" in ""|none) ;; *) echo "wt add: $tid is blocked until a revision ($blocked); have the planner revise its section first, which sets blocked_until: none" >&2; exit 8;; esac
         p="$(wt_path "$tid")"; br="idleflow/$id/$tid"
         from="$(split_from "$tid")"
-        case "$from" in ""|none) from="";; *) split_ready "$tid" "$from" "$id" || exit 9;; esac
+        # a kept sub-task's branch already holds what bring_split brought over
+        case "$from" in ""|none) from="";; *) [ -n "$keep" ] || split_ready "$tid" "$from" "$id" || exit 9;; esac
         "${G[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "base '$base' has no commits yet; commit first (run.sh snapshot)" >&2; exit 1; }
         # a leftover from a crashed run must not make `add` fail, nor a base checkout of an earlier base stay
         "${G[@]}" worktree remove --force "$(wt_path "_base-$tid")" 2>/dev/null || true
@@ -1516,7 +1616,8 @@ JSON
           case "$p" in *"$SUFFIX"/*|*/.idleflow/worktrees/*) rm -rf "$p";; esac
         fi
         mkdir -p "$(dirname "$p")"
-        "${G[@]}" worktree add -B "$br" "$p" "$base" >/dev/null
+        if [ -n "$keep" ]; then "${G[@]}" worktree add "$p" "$br" >/dev/null
+        else "${G[@]}" worktree add -B "$br" "$p" "$base" >/dev/null; fi
         "${G[@]}" config --local "idleflow.worktree.$("${G[@]}" -C "$p" rev-parse --show-toplevel).checkout" "$REPO"
         mkdir -p "$p/.idleflow-run" "$ACTIVE/tasks/$tid"
         echo "$tid" > "$p/.idleflow-run/task-id"
@@ -1536,7 +1637,7 @@ JSON
         # the commit the first tasks branch from is the base a later gate is compared against
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
         [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse "$base")\""
-        [ -z "$from" ] || bring_split "$tid" "$from" "$p" "$id"
+        [ -n "$keep" ] || [ -z "$from" ] || bring_split "$tid" "$from" "$p" "$id"
         run_worktree_setup "$tid" "$p"
         native_path "$p"
         ;;
@@ -2024,11 +2125,16 @@ Task: $tid")
     if [ -f "$ACTIVE/run.json" ] && ! run_has_tasks; then conventions_to_run; fi
     ;;
   resume)
-    park=""; if [ "${1:-}" = --park ]; then park=1; shift; fi
-    # A run that stopped before it finished done (needs-human, a time limit, a run a later `new` parked)
-    # goes on from its locked plan. What it merged is on the branch and stays merged; every other task
-    # starts afresh from the branch as it is now. Everything that can refuse is checked before anything
-    # moves, and a resume that stopped half way is run again the same way.
+    park=""; save=""
+    while :; do
+      case "${1:-}" in --park) park=1; shift;; --save-work) save=1; shift;; *) break;; esac
+    done
+    # A run that stopped before it finished done (needs-human, a time limit, a usage limit, a run a later
+    # `new` parked) goes on from its locked plan, and each task from where it stopped: what merged stays
+    # merged, and a task whose branch holds commits of its own keeps them (resume_task says how). Only a
+    # task with nothing of its own, one its reviews rejected, or one whose commits no longer apply to the
+    # branch starts afresh. Everything that can refuse is checked before anything moves, and a resume
+    # that stopped half way is run again the same way.
     rid="${1:-}"
     case "$rid" in ""|active|*/*|.*) echo "resume: '$rid' is not a run id" >&2; exit 1;; esac
     if [ -f "$ACTIVE/run.json" ] && [ "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)" = "$rid" ]; then src="$ACTIVE"; else src="$RUNS/$rid"; fi
@@ -2067,7 +2173,12 @@ Task: $tid")
           dirty="$(awk 'NR == FNR { if (NF) skip[$0] = 1; next } NF && !($0 in skip) && ++n <= 3' <(printf '%s\n' "$outside") <(printf '%s\n' "$new"))"
         fi
         if [ -n "$dirty" ]; then
-          echo "resume: $(native_path "$p") holds work of $tid that is not committed ($(printf '%s' "$dirty" | tr '\n' ' ')); commit or discard it first" >&2; exit 1
+          # the task's own worktree holds what its implementer was writing when the run stopped; a base
+          # checkout holds nothing of the task's, so its leftovers are never saved
+          [ -n "$save" ] && [ "$p" = "$(wt_path "$tid")" ] && continue
+          echo "resume: $(native_path "$p") holds work of $tid that is not committed ($(printf '%s' "$dirty" | tr '\n' ' ')); commit or discard it first${save:+ (leftovers in a base checkout are never saved)}" >&2
+          [ -n "$save" ] || [ "$p" != "$(wt_path "$tid")" ] || echo "resume: or keep it as the task's unfinished work: bash \"$0\" resume --save-work $rid commits it on the task's branch" >&2
+          exit 1
         fi
       done
     done
@@ -2077,15 +2188,23 @@ Task: $tid")
     else park_active "resume: the active run, which resuming $rid would park," "$park" "If that run is over (where ps cannot tell whose a pid is, as on Git Bash), park it anyway: bash \"$0\" resume --park $rid"; mv "$src" "$ACTIVE"; fi
     # this idleflow carries the run on, so it is the version the run records
     idleflow_rt set "$ACTIVE/run.json" plugin_version "$(json_str "$(plugin_version)")"
-    merged=""; again=""; split=""
+    merged=""; again=""; split=""; goon=""
     for tid in $tids; do
       t_merge="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.t_merge" 2>/dev/null || true)"
       case "$t_merge" in ""|null) ;; *) merged="$merged $tid"; continue;; esac
       if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = split ]; then split="$split $tid"; continue; fi
+      # saved work is a change no report, gate or review has seen: the build is unfinished again
+      if [ -n "$save" ] && save_unfinished "$tid"; then
+        task_records_aside "$tid" report
+        [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" != approved ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+      fi
       for p in "$(wt_path "$tid")" "$(wt_path "_base-$tid")"; do
         [ -d "$p" ] && { "${G[@]}" worktree remove --force "$p" 2>/dev/null || true; }
       done
       "${G[@]}" worktree prune
+      why="$(resume_task "$tid" "$rid")"
+      case "$why" in
+        merge|gate|build) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.resume_at" "\"$why\""; goon="$goon $tid ($why)"; continue;; esac
       # commits the branch holds beyond the run's branch keep a name of their own, never one in use;
       # a branch with none of its own is simply reset by the next `wt add`
       br="idleflow/$rid/$tid"
@@ -2095,11 +2214,9 @@ Task: $tid")
         "${G[@]}" branch -q -m "$br" "$kept"
       fi
       # its reviews, report and gate result were of the build that is gone
-      for rel in "review/$tid-correct.md" "review/$tid-conform.md" "review/$tid-design.md" "review/$tid-api.md" "review/$tid-security.md" "review/$tid-ux.md" "tasks/$tid/report.md" "tasks/$tid/gate.json"; do
-        [ ! -f "$ACTIVE/$rel" ] || bash "$0" keep --move "$rel" >/dev/null
-      done
+      task_records_aside "$tid" report
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid" '{}'
-      again="$again $tid"
+      again="$again $tid${why:+ ($why)}"
     done
     # the stopped run's port claims go; the tasks built again take new ones
     release_ports
@@ -2112,7 +2229,7 @@ Task: $tid")
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
     idleflow_rt set "$ACTIVE/run.json" finished null
     idleflow_rt set "$ACTIVE/run.json" status '"building"'
-    echo "resumed $rid: merged:${merged:- none}; to build again:${again:- none}; split:${split:- none} (tasks the run never started are built as planned)"
+    echo "resumed $rid: merged:${merged:- none}; to go on:${goon:- none}; to build again:${again:- none}; split:${split:- none} (tasks the run never started are built as planned)"
     ;;
   ci)
     sub="${1:-}"; job="${2:-}"; id="$(active_id)"
