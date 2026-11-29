@@ -44,6 +44,9 @@
 #                                            acceptance name is in its owns: or shared_files, and no owns: glob covers a
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
+#   run.sh rereview <task-id> --start     -> records the task's head before a fix round
+#   run.sh rereview <task-id>             -> after the fix round, one line per reviewer: `run <kind> — <why>` or `keep
+#                                            <kind> — ...` (its approval stands, recorded in tasks.<id>.kept_reviews)
 #   run.sh commit-style                   -> the subject style commits follow here, conventional or plain: commit_format,
 #                                            else the style of the repo's history, else conventional
 #   run.sh extract <task-id>              -> the task's plan extract: the plan's Stack & style constraints and Interfaces
@@ -469,7 +472,7 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 gen_settings() {
   local k v
   for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log shared_files generated_docs \
-           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain while_waiting; do
+           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain while_waiting rereview; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
   [ -f "$PROJECT_CONF" ] && bash "$0" custom list 2>/dev/null | grep -v '^instructions:\|^replaced:' | sed 's/^/- `/; s/=/`: /'
@@ -1850,6 +1853,89 @@ JSON
   commit-style)
     commit_style
     ;;
+  rereview)
+    # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
+    # always do; an approving one only when the fix touched its area, or when the fix is large or spread
+    # beyond the files the findings named (or `rereview: all`), since then every area may have moved.
+    # Each approval that stands is recorded with the commit it saw.
+    tid="${1:?task-id}"; check_task_id "$tid"; active_id >/dev/null
+    p="$(wt_path "$tid")"; [ -d "$p" ] || { echo "rereview: $tid has no worktree" >&2; exit 1; }
+    if [ "${2:-}" = --start ]; then
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""; exit 0
+    fi
+    since="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fix_base" 2>/dev/null || true)"
+    case "$since" in ""|null) echo "rereview: no fix round started for $tid (run.sh rereview $tid --start before it)" >&2; exit 1;; esac
+    git -C "$p" merge-base --is-ancestor "$since" HEAD 2>/dev/null || { echo "rereview: $tid's commits were rewritten since the fix round began; review it all again" >&2; exit 1; }
+    # every choice below errs towards running a reviewer: a needless run costs tokens, a wrong keep
+    # lets a change merge that its reviewer never saw
+    gd=(git -c core.quotePath=false -C "$p" diff --no-renames)
+    changed="$("${gd[@]}" --name-only "$since" HEAD -- . ':(exclude).idleflow-run')"
+    lines="$("${gd[@]}" --numstat "$since" HEAD -- . ':(exclude).idleflow-run' | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2) } END { print n + 0 }')"
+    kinds=""; rejected=""; named=""; gone=""
+    for k in correct conform design api security ux; do
+      f="$ACTIVE/review/$tid-$k.md"
+      if [ ! -f "$f" ]; then
+        # a reviewer of the task whose current review is missing has nothing that could stand
+        ls "$ACTIVE/review/$tid-$k".[0-9]*.md >/dev/null 2>&1 && { kinds="$kinds $k"; gone="$gone $k"; rejected="$rejected $k"; }
+        continue
+      fi
+      kinds="$kinds $k"
+      # only a plain `approve` can stand; a reject, a damaged file or any other verdict runs again
+      if [ "$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r' | sed 's/ *$//')" != approve ]; then
+        rejected="$rejected $k"
+        # the files the findings point at: each part of a where: entry (split at ->, |, ; and ,) up to
+        # its :<line>, without the quoting around it
+        named="$named$(sed -n 's/^[[:space:]]*where: *//p' "$f" | awk '{ gsub(/ -> |[|;]|, /, "\n"); print }' |
+          sed 's/:[0-9].*//; s/^[[:space:]`(]*//; s/[[:space:]`)]*$//')"$'\n'
+      fi
+    done
+    named_files="$(printf '%s\n' "$changed" | awk 'NR == FNR { if (NF) n[$0] = 1; next } NF && ($0 in n)' <(printf '%s\n' "$named") -)"
+    whole=""
+    if [ "$(conventions_value rereview)" = all ]; then whole="conventions say rereview: all"
+    elif [ "$lines" -gt "${REREVIEW_ALL_LINES:-40}" ]; then whole="the fix changed $lines lines, more than REREVIEW_ALL_LINES (${REREVIEW_ALL_LINES:-40})"
+    elif [ -n "$rejected" ] && [ -n "$changed" ]; then
+      beyond="$(printf '%s\n' "$changed" | awk 'NR == FNR { if (NF) n[$0] = 1; next } NF && !($0 in n)' <(printf '%s\n' "$named_files") - | head -3 | paste -sd ' ' -)"
+      [ -z "$beyond" ] || whole="the fix changed files no finding named ($beyond)"
+    fi
+    # what each changed file is: docs (prose formats only), styles (stylesheets, images, fonts),
+    # markup, theme config (styles and code), and code, which is everything else
+    areas="$(printf '%s\n' "$changed" | awk 'NF { f = tolower($0); sub(/.*\//, "", f); e = (index(f, ".") ? f : ""); sub(/.*\./, "", e)
+      if (e ~ /^(md|markdown|rst|adoc)$/) a["docs"] = 1
+      else if (e ~ /^(css|scss|sass|less|styl|pcss|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot)$/) a["style"] = 1
+      else if (e ~ /^(html?|svg)$/) a["markup"] = 1
+      else if (e ~ /^(jinja2?|j2|hbs|handlebars|mustache|ejs|erb|twig|njk|liquid|jsx|tsx|vue|svelte|astro|mdx)$/) { a["markup"] = 1; a["code"] = 1 }
+      else if (f ~ /^(tailwind|theme|tokens?)[.-]/ || f ~ /tokens?\.json$/) { a["style"] = 1; a["code"] = 1 }
+      else a["code"] = 1 }
+      END { for (k in a) printf "%s ", k }')"
+    # plain markup that gained or lost a script, an event handler or template syntax changed code too
+    if case " $areas " in *" markup "*) true;; *) false;; esac; then
+      if "${gd[@]}" -U0 "$since" HEAD -- ':(icase)*.html' ':(icase)*.htm' ':(icase)*.svg' | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' |
+         grep -iE '<(script|form|iframe|object|embed|base|link|meta)|javascript:|formaction|(^[-+]|[[:space:]/"'"'"'])on[a-z]+[[:space:]]*=|\{\{|\{%|<%|\$\{' >/dev/null; then areas="$areas code "; fi
+    fi
+    has_area() { case " $areas " in *" $1 "*) return 0;; *) return 1;; esac; }
+    for k in $kinds; do
+      why=""
+      case " $gone " in *" $k "*) why="it has no current review";; esac
+      case " $rejected " in *" $k "*) [ -n "$why" ] || why="it did not approve";; esac
+      [ -n "$why" ] || [ -z "$whole" ] || why="$whole"
+      if [ -z "$why" ]; then
+        case "$k" in
+          correct|security|api) has_area code && why="the fix changed code";;
+          design|ux) { has_area style || has_area markup; } && why="the fix changed styles or markup";;
+          conform) has_area docs && why="the fix changed docs";;
+        esac
+      fi
+      if [ -n "$why" ]; then
+        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.kept_reviews.$k" null
+        echo "run $k — $why"
+      else
+        # the commit the standing approval saw is the base of the first round it was kept through
+        saw="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.kept_reviews.$k" 2>/dev/null || true)"
+        case "$saw" in ""|null) saw="$since"; idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.kept_reviews.$k" "\"$since\"";; esac
+        echo "keep $k — its approval of ${saw:0:12} stands; the fix touched nothing it reviews"
+      fi
+    done
+    ;;
   extract)
     # What every agent working on one task reads of the plan: the sections every task is written
     # against, then the task's own section. Other tasks' sections stay out.
@@ -3122,7 +3208,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"
