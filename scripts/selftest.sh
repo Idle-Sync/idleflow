@@ -190,7 +190,7 @@ fi
 check "allows main checkout plan.md while building" '[ "$(guard_rc "$dn/.idleflow/runs/active/plan.md" "$dn")" = "0" ]'
 check "allows root progress.md while building"      '[ "$(guard_rc "$dn/progress.md" "$dn")" = "0" ]'
 check "allows docs/ while building"                 '[ "$(guard_rc "$dn/docs/research/x.md" "$dn")" = "0" ]'
-bash "$RUN" set tasks.T1.status '"approved"'
+bash "$RUN" approved T1 >/dev/null
 check "allows main checkout when not building"      '[ "$(guard_rc "$dn/src/a.txt" "$dn")" = "0" ]'
 bash "$RUN" set tasks.T1.status '"building"'
 # brackets in a glob are literal: framework routes are named [slug].astro, [...id]/+page.svelte
@@ -386,7 +386,7 @@ rm .idleflow/runs/active/review/T1-correct.md .idleflow/runs/active/review/T1-co
 
 echo "--- merge, then a second group gates against its own base"
 check "merge refuses an unapproved task" 'bash "$RUN" merge T1 >/dev/null 2>&1; [ $? -eq 4 ]'
-bash "$RUN" set tasks.T1.status '"approved"'
+bash "$RUN" approved T1 >/dev/null
 mkdir -p "$wt/.pytest_cache" && echo v > "$wt/.pytest_cache/v"
 m="$(bash "$RUN" merge T1 2>"$scratch/merge.err")"
 check "merge stamps the task's merge"     '[[ "$(bash "$RUN" get tasks.T1.t_merge 2>/dev/null)" =~ ^[0-9]{10}$ ]]'
@@ -399,10 +399,9 @@ check "merge keeps the human identity" '[ "$(git log -1 --format=%an)" = "Human"
 bash "$RUN" wt add TL > "$scratch/wl" 2>/dev/null
 check "a task added after a merge branches from it"  '[ "$(bash "$RUN" get tasks.TL.base_sha)" = "$(git rev-parse HEAD)" ] && [ -f "$(cat "$scratch/wl")/src/code.py" ]'
 bash "$RUN" wt rm TL
-bash "$RUN" set tasks.NOPE.status '"approved"'
 check "merge of unknown branch exits 4" 'bash "$RUN" merge NOPE >/dev/null 2>&1; [ $? -eq 4 ]'
-check "guard blocks .claude/settings.json while building" 'bash "$RUN" set tasks.T2.status "\"building\""; r=$(guard_rc "$dn/.claude/settings.json" "$dn"); bash "$RUN" set tasks.T2.status "\"approved\""; [ "$r" = "2" ]'
-check "guard allows gaps.md while building"              'bash "$RUN" set tasks.T2.status "\"building\""; r=$(guard_rc "$dn/.idleflow/runs/active/gaps.md" "$dn"); bash "$RUN" set tasks.T2.status "\"approved\""; [ "$r" = "0" ]'
+check "guard blocks .claude/settings.json while building" 'bash "$RUN" set tasks.T2.status "\"building\""; r=$(guard_rc "$dn/.claude/settings.json" "$dn"); bash "$RUN" approved T2 >/dev/null; [ "$r" = "2" ]'
+check "guard allows gaps.md while building"              'bash "$RUN" set tasks.T2.status "\"building\""; r=$(guard_rc "$dn/.idleflow/runs/active/gaps.md" "$dn"); bash "$RUN" approved T2 >/dev/null; [ "$r" = "0" ]'
 printf 'docs/\n' >> .git/info/exclude; mkdir -p docs; echo n > docs/new.md
 check "snapshot skips a docs/ ignored only in info/exclude" 'bash "$RUN" snapshot >/dev/null 2>&1; ! git ls-files --error-unmatch docs/new.md >/dev/null 2>&1'
 rm -f docs/new.md; grep -vxF 'docs/' .git/info/exclude > "$scratch/exclude"; cp "$scratch/exclude" .git/info/exclude
@@ -411,12 +410,19 @@ check "snapshot skips an ignored docs/ and says so" 'bash "$RUN" snapshot 2>&1 >
 rm -f docs/new.md; sed -i '/^docs\/$/d' .gitignore; git add .gitignore; commit -m "unignore docs"
 wt2="$(bash "$RUN" wt add T2 HEAD)"
 bash "$RUN" own T2 '["src/**"]'
-bash "$RUN" set tasks.T2.status '"approved"'
+bash "$RUN" approved T2 >/dev/null
 ( cd "$wt2" && printf '1\n2\n3\n4\n5\n' > src/second.py && git add src/second.py && commit -m "T2: second" )
 g2="$(bash "$RUN" gate T2)"
 check "T2 gate sees only T2 lines (5)" 'echo "$g2" | has "\"total\":5,"'
-check "merge conflict exits 3"         '( cd "$wt2" && printf "changed\n" > src/code.py && git add src/code.py && commit -m "T2: change" ); printf "other\n" > src/code.py; git add -A; commit -m main-change; bash "$RUN" merge T2 >/dev/null 2>&1; [ $? -eq 3 ]'
+check "merge conflict exits 3"         '( cd "$wt2" && printf "changed\n" > src/code.py && git add src/code.py && commit -m "T2: change" ); printf "other\n" > src/code.py; git add -A; commit -m main-change; bash "$RUN" approved T2 >/dev/null; bash "$RUN" merge T2 >/dev/null 2>&1; [ $? -eq 3 ]'
 check "conflict left no MERGE_HEAD"    '[ ! -f .git/MERGE_HEAD ]'
+check "a task is approved only through approved, which records its branch's commit" '! bash "$RUN" set tasks.T2.status "\"approved\"" 2>/dev/null && ! bash "$RUN" set tasks.T2.approved_sha "\"x\"" 2>/dev/null && ! bash "$RUN" set tasks.T2 "{\"status\":\"approved\"}" 2>/dev/null && ! bash "$RUN" set tasks.T2. "\"x\"" 2>/dev/null && ! bash "$RUN" set tasks '{}' 2>/dev/null && [ "$(bash "$RUN" approved T2)" = "approved T2 at $(git rev-parse --short=12 "idleflow/$(bash "$RUN" get id)/T2")" ] && [ "$(bash "$RUN" get tasks.T2.approved_sha)" = "$(git rev-parse "idleflow/$(bash "$RUN" get id)/T2")" ] && ! bash "$RUN" approved NOPE 2>/dev/null'
+( cd "$wt2" && echo late > src/late.py && git add src/late.py && commit -m "a late change" )
+out="$(bash "$RUN" merge T2 2>&1)"; rc=$?
+check "merge refuses a branch that moved since its approval, and merges nothing" '[ "$rc" = 4 ] && echo "$out" | has -F "not at" && echo "$out" | has -F "the commit its reviewers approved; gate and review it again" && ! git log --format=%s | has -x "a late change"'
+bash "$RUN" set tasks.T2.status '"building"'
+check "any other status takes the approval back" 'case "$(bash "$RUN" get tasks.T2.approved_sha 2>/dev/null)" in ""|null) true;; *) false;; esac'
+check "the procedure approves a task with approved" 'has -F "\`bash \"\$RUN\" approved <id>\`" "$HERE/../commands/feature.md" && ! has -F "status '"'"'\"approved\"'"'"'" "$HERE/../commands/feature.md"'
 
 echo "--- finish, then worktrees can still be removed"
 f="$(bash "$RUN" finish done)"
@@ -593,7 +599,7 @@ pn="$(native "$PWD")"
 check "guard: the main checkout stays blocked while building" '[ "$(guard_rc "$pn/src/keep.py" "$pn")" = "2" ] && [ "$(guard_rc "$pn/.idleflow/conventions.md" "$pn")" = "2" ]'
 st="$(git status --porcelain --untracked-files=all)"
 check "inside worktrees do not dirty the main checkout" '! echo "$st" | has "\.idleflow/worktrees"'
-bash "$RUN" set tasks.T9.status '"approved"'; bash "$RUN" wt rm T9; bash "$RUN" finish done >/dev/null
+bash "$RUN" approved T9 >/dev/null; bash "$RUN" wt rm T9; bash "$RUN" finish done >/dev/null
 sed -i.bak 's#^worktree_setup: .*#worktree_setup: echo boom; exit 3#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
 git add .idleflow/conventions.md && commit -q -m "failing setup"
 bash "$RUN" new failing >/dev/null 2>&1
@@ -629,11 +635,11 @@ cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^shared_files:/d; /^gate:/d; /^preview:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
 git add .idleflow/conventions.md && commit -q -m "no shared files, no gate"
 bash "$RUN" new late-setup >/dev/null 2>&1
-check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[]" ] && [ -z "$(bash "$RUN" get gate)" ]'
+check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\"]" ] && [ -z "$(bash "$RUN" get gate)" ]'
 printf 'shared_files: CHANGELOG.md\ngate: echo gate-ok\npreview: echo preview-ok\n' >> .idleflow/conventions.md
 bash "$RUN" skip preview
 bash "$RUN" snapshot >/dev/null
-check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"CHANGELOG.md\"]" ]'
+check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\",\"CHANGELOG.md\"]" ]'
 check "snapshot gives the run the gate setup committed"     '[ "$(bash "$RUN" get gate)" = "echo gate-ok" ]'
 check "a skipped command stays skipped after snapshot"      '[ -z "$(bash "$RUN" get preview)" ]'
 check "skip refuses a key that is not a command"            '! bash "$RUN" skip mode 2>/dev/null'
@@ -1090,7 +1096,7 @@ check "a slow gate says so"               'echo "$err" | has "^slow: the gate to
 wq="$(bash "$RUN" wt add T3 2>/dev/null)"
 out="$(bash "$RUN" repo-gate T3 --quick 2>/dev/null)"
 check "--quick runs gate_quick in the task" 'echo "$out" | has "^repo gate_quick T3: exit 0" && grep -q quick-ok .idleflow/runs/active/tasks/T3/repo-gate_quick.log'
-( cd "$wq" && git -c user.name=t -c user.email=t@t commit -qam wip --allow-empty ); bash "$RUN" set tasks.T3.status '"approved"'
+( cd "$wq" && git -c user.name=t -c user.email=t@t commit -qam wip --allow-empty ); bash "$RUN" approved T3 >/dev/null
 echo z > src/keep.py; git add src/keep.py; commit -q -m "main moves on"
 out="$(bash "$RUN" repo-gate base 2>/dev/null)"; rc=$?
 check "the base check runs at the recorded base after main moved" '[ "$rc" = 0 ] && echo "$out" | has "^repo gate base: exit 0" && [ ! -d "$(dirname "$wq")/_gate-base" ]'
@@ -1461,7 +1467,7 @@ bash "$RUN" new conventional-commits-with-a-long-slug-name >/dev/null 2>&1
 wc6="$(bash "$RUN" wt add T6 2>/dev/null)"
 ( cd "$wc6" && echo y >> src/keep.py && git add src/keep.py && commit -m "fix: keep y" )
 printf '## Tasks\n\n### T6: keep the y line\n' > .idleflow/runs/active/plan.md
-bash "$RUN" set tasks.T6.status '"approved"'; bash "$RUN" merge T6 >/dev/null 2>&1
+bash "$RUN" approved T6 >/dev/null; bash "$RUN" merge T6 >/dev/null 2>&1
 subjects="$(git log -1 --format=%s HEAD)"; bodies="$(git log -1 --format=%b HEAD)"
 cc_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([A-Za-z0-9_./-]+\))?!?: [^ ]'
 check "the merge commit is a Conventional Commit" '[ "$(echo "$subjects" | grep -Ec "$cc_re")" = 1 ] && [ "$(echo "$subjects" | awk "length > 72" | wc -l | tr -d " ")" = 0 ]'
@@ -1475,7 +1481,7 @@ wc7="$(bash "$RUN" wt add T7 2>/dev/null)"
 git config merge.log true
 # the title comes from the plan, so backticks and $ in it reach the subject as written
 printf '%s\n' '### T70: Not this one' '### T7: Keep the `z` line, not $(z) or $HOME' > .idleflow/runs/active/plan.md
-bash "$RUN" set tasks.T7.status '"approved"'; bash "$RUN" merge T7 >/dev/null 2>&1
+bash "$RUN" approved T7 >/dev/null; bash "$RUN" merge T7 >/dev/null 2>&1
 git config --unset merge.log
 check "a plain merge is a plain sentence with the ids in the body" '[ "$(git log -1 --format=%s HEAD)" = "Merge Keep the \`z\` line, not \$(z) or \$HOME" ] && git log -1 --format=%b HEAD | has -x "Task: T7" && git log -1 --format=%b HEAD | has "^Run: "'
 check "the ids stay trailers when merge.log is set" '[ "$(git log -1 --format="%(trailers:key=Run,valueonly,separator=)" HEAD)" = "$(bash "$RUN" get id)" ]'
@@ -1550,12 +1556,48 @@ bash "$RUN" rereview T1 --start; ( cd "$wf" && git commit -q --amend -m "small, 
 check "rereview refuses once the commits were rewritten since the round began" '! bash "$RUN" rereview T1 2>"$scratch/rr.err" && has -F "were rewritten since the fix round began" "$scratch/rr.err"'
 check "the procedure re-runs only what rereview names after an edit round" 'has -F "first \`bash \"\$RUN\" rereview <id> --start\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
 bash "$RUN" wt rm T1; bash "$RUN" finish "done" >/dev/null
+echo "--- asking and care modes, blitz and the debt file"
+bash "$RUN" new modes >/dev/null 2>&1
+cp .idleflow/conventions.md "$d-conv-md.bak"
+grep -v -E '^(asking|care):' "$d-conv-md.bak" > .idleflow/conventions.md
+out="$(bash "$RUN" modes)"
+check "with no asking: or care: line both modes are normal, and the run records them" '[ "$out" = "$(printf "asking: normal\ncare: normal")" ] && [ "$(bash "$RUN" get asking)" = normal ] && [ "$(bash "$RUN" get care)" = normal ]'
+printf 'asking: sideways\ncare: strict\n' >> .idleflow/conventions.md
+out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
+check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
+out="$(bash "$RUN" modes --care blitz --asking autopilot)"
+check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
+cp "$d-conv-md.bak" .idleflow/conventions.md && rm -f "$d-conv-md.bak"
+bash "$RUN" modes --care blitz >/dev/null
+from="$(git symbolic-ref --short HEAD)"
+# the fixture's conventions differ from what it committed; blitz needs a clean checkout
+git stash -q
+echo dirty >> src/keep.py
+check "blitz refuses a checkout with uncommitted changes" '! bash "$RUN" blitz 2>/dev/null && [ "$(git symbolic-ref --short HEAD)" = "$from" ]'
+git checkout -q -- src/keep.py
+br="$(bash "$RUN" blitz)"
+check "blitz builds on a branch of its own, and says so again when already on it" '[ "$br" = "idleflow/$(bash "$RUN" get id)/blitz" ] && [ "$(git symbolic-ref --short HEAD)" = "$br" ] && [ "$(bash "$RUN" blitz)" = "$br" ] && [ "$(bash "$RUN" get blitz_branch)" = "$br" ]'
+git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
+bash "$RUN" modes >/dev/null
+check "blitz refuses a run that is not a blitz run" '! bash "$RUN" blitz 2>/dev/null'
+check "with no debt file nothing is open" '[ "$(bash "$RUN" debt)" = 0 ] && bash "$RUN" doctor | has -x "ok debt: no open entries"'
+cp "$HERE/../templates/debt.md" debt.md
+check "the template's example is no entry" '[ "$(bash "$RUN" debt)" = 0 ]'
+printf '\n## No test for the export\n- where: src/keep.py\n\n## Errors swallowed\n- where: src/keep.py\n' >> debt.md
+check "the debt file counts its entries, and the doctor reports them" '[ "$(bash "$RUN" debt)" = 2 ] && bash "$RUN" doctor | has "^warn debt: 2 open entries in debt.md" && [ "$(bash "$RUN" path --relative debt)" = debt.md ]'
+printf '\n```\n## inside a fence\n```\n' >> debt.md
+check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
+rm -f debt.md
+bash "$RUN" finish "done" >/dev/null
+check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a \`care: blitz\` run" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
+check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
+check "conformance lets a debt fix remove its own entry, and checks a split sub-task's tests-first order after its bring-over" 'has -F "a task whose notes in the plan say \`fixes debt: \"<heading>\"\` may remove that entry" "$HERE/../agents/review-conform.md" && has -F "its first commit is the one \`wt add\` made to bring over the split task" "$HERE/../agents/review-conform.md"'
 
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
-printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n' > .idleflow/runs/active/plan.md
-bash "$RUN" set tasks.T1.status '"approved"'; bash "$RUN" merge T1 >/dev/null 2>&1
+printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n\n### T8: eight\n\n### T9: nine\n' > .idleflow/runs/active/plan.md
+bash "$RUN" approved T1 >/dev/null; bash "$RUN" merge T1 >/dev/null 2>&1
 # tasks that stopped at different points: T4 mid-build, T5 and T6 built, all from the base before
 # the branch moved on; T5's file is then written differently on the branch, so its commits no longer apply
 wr4="$(bash "$RUN" wt add T4 2>/dev/null)"; ( cd "$wr4" && echo f4 > src/t4.py && git add src/t4.py && commit -m "four" )
@@ -1563,7 +1605,7 @@ wr5="$(bash "$RUN" wt add T5 2>/dev/null)"; ( cd "$wr5" && echo f5 > src/t5.py &
 wr6="$(bash "$RUN" wt add T6 2>/dev/null)"; ( cd "$wr6" && echo f6 > src/t6.py && git add src/t6.py && commit -m "six" )
 t4_sha="$(git -C "$wr4" rev-parse HEAD)"; t5_sha="$(git -C "$wr5" rev-parse HEAD)"; old_base="$(bash "$RUN" get tasks.T6.base_sha)"
 mkdir -p .idleflow/runs/active/tasks/T6; printf 'task: T6\nstatus: done\n' > .idleflow/runs/active/tasks/T6/report.md; echo '{}' > .idleflow/runs/active/tasks/T6/gate.json
-printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md; bash "$RUN" set tasks.T6.status '"approved"'
+printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md; bash "$RUN" approved T6 >/dev/null
 mkdir -p .idleflow/runs/active/tasks/T4; printf 'task: T4\nstatus: blocked\n' > .idleflow/runs/active/tasks/T4/report.md
 echo main5 > src/t5.py && git add src/t5.py && commit -m "t5 on the branch"
 wr2="$(bash "$RUN" wt add T2 2>/dev/null)"; ( cd "$wr2" && echo r2 >> src/keep.py && git add src/keep.py && commit -m "keep r2" )
@@ -1572,12 +1614,19 @@ wr3="$(bash "$RUN" wt add T3 2>/dev/null)"; ( cd "$wr3" && echo f3 > src/t3.py &
 printf 'verdict: reject\nremedy: rebuild\n' > .idleflow/runs/active/review/T3-correct.md
 # T7 was approved, but its implementer had more in the worktree when the run stopped
 wr7="$(bash "$RUN" wt add T7 2>/dev/null)"; ( cd "$wr7" && echo f7 > src/t7.py && git add src/t7.py && commit -m "seven" )
-bash "$RUN" set tasks.T7.status '"approved"'; printf 'verdict: approve\n' > .idleflow/runs/active/review/T7-correct.md
-t2_sha="$(git -C "$wr2" rev-parse HEAD)"; bash "$RUN" set tasks.T2.status '"approved"'
+bash "$RUN" approved T7 >/dev/null; printf 'verdict: approve\n' > .idleflow/runs/active/review/T7-correct.md
+t2_sha="$(git -C "$wr2" rev-parse HEAD)"; bash "$RUN" approved T2 >/dev/null
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-correct.md
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-api.md
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-security.md
 echo "- a test — fails — \"x\" — T2 base job 1" > .idleflow/runs/active/known-failures.md
+# T8 got a commit after its approval; T9 was approved by an idleflow whose approvals named no commit
+wr8="$(bash "$RUN" wt add T8 2>/dev/null)"; ( cd "$wr8" && echo f8 > src/t8.py && git add src/t8.py && commit -m "eight" )
+printf 'verdict: approve\n' > .idleflow/runs/active/review/T8-correct.md; bash "$RUN" approved T8 >/dev/null
+( cd "$wr8" && echo late >> src/t8.py && git add src/t8.py && commit -m "eight, after its review" )
+wr9="$(bash "$RUN" wt add T9 2>/dev/null)"; ( cd "$wr9" && echo f9 > src/t9.py && git add src/t9.py && commit -m "nine" )
+mkdir -p .idleflow/runs/active/tasks/T9; printf 'task: T9\nstatus: done\n' > .idleflow/runs/active/tasks/T9/report.md
+printf 'verdict: approve\n' > .idleflow/runs/active/review/T9-correct.md; idleflow_rt set .idleflow/runs/active/run.json tasks.T9.status '"approved"'
 bash "$RUN" wt rm T1; bash "$RUN" finish needs-human >/dev/null
 # a time-limit stop leaves the worktree: uncommitted work in it stops the resume before anything moves
 echo dirty > "$wr2/dirty.txt"
@@ -1605,11 +1654,12 @@ git config --unset commit.gpgsign; git config --unset gpg.program
 check "a save that fails stops the resume and leaves the work in the worktree" '[ "$rc" = 1 ] && has -F "uncommitted work could not be committed" "$scratch/resume.err" && [ -d "$wr4" ] && grep -qx f4b "$wr4/src/t4.py" && [ -f "$wr4/src/t4-new.py" ]'
 out="$(bash "$RUN" resume --save-work "$rid" 2>&1)"
 check "resume makes the stopped run active again and parks the one in its way" '[ "$(bash "$RUN" get id)" = "$rid" ] && [ "$(bash "$RUN" get status)" = building ] && [ "$(bash "$RUN" get resumed_from)" = needs-human ] && [ -n "$(ls -d .idleflow/runs/*-something-else 2>/dev/null)" ]'
-check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T2 (merge) T7 (build); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its reviews rejected the build);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
+check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T2 (merge) T7 (build) T8 (build) T9 (gate); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its reviews rejected the build);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
 check "an approved task whose commits still sit on the branch keeps its commits, status and reviews" '[ "$(git rev-parse "idleflow/$rid/T2")" = "$t2_sha" ] && [ "$(bash "$RUN" get tasks.T2.status)" = approved ] && [ "$(bash "$RUN" get tasks.T2.resume_at)" = merge ] && [ -f .idleflow/runs/active/review/T2-correct.md ] && [ -f .idleflow/runs/active/review/T2-api.md ]'
 check "a built task the branch moved past is rebased onto it, keeps its report and is gated and reviewed again" '[ "$(bash "$RUN" get tasks.T6.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T6.status)" = building ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" != "$old_base" ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T6" && [ "$(git show "idleflow/$rid/T6:src/t6.py")" = f6 ] && [ -f .idleflow/runs/active/tasks/T6/report.md ] && [ ! -f .idleflow/runs/active/tasks/T6/gate.json ] && [ ! -f .idleflow/runs/active/review/T6-correct.md ] && [ -f .idleflow/runs/active/review/T6-correct.1.md ]'
 check "a task stopped mid-build keeps its commits and its saved work, and its unfinished report goes aside" '[ "$(bash "$RUN" get tasks.T4.resume_at)" = build ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T4" && [ "$(git show "idleflow/$rid/T4:src/t4.py")" = "$(printf "f4\nf4b")" ] && [ "$(git show "idleflow/$rid/T4:src/t4-new.py")" = n4 ] && git log -1 --format=%s "idleflow/$rid/T4" | has -ix "\(chore: \)\{0,1\}save the unfinished work the run stopped with" && [ ! -f .idleflow/runs/active/tasks/T4/report.md ] && has -F "saved T4" <(echo "$out")'
 check "an approved task with saved work is unfinished again: no merge before its new commit is built, gated and reviewed" '[ "$(bash "$RUN" get tasks.T7.resume_at)" = build ] && [ "$(bash "$RUN" get tasks.T7.status)" = building ] && [ ! -f .idleflow/runs/active/review/T7-correct.md ] && [ "$(git show "idleflow/$rid/T7:src/t7.py")" = "$(printf "f7\nf7b")" ]'
+check "an approval the branch moved past, or one that names no commit, sends the task back to its gate and every review" '[ "$(bash "$RUN" get tasks.T8.status)" = building ] && [ "$(bash "$RUN" get tasks.T8.approved_sha)" = null ] && [ ! -f .idleflow/runs/active/review/T8-correct.md ] && [ -f .idleflow/runs/active/review/T8-correct.1.md ] && [ "$(git show "idleflow/$rid/T8:src/t8.py")" = "$(printf "f8\nlate")" ] && [ "$(bash "$RUN" get tasks.T9.status)" = building ] && [ ! -f .idleflow/runs/active/review/T9-correct.md ] && [ -f .idleflow/runs/active/tasks/T9/report.md ]'
 check "a rejected task and one whose commits no longer apply start again, their commits kept on a branch of their own" '[ "$(bash "$RUN" get tasks.T3)" = "{}" ] && [ "$(bash "$RUN" get tasks.T5)" = "{}" ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T5-before-resume")" = "$t5_sha" ] && ! git show-ref -q --verify "refs/heads/idleflow/$rid/T3" && [ ! -f .idleflow/runs/active/review/T3-correct.md ] && [ -f .idleflow/runs/active/review/T3-correct.1.md ] && [ -z "$(git worktree list | grep _resume-)" ]'
 check "resume takes the base failures again" '[ "$(bash "$RUN" get gate_base)" = null ] && [ ! -f .idleflow/runs/active/known-failures.md ] && [ -f .idleflow/runs/active/known-failures.1.md ]'
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"
@@ -1627,7 +1677,7 @@ check "a reset task builds from the branch as it is now" '[ "$(bash "$RUN" get t
 ( cd "$wr2b" && echo f3b > src/t3.py && git add src/t3.py && commit -m "three again" ); t3b_sha="$(git -C "$wr2b" rev-parse HEAD)"
 printf 'verdict: reject\n' > .idleflow/runs/active/review/T3-correct.md
 # a resume stopped after rebasing T6 but before recording its base: the branch sits on HEAD, the base is the old one
-bash "$RUN" set tasks.T6.base_sha "\"$old_base\""; bash "$RUN" set tasks.T6.status '"approved"'; printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md
+bash "$RUN" set tasks.T6.base_sha "\"$old_base\""; bash "$RUN" approved T6 >/dev/null; printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md
 bash "$RUN" wt rm T3; bash "$RUN" finish needs-human >/dev/null; bash "$RUN" resume "$rid" >/dev/null 2>&1
 check "a resume run again after one stopped half way records the base and judges the rewritten commits again" '[ "$(bash "$RUN" get tasks.T6.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T6.status)" = building ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" = "$(git rev-parse HEAD)" ] && [ ! -f .idleflow/runs/active/review/T6-correct.md ]'
 check "a second resume never overwrites the branch the first one kept" '[ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume-2")" = "$t3b_sha" ]'
@@ -1650,7 +1700,7 @@ rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\n' >> .idleflow/conventions.md
 bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+check "snapshot sets union merges for shared logs, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
 # ignore_in: exclude keeps idleflow out of committed files, merge rules included
 cp .gitattributes "$d-attrs.bak"
 sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
@@ -1977,7 +2027,7 @@ check "a browser criterion stays in a task only when the task's own work can be 
 check "the agents that propose options weigh a mix by the one rule in the talking rules" 'grep -q "^- \*\*Weighing a mix of options\.\*\* " "$HERE/../procedures/talking.md" && grep -qF "add \`Talking rules: <absolute path of this file>\` to its prompt" "$HERE/../procedures/talking.md" && [ -z "$(cd "$HERE/../agents" && grep -L "When your prompt gives \`Talking rules: <path>\`, read its \"Weighing a mix of options\" rule first" designer.md planner.md stack-advisor.md tooling-advisor.md)" ]'
 check "prompt text states rules, not examples, and the conformance reviewer holds new prompts to it" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md && grep -qF "gives no concrete example as guidance" "$HERE/../agents/review-conform.md"'
 check "the conformance reviewer names every field the implementer's report has" 'fields="$(sed -n "/^## Report fields/,/^## /p" "$HERE/../agents/implementer.md" | grep -o "^[a-z_]*:" | tr -d :)"; [ -n "$fields" ] && missing_fields="$(for rf in $fields; do grep -qF "\`$rf\`" "$HERE/../agents/review-conform.md" || echo "$rf"; done)"; [ -z "$missing_fields" ]'
-check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain report learning while_waiting rereview; do" "$HERE/run.sh"'
+check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain asking care report learning while_waiting rereview; do" "$HERE/run.sh"'
 check "how much idleflow explains is one setting every command follows" 'grep -q "^explain: unset\$" "$HERE/../templates/conventions.md" && grep -q "^- \*\*\`explain\`\*\* sets how much is explained" "$HERE/../procedures/talking.md" && grep -q "^  - \`novice\`" "$HERE/../procedures/talking.md" && grep -q "^  - \`expert\`" "$HERE/../procedures/talking.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/init.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/setup.md" && grep -qF "\`explain:\` in conventions is answered" "$HERE/../commands/setup.md" && grep -q "services_start language tone explain" "$HERE/run.sh" && grep -qF "\`explain:\` and \`report:\` under" "$HERE/../commands/customize.md" && [ -z "$(cd "$HERE/../commands" && grep -L "\`tone:\` and \`explain:\` from conventions" *.md | grep -vx fix.md)" ]'
 check "who reads the reports is one setting every report follows, and nothing is dropped for a manager" 'has -x "report: builder" "$HERE/../templates/conventions.md" && has "^- \*\*\`report\`\*\* sets who the reports are for" "$HERE/../procedures/talking.md" && has -F "go in one closing section, **For whoever builds it**" "$HERE/../procedures/talking.md" && has -F "Every failure, open finding, unverified check and follow-up still appears" "$HERE/../procedures/talking.md" && has -F "Under \`report: manager\`, write all of this for its reader" "$HERE/../commands/feature.md" && has -F "\`explain:\` and \`report:\` under" "$HERE/../commands/customize.md" && has -F "**Learning.** \`learning:\` under" "$HERE/../commands/customize.md"'
 check "teach keeps a learning note per run, and shadow has the human build every task idleflow would spawn an implementer for" 'has -x "learning: off" "$HERE/../templates/conventions.md" && has -x "learning_log: learning.md" "$HERE/../templates/conventions.md" && has "^- \*\*\`learning\`\*\*" "$HERE/../procedures/talking.md" && has -x "## Teach" "$HERE/../procedures/learning.md" && has -x "## Shadow" "$HERE/../procedures/learning.md" && has -F "own records only" "$HERE/../procedures/learning.md" && has -F "**Done, check it** / **Give me a hint** / **Build this task for me** / **Stop the run**" "$HERE/../procedures/learning.md" && has -F "never from what you expect them to show" "$HERE/../procedures/learning.md" && has -F "With no human present, nothing is built" "$HERE/../procedures/learning.md" && has -F "an unfinished attempt is the normal path of learning, never a plan defect" "$HERE/../procedures/learning.md" && has -F "remedy is the orchestrator"  "$HERE/../procedures/learning.md" && has -F "Under \`learning: shadow\` the human builds, and the two rules below" "$HERE/../commands/feature.md" && has -F "**Learning modes, everywhere in this run.**" "$HERE/../commands/feature.md" && has -F "wherever this file spawns an implementer for a task" "$HERE/../commands/feature.md" && has -F "Under \`learning: teach\`, write and commit the learning note now" "$HERE/../commands/feature.md" && has -F "procedures/learning.md" "$HERE/../README.md"'

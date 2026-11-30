@@ -40,7 +40,12 @@
 #   run.sh wait <task-id> <job>           -> waits for a job again, the same way
 #   run.sh stop <task-id> <job>           -> ends a job and every process it started
 #   run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
-#   run.sh set <key> <json>               -> sets a value in run.json (dotted keys ok)
+#   run.sh modes [--asking <m>] [--care <m>] -> prints the run's asking mode (pair, normal, autopilot) and care mode
+#                                            (blitz, normal, strict): conventions, or the options for this run; records them
+#   run.sh blitz                          -> a blitz run's branch idleflow/<run>/blitz, created from the checkout and switched to
+#   run.sh debt                           -> the number of open entries in the debt file
+#   run.sh set <key> <json>               -> sets a value in run.json (dotted keys ok); never a task's approval
+#   run.sh approved <task-id>             -> marks the task approved at its branch's current commit, the one merge takes
 #   run.sh inc <key> [n]                  -> adds n (default 1) to a counter in run.json
 #   run.sh plan-field <task-id> <key>     -> one field of the task's plan section (blocked_until, model, ...), empty when missing
 #   run.sh plan-check                     -> checks plan.md before anyone builds: every file a task's entry points or
@@ -243,6 +248,8 @@ index_rel() { record_path index_file index.md; }
 vocabulary_rel() { record_path vocabulary_file vocabulary.md; }
 sessions_rel() { record_path sessions_dir docs/sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
+# What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
+debt_rel() { record_path debt_file debt.md; }
 learning_log_rel() { record_path learning_log learning.md; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
@@ -266,6 +273,8 @@ ui_evidence() {
 # in); parallel tasks cannot own one file, so these sit outside ownership and merge by union.
 shared_files() {
   local v f; v="$(conventions_value shared_files)"
+  # the run that fixes a debt entry removes it in the same commit, whichever task that is
+  debt_rel
   case "$v" in ""|unset|none) return 0;; esac
   for f in $(set -f; echo $v); do
     repo_relative_path "$f" '*' || echo "[idleflow] shared_files: skipped '$f'" >&2
@@ -334,14 +343,14 @@ save_unfinished() {
   git -C "$p" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" -m "Task: $tid" >/dev/null || unsaved "$tid" "$p"
   echo "[idleflow] resume: saved $tid's uncommitted work as $(git -C "$p" rev-parse --short HEAD) on its branch" >&2
 }
-# Where a stopped task goes on from, printed: `merge` (approved, and its commits still sit on the
-# branch as it is), `gate` (built: its report says done; gate it, and review what has no current
+# Where a stopped task goes on from, printed: `merge` (approved at the commit its branch is still at,
+# and its commits still sit on the branch as it is), `gate` (built: its report says done; gate it, and review what has no current
 # review), `build` (commits of its own but no finished build: its implementer goes on from them);
 # otherwise the reason it starts afresh, or nothing when it has no commits of its own. A branch the
 # run's branch moved past is rebased onto it first; that rewrites the commits, so their gate result
 # and reviews are moved aside.
 resume_task() {
-  local tid="$1" rid="$2" br base head tmp verdict st f
+  local tid="$1" rid="$2" br base head tmp verdict st f asha
   br="idleflow/$rid/$tid"
   base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
   "${G[@]}" show-ref -q --verify "refs/heads/$br" || return 0
@@ -359,7 +368,10 @@ resume_task() {
     # the commits are about to be rewritten onto the branch as it is, so what judged them goes first;
     # a resume stopped after the rebase finds the branch on HEAD and records the base the same way
     task_records_aside "$tid"
-    [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" != approved ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+    if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = approved ]; then
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
+    fi
     if ! "${G[@]}" merge-base --is-ancestor "$head" "$br"; then
       tmp="$(wt_path "_resume-$tid")"
       "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune
@@ -376,7 +388,15 @@ resume_task() {
     [ "$("${G[@]}" rev-list --count "$head..$br")" -gt 0 ] || { echo "the branch as it is now already holds its changes"; return 0; }
   fi
   st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
-  if [ "$st" = approved ]; then echo merge; return 0; fi
+  if [ "$st" = approved ]; then
+    # an approval stands only for the commit it names: a branch that moved since, or an approval that
+    # names none, merges nothing until it is gated and reviewed again
+    asha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.approved_sha" 2>/dev/null || true)"
+    if [ "$asha" = "$("${G[@]}" rev-parse "$br")" ]; then echo merge; return 0; fi
+    task_records_aside "$tid"
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
+  fi
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
   else
@@ -435,7 +455,9 @@ set_project_conf() { # set_project_conf <KEY> [value]: no value removes the key
 
 # Several people (or parallel tasks) add to these files at the same spot (new lessons at the end,
 # new progress entries at the top); git's built-in union driver keeps both sides instead of conflicting.
-union_merge_files() { { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; shared_files; } 2>/dev/null | awk '!seen[$0]++'; }
+# The debt file is shared but never merged by union: its entries are removed as well as added, and a
+# union of two removals next to each other would bring both entries back.
+union_merge_files() { { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
 # Only files git tracks ever merge, so an ignored record (kept local) needs no rule.
 union_merge_targets() {
   local f
@@ -563,8 +585,8 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 }
 gen_settings() {
   local k v
-  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log learning_log shared_files generated_docs \
-           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain report learning while_waiting rereview; do
+  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
+           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
   [ -f "$PROJECT_CONF" ] && bash "$0" custom list 2>/dev/null | grep -v '^instructions:\|^replaced:' | sed 's/^/- `/; s/=/`: /'
@@ -1770,9 +1792,77 @@ JSON
     key="${1:?key}"; active_id >/dev/null
     idleflow_rt get "$ACTIVE/run.json" "$key"
     ;;
+  modes)
+    # How much the run asks the human (asking:) and how careful it is (care:): the conventions' lines,
+    # or what the human asked for this run alone (--asking, --care). Recorded in run.json when a run
+    # is active, so every later step reads the same modes.
+    asking="$(conventions_value asking)"; care="$(conventions_value care)"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --asking) asking="${2:?--asking needs pair, normal or autopilot}"; shift 2;;
+        --care) care="${2:?--care needs blitz, normal or strict}"; shift 2;;
+        *) echo "modes: unknown option $1" >&2; exit 1;;
+      esac
+    done
+    case "$asking" in ""|unset) asking=normal;; pair|normal|autopilot) ;;
+      *) echo "[idleflow] asking: '$asking' is not pair, normal or autopilot; using normal" >&2; asking=normal;; esac
+    case "$care" in ""|unset) care=normal;; blitz|normal|strict) ;;
+      *) echo "[idleflow] care: '$care' is not blitz, normal or strict; using normal" >&2; care=normal;; esac
+    if [ -f "$ACTIVE/run.json" ]; then
+      idleflow_rt set "$ACTIVE/run.json" asking "\"$asking\""
+      idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
+    fi
+    echo "asking: $asking"
+    echo "care: $care"
+    ;;
+  blitz)
+    # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
+    # nothing it commits lands where the human works until they merge it.
+    id="$(active_id)"
+    [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
+    br="idleflow/$id/blitz"
+    if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
+    [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
+    idleflow_rt set "$ACTIVE/run.json" blitz_branch "$(json_str "$br")"
+    echo "$br"
+    ;;
+  debt)
+    # The open entries of the debt file: one `## ` heading each, outside fenced blocks and comments.
+    f="$REPO/$(debt_rel)"
+    if [ -f "$f" ]; then
+      awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+           !fence && /<!--/ { comment = 1 } comment { if (/-->/) comment = 0; next }
+           !fence && /^## / { n++ } END { print n + 0 }' "$f"
+    else echo 0; fi
+    ;;
   set)
     key="${1:?key}"; val="${2:?json value}"; active_id >/dev/null
+    # an approval names the commit it approved, so it is written only by `approved`, with that commit;
+    # a whole task, or every task, is never written at once, since that could carry one
+    case "$key" in tasks|tasks.*) case "${key#tasks}" in ""|.*.*) ;; *) echo "set: write one field of a task (tasks.<id>.<field>), never the whole task" >&2; exit 1;; esac;; esac
+    [ "$key" != tasks ] || { echo "set: write one field of a task (tasks.<id>.<field>), never every task" >&2; exit 1; }
+    case "$key" in .*|*.|*..*) echo "set: '$key' has an empty part" >&2; exit 1;; esac
+    case "$key" in tasks.*.status|tasks.*.approved_sha)
+      case "$key:$(printf '%s' "$val" | tr -d ' ')" in
+        *.status:'"approved"'|*.approved_sha:*) echo "set: a task is approved with run.sh approved <task-id>, which records the commit its reviewers saw" >&2; exit 1;;
+      esac;;
+    esac
     idleflow_rt set "$ACTIVE/run.json" "$key" "$val"
+    # any other status takes the approval back
+    case "$key" in tasks.*.status)
+      case "$(idleflow_rt get "$ACTIVE/run.json" "${key%.status}.approved_sha" 2>/dev/null || true)" in ""|null) ;;
+        *) idleflow_rt set "$ACTIVE/run.json" "${key%.status}.approved_sha" null;; esac;;
+    esac
+    ;;
+  approved)
+    # The task's reviewers approved what its branch holds now: the status and that commit are written
+    # together, and `merge` merges exactly that commit or refuses.
+    tid="${1:?task-id}"; check_task_id "$tid"; id="$(active_id)"
+    sha="$("${G[@]}" rev-parse -q --verify "refs/heads/idleflow/$id/$tid^{commit}")" || { echo "approved: $tid has no branch idleflow/$id/$tid" >&2; exit 1; }
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"approved"'
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" "\"$sha\""
+    echo "approved $tid at ${sha:0:12}"
     ;;
   inc)
     key="${1:?key}"; n="${2:-1}"; active_id >/dev/null
@@ -2152,6 +2242,12 @@ JSON
     # the "never merge an unapproved task" rule, enforced here and not only in the prompt
     st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
     [ "$st" = "approved" ] || { echo "refusing to merge $tid: status is '${st:-unset}', not approved" >&2; exit 4; }
+    # and what merges is the commit that was approved: anything that reached the branch since was
+    # neither gated nor reviewed
+    asha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.approved_sha" 2>/dev/null || true)"
+    now="$("${G[@]}" rev-parse -q --verify "refs/heads/$br^{commit}" || true)"
+    case "$asha" in ""|null) echo "refusing to merge $tid: its approval names no commit (approve it with run.sh approved $tid after its reviews)" >&2; exit 4;; esac
+    [ "$asha" = "$now" ] || { echo "refusing to merge $tid: its branch is at ${now:0:12}, not at ${asha:0:12}, the commit its reviewers approved; gate and review it again" >&2; exit 4; }
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos
     # often check every subject in CI); the ids live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
@@ -2485,12 +2581,12 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; learning) learning_log_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system or learning" >&2; exit 1;;
+        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
+        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|learning|runs|blueprints}" in
+    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
       progress) native_path "$REPO/$(progress_rel)";;
@@ -2499,6 +2595,7 @@ Task: $tid")
       sessions) native_path "$REPO/$(sessions_rel)";;
       time-log) native_path "$REPO/$(time_log_rel)";;
       design-system) native_path "$REPO/$(design_system_rel)";;
+      debt) native_path "$REPO/$(debt_rel)";;
       learning) native_path "$REPO/$(learning_log_rel)";;
       runs) native_path "$RUNS";;
       # the human's own blueprint library, outside every repo, so any project can build from it
@@ -3175,6 +3272,10 @@ Task: $tid")
     if [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
     elif [ "$lessons_rel" = docs/lessons.md ] && [ -f "$IDLE/lessons.md" ]; then check_line warn lessons "two lessons files: docs/lessons.md (in use) and .idleflow/lessons.md" "merge .idleflow/lessons.md into docs/lessons.md, then git rm .idleflow/lessons.md"
     else check_line ok lessons "$lessons_rel"; fi
+
+    debt_open="$(bash "$0" debt)"
+    if [ "$debt_open" -gt 0 ]; then check_line warn debt "$debt_open open entries in $(debt_rel), left by blitz runs" "a run that touches their code fixes them, or /idleflow:fix one"
+    else check_line ok debt "no open entries"; fi
 
     for f in .idleflow/conventions.md "$lessons_rel"; do
       [ -f "$REPO/$f" ] || continue

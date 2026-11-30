@@ -101,13 +101,16 @@ index_rewrite: yes
 sessions_dir: docs/sessions
 session_names: time-author
 time_log: .idleflow/time-log.md
+debt_file: debt.md
 learning_log: learning.md
 shared_files: none
 generated_docs: unset
 
-- `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `learning_log`: relative
-  paths inside the repo; `learning_log` is written only under `learning: teach`. The vocabulary file
-  holds one term per concept for the repo's docs (`run.sh vocab`).
+- `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `debt_file`,
+  `learning_log`: relative paths inside the repo. The debt file holds what a `care: blitz` run skipped
+  or let through, one `## ` entry per item, committed so every later run knows of it; the run that
+  fixes an entry removes it in the same commit. `learning_log` is written only under `learning: teach`.
+  The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
 - `generated_docs`: the Markdown files whose generated blocks `run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
   and `CLAUDE.md` even when they are kept out of git. Name the files when the repo also holds
@@ -127,6 +130,7 @@ generated_docs: unset
 language: auto
 tone: plain
 explain: unset
+asking: normal
 report: builder
 learning: off
 
@@ -135,12 +139,16 @@ the language the human writes in, or a language name to always use it; files, co
 repo's language. `tone`: `plain` (direct, no filler), `friendly` (plain, warmer), `terse` (fewest
 words). `explain`: how much idleflow explains, `novice` (every term, option and recommendation
 explained, and "why?" answered in depth), `standard` (the rules alone, as idleflow talks today) or
-`expert` (decisions and facts only); `unset` is `standard` until setup or init asks. `report`: who reads
-the reports, `builder` (tasks, files, tests and commands) or `manager` (what changed for end users, what
-is left, risk, time and cost, with the commands in a closing section). `learning`: `off`, `teach`
-(novice explanations and a learning note per run in the learning log) or `shadow` (idleflow plans,
-explains and reviews; the human writes the code); `procedures/learning.md` has the steps. Internal ids
-(T2, R3, C1) are never shown on their own in any tone.
+`expert` (decisions and facts only); `unset` is `standard` until setup or init asks. `asking`: how
+often a run stops for the human, `pair` (after each step), `normal` (at the big decisions) or
+`autopilot` (only before a risky or irreversible step; it takes its own recommendation everywhere
+else and lists those choices at the end). A missing line means `normal`; a run can be given another
+mode for itself alone. `report`: who reads the reports, `builder` (tasks, files, tests and commands)
+or `manager` (what changed for end users, what is left, risk, time and cost, with the commands in a
+closing section). `learning`: `off`, `teach` (novice explanations and a learning note per run in the
+learning log) or `shadow` (idleflow plans, explains and reviews; the human writes the code);
+`procedures/learning.md` has the steps. Internal ids (T2, R3, C1) are never shown on their own in any
+tone.
 
 ## Repo fit
 
@@ -163,6 +171,7 @@ services: unset
 services_start: unset
 while_waiting: work
 rereview: touched
+care: normal
 code_map: none
 code_map_query: unset
 code_map_status: unset
@@ -220,6 +229,12 @@ api_docs: unset
   is larger than `REREVIEW_ALL_LINES` or changed files no finding named; an approval that stands is
   recorded with the commit it saw. `all` re-runs every reviewer of the task. A missing line means
   `touched`.
+- `care`: how careful a run is. `blitz` builds in one pass with no plan, worktrees or reviewers and
+  checks only that it runs, for prototypes and small tools where bugs are acceptable; what it skipped
+  goes to the debt file. `normal` is the pipeline as it stands. `strict` writes every task's tests
+  first and records them failing, tests every rule, sweeps mutations, requires coverage of the changed
+  lines, runs both reviewers at every size and halves the diff limit. A missing line means `normal`;
+  a run can be given another mode for itself alone. The steps are in `procedures/modes.md`.
 - `while_waiting`: what a run does while a slow step's result is still to come. `work` goes on with
   whatever needs nothing that result decides and touches no file the slow step uses; `wait` waits for
   each result before going on, and a missing line means `wait`.

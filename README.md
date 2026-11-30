@@ -143,6 +143,9 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Tooling | skills from Idle-Sync/skills, marketplace plugins, workflows; installed only when accepted by name | `agents/tooling-advisor.md`, "Tooling" in conventions.md |
 | Pushback | once, with evidence, then the human's call stands | `templates/CLAUDE.md`, planner, both orchestrators |
 | Release | `unreleased`: no compatibility work for end users or callers who do not exist yet, a change replaces the old thing outright; `live` (and unset): every rule that protects them applies; the doctor suggests `live` once a release tag appears | `release:` and `kept_data:` in conventions.md, planner, red team, conformance reviewer, `procedures/api-design.md` |
+| Asking | `pair` stops after the plan, each task's gate and review, and the verification for the human to steer; `normal` asks at the big decisions; `autopilot` takes its own recommendation and asks only before a risky or irreversible step, then lists its choices | `asking:` in conventions, `procedures/modes.md` |
+| Care | `blitz`: the orchestrator builds in one pass on a branch of its own with no plan or reviewers, checks that it runs and writes what it skipped to the debt file; `normal` is the pipeline; `strict`: tests committed first and seen failing, a test per rule, mutation sweeps, coverage of the changed lines, both reviewers at every size, half the diff limit | `care:` in conventions, `procedures/modes.md` |
+| Debt | what a blitz run skipped, one entry per item in `debt.md`; read by the explorer and the planner, removed by the run that fixes it, shown by progress, endsession and the doctor | `debt_file:` in conventions, `run.sh debt` |
 | While waiting | `work`: while CI, the gate, a long job or an agent runs, the run goes on with what does not depend on its result; `wait`: it waits; a missing line waits | `while_waiting:` in conventions.md, `commands/feature.md` |
 | Report and learning | `report: builder` reports tasks, files, tests and commands; `manager` reports what changed for end users, what is left, risk, time and cost, with the commands in a closing section. `learning: teach` explains as `novice` and adds a learning note per run to the learning log; `shadow` has idleflow plan, explain and review while the human writes the code | `report:`, `learning:` and `learning_log:` in conventions, `procedures/talking.md`, `procedures/learning.md` |
 | Re-review | `touched`: after a fix round that changed code, the reviewers that rejected and those whose area the fix changed look again, unless the fix is large (`REREVIEW_ALL_LINES`) or reaches files no finding named; an approval that stands is recorded with the commit it saw. `all`: every reviewer again | `rereview:` in conventions, `run.sh rereview`, `/idleflow:feature` step 7 |
@@ -164,7 +167,8 @@ are committed, so everyone who pulls plans with the same rules and lessons. What
 - **A run that stopped.** `/idleflow:feature resume <run id>` goes on with a run that stopped before it
   finished (a `needs-human` stop, a time limit, a usage limit) from its locked plan, without exploring,
   planning or debating again. Merged tasks stay merged; a task whose branch holds work of its own goes on
-  from where it stopped (merge, gate or build), rebased onto the branch when that moved on; only a task with
+  from where it stopped (merge, gate or build), rebased onto the branch when that moved on, and merges only
+  when its approval names the commit its branch is still at; only a task with
   nothing of its own, one its reviews rejected or one whose commits no longer apply is built again.
   `run.sh resume --save-work` keeps what a stop left uncommitted in a task's worktree as a commit.
 - **A stale base.** `/idleflow:feature` checks `run.sh behind` first and offers to pull, so a run plans with
@@ -206,7 +210,7 @@ beside it. Every key is optional and missing keys keep the defaults, so older re
 |---|---|
 | `worktrees_in: inside` | Task worktrees in `.idleflow/worktrees/` (ignored) instead of a sibling folder |
 | `worktree_setup: <command>` | Run in each new worktree before the implementer starts (`$MAIN`, `$WORKTREE` set). Runs only as committed and after each human approves that exact text (`run.sh approve`, local git config); fails loudly; may not change tracked files |
-| `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `lessons_in: <path>` | Use the records the repo already keeps |
+| `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `debt_file`, `lessons_in: <path>` | Use the records the repo already keeps |
 | `index_rewrite: no` | The retro leaves the index to the repo's own process |
 | `session_names: per-person` | Notes in a folder per human, `<github-login>/s_0001.md`, each numbered on its own, so a team never collides (`git config idleflow.person <name>` names the folder) |
 | `session_names: numbered` | Keep a repo's `s_0001.md` numbering (two writers can collide) |
