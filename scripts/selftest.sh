@@ -1590,6 +1590,7 @@ rm -f debt.md
 bash "$RUN" finish "done" >/dev/null
 check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a \`care: blitz\` run" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
 check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
+check "conformance lets a debt fix remove its own entry, and checks a split sub-task's tests-first order after its bring-over" 'has -F "a task whose notes in the plan say \`fixes debt: \"<heading>\"\` may remove that entry" "$HERE/../agents/review-conform.md" && has -F "its first commit is the one \`wt add\` made to bring over the split task" "$HERE/../agents/review-conform.md"'
 
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
