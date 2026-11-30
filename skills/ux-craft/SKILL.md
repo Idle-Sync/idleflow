@@ -1,6 +1,6 @@
 ---
 name: ux-craft
-description: "Working patterns for the details that make an interface feel crafted: visual details, space and colour, feedback, destructive actions, forms, navigation, animation, the laws of UX, Gestalt, flows and microcopy. Each practice has its numbers, when not to use it, a shadcn/ui example that works in Next.js, a plain HTML/CSS version where the technique is CSS-level, and the states to check. Use when designing, building or reviewing a screen, when a review finding names a practice, or when asked how to make an interaction feel right. Usage: /idleflow:ux-craft [practice or topic]"
+description: "Working patterns for the details that make an interface feel crafted: visual details, space and colour, feedback, destructive actions, forms, navigation, animation, the laws of UX, Gestalt, flows and microcopy, and named visual styles with their tokens, to build from once the brief chooses one. Each practice has its numbers, when not to use it, a shadcn/ui example that works in Next.js, a plain HTML/CSS version where the technique is CSS-level, and the states to check. Use when designing, building or reviewing a screen, when a review finding names a practice, or when asked how to make an interaction feel right. Usage: /idleflow:ux-craft [practice or topic]"
 argument-hint: "[practice or topic]"
 allowed-tools: Read, Grep, Glob
 ---
@@ -27,6 +27,10 @@ The product's feel, from the design brief or the design system's Direction, deci
 
 The examples are written with shadcn/ui because it is copied into a project and owned there, on accessible primitives. That is the examples' language, not a requirement. They are written against shadcn/ui's Radix variant (CLI 4.23, Tailwind CSS v4.3), React 19.3, Next.js 16.4 and Motion 14.14, as each file's first lines say. shadcn's own default is now its Base UI variant, and each file's opening notes what differs there, so check which variant the project's `components.json` uses before adapting. When a project needs a component library and has none, the human chooses: idleflow offers shadcn/ui first, as the default, with the alternatives the library step found; a run with no human present takes that default and says so.
 
+## Named visual styles
+
+`reference/styles.md` holds named visual styles, each with what defines it, a theme as CSS variables, a card and a button in it, where it fits and where it does not, its accessibility traps and fixes, and the slop-catalogue patterns it overlaps. A style is design only when the design brief or the design system's Direction chose it (`Style: <name>`); taken by default, its look is what the catalogue reports. Read it when the brief or the human names a style, or when a direction is being built on one; never pick a style from it for lack of an idea.
+
 ## Index
 
 | Topic | File | Practices, in file order |
@@ -40,3 +44,4 @@ The examples are written with shadcn/ui because it is copied into a project and 
 | Laws | `reference/laws.md` | Fitts's law; Hick's law; Miller's law; Doherty threshold; Postel's law; Jakob's law; Parkinson's law; Tesler's law; Von Restorff effect; Serial position effect; Peak-end rule; Zeigarnik effect; Goal-gradient effect; Aesthetic-usability effect; Occam's razor; Pareto principle; Frequency of use; Banner blindness |
 | Gestalt | `reference/gestalt.md` | Closure; Proximity; Similarity; Common region; Uniform connectedness; Prägnanz |
 | Flows and copy | `reference/flows-and-copy.md` | Flows before screens; Information architecture; Naming in the end user's words; Microcopy as part of the spec; Clear error messages; Onboarding to a first useful result; Response-time budgets per action |
+| Styles | `reference/styles.md` | Claymorphism; Glassmorphism; Neumorphism; Neo-Brutalism; Cybercore; Cyberpunk; Synthwave; Y2K Aesthetic; Pixel Art; Scrapbook; Conceptual Sketch; Surrealism; Ethereal; Bento Grid; Editorial Design; Swiss Design; Minimalism; Maximalism; Luxury Typography; Bohemian; Victorian; Wabi-Sabi |

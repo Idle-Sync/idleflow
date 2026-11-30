@@ -130,7 +130,7 @@ Weight is how strong the evidence is that people read the pattern as generated: 
 
 For each hit, before it is scored:
 
-- **chosen** when the project's design system file, tokens or brand assets define it, when the run's `design.md` spec names it for that screen (for a reader that has one), when a waiver in `.idleflow/slop-waivers.md` names it for that place, or when the source line holds `slop-ignore`. Reported as chosen with the record that chose it; never scored and never fixed.
+- **chosen** when the project's design system file, tokens or brand assets define it (a named `Style:` in its Direction chooses every pattern that style's entry in the UX craft skill's `reference/styles.md` lists as overlapping), when the run's `design.md` spec names it for that screen (for a reader that has one), when a waiver in `.idleflow/slop-waivers.md` names it for that place, or when the source line holds `slop-ignore`. Reported as chosen with the record that chose it; never scored and never fixed.
 - **default** when it matches a framework's default theme, or a literal no project record defines. A framework default is not a choice.
 - **ask** when the evidence cannot settle it. The human is asked, and the answer is kept as a waiver or treated as a default.
 
