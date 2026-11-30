@@ -106,6 +106,11 @@
 #   run.sh docs [--check]                 -> regenerates the generated blocks in the repo's Markdown (--check: exit 1 if stale)
 #   run.sh detect                         -> suggests Repo fit and Records settings from evidence in the repo (read-only)
 #   run.sh repo-gate <base|main|task> [--quick] -> runs the approved gate (or gate_quick) there, times it; 1 failed, 7 unapproved
+#   run.sh group-gate <task-id>...       -> before a group merges: its approved commits merged together, in that order, in a
+#                                            temporary worktree at HEAD, gated once (gate_quick under gate_runs: once); on a
+#                                            failure names the first task whose merge breaks it (exit 1); 3 conflict, 4 a task
+#                                            not approved or a merge that failed otherwise, 7 unapproved gate; exit 0 with a
+#                                            reason when skipped
 #   run.sh preview <task-id|main> start|stop -> serves the app from that worktree, or with preview_in: main from the main
 #                                            checkout after the merge, for screenshots (approved command, localhost only)
 #   run.sh api-docs check|stamp [--task <task-id> | --since <rev>] [<source file>...] -> the API reference
@@ -3025,6 +3030,93 @@ Task: $tid")
       echo "slow: the gate took ${secs}s (over SLOW_GATE_SECONDS=${SLOW_GATE_SECONDS:-120}); running it for every task multiplies that. /idleflow:doctor suggests gate_runs: once with a quick check per task." >&2
     fi
     [ "$rc" -eq 0 ] || exit 1
+    ;;
+  group-gate)
+    # A task's gate runs on its own base, without the other tasks of its group, so what one task
+    # changes and another relies on meets for the first time in the merge. Before a group merges,
+    # its approved commits are merged together, in the order given (the plan's merge order), in a
+    # temporary worktree at the main checkout's HEAD, and the gate (gate_quick under gate_runs: once)
+    # runs once on the result. When that fails, the gate runs on the group's tasks one more at a
+    # time, and the first task whose merge makes it fail is the one named.
+    [ "$#" -gt 0 ] || { echo "usage: run.sh group-gate <task-id>... (in merge order)" >&2; exit 2; }
+    for tid in "$@"; do check_task_id "$tid"; done
+    active_id >/dev/null
+    key=gate; [ "$(conventions_value gate_runs)" = once ] && key=gate_quick
+    if [ "$#" -lt 2 ]; then echo "group-gate: skipped, the group has one task, which its own gate checked"; exit 0; fi
+    cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
+    case "$cmd" in ""|null) echo "group-gate: skipped, the run has no $key"; exit 0;; esac
+    if [ "$(idleflow_rt get "$ACTIVE/run.json" baseline_red 2>/dev/null || true)" = true ]; then
+      echo "group-gate: skipped, the gate already fails on the base, so a failure of the group could not be told from it"; exit 0
+    fi
+    command_approved "$key" "$cmd" || { echo "$key is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    shas=()
+    for tid in "$@"; do
+      st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
+      asha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.approved_sha" 2>/dev/null || true)"
+      if [ "$st" != approved ] || [ -z "$asha" ] || [ "$asha" = null ]; then
+        echo "group-gate: $tid is not approved at a commit (status '${st:-unset}'); approve every task of the group first" >&2; exit 4
+      fi
+      shas+=("$asha")
+    done
+    head="$("${G[@]}" rev-parse HEAD)"
+    tmp="$(wt_path _group-gate)"; mkdir -p "$ACTIVE/tasks/_group-gate" "$(dirname "$tmp")"
+    gg_clean() { "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune 2>/dev/null || true; }
+    gg_clean
+    # the temporary worktree goes however this ends, a gate stopped midway included
+    trap gg_clean EXIT
+    if ! out="$("${G[@]}" worktree add -q --detach "$tmp" "$head" 2>&1)"; then
+      echo "group-gate: could not create the temporary worktree $(native_path "$tmp"): $out" >&2; exit 4
+    fi
+    gg_merge() { # gg_merge <count>: the main checkout's HEAD with the first <count> tasks merged on it, set up
+      local i=0 before="" what out
+      git -C "$tmp" reset -q --hard "$head"; git -C "$tmp" clean -fdxq
+      while [ "$i" -lt "$1" ]; do
+        # --no-verify: the repo's commit hooks judge the human's commits, not this throwaway merge
+        if ! out="$(git -C "$tmp" ${IDENTITY[@]+"${IDENTITY[@]}"} merge --no-ff --no-edit --no-verify -q "${shas[$i]}" 2>&1)"; then
+          if [ -f "$(git -C "$tmp" rev-parse --absolute-git-dir)/MERGE_HEAD" ]; then
+            git -C "$tmp" merge --abort 2>/dev/null || true
+            what="$before"; [ -n "$what" ] || what="the main checkout at ${head:0:12}"
+            echo "group-gate: CONFLICT: ${GG_IDS[$i]} does not merge with $what (the ownership map was wrong)" >&2
+            return 3
+          fi
+          echo "group-gate: merging ${GG_IDS[$i]} failed before any conflict: $out" >&2
+          return 4
+        fi
+        before="${before:+$before }${GG_IDS[$i]}"; i=$((i + 1))
+      done
+      ( run_worktree_setup _group-gate "$tmp" )
+    }
+    gg_run() { # gg_run <log>
+      ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" bash -c "$cmd" ) > "$1" 2>&1
+    }
+    GG_IDS=("$@"); n="$#"; log="$ACTIVE/repo-$key-group-${GG_IDS[$((n - 1))]}.log"
+    rc=0; gg_merge "$n" || rc=$?
+    [ "$rc" = 0 ] || exit "$rc"
+    echo "repo $key (group ${GG_IDS[*]}): $cmd" >&2
+    started="$(date +%s)"
+    if gg_run "$log"; then
+      echo "group-gate: ${GG_IDS[*]} pass $key together in $(( $(date +%s) - started ))s (full output: $(native_path "$log"))"
+      exit 0
+    fi
+    # The group fails together. The first task whose merge makes the gate fail is the one to re-run,
+    # each shorter group starting from a clean checkout set up again.
+    k=1; named="${GG_IDS[$((n - 1))]}"; nlog="$log"
+    while [ "$k" -lt "$n" ]; do
+      plog="$ACTIVE/repo-$key-group-${GG_IDS[$((k - 1))]}.log"
+      gg_merge "$k" || exit $?
+      if ! gg_run "$plog"; then named="${GG_IDS[$((k - 1))]}"; nlog="$plog"; break; fi
+      k=$((k + 1))
+    done
+    if [ "$named" != "${GG_IDS[0]}" ]; then
+      echo "group-gate: $named fails $key with the tasks before it (full output: $(native_path "$nlog"))"
+    elif [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$named.base_sha" 2>/dev/null || true)" = "$head" ]; then
+      # its own gate passed on this very commit, so the cause is not in the group's code
+      echo "group-gate: $named fails $key here on its own, though its gate passed in its worktree (full output: $(native_path "$nlog"))"
+    else
+      echo "group-gate: $named fails $key on the main checkout, which moved past its base since it was built (full output: $(native_path "$nlog"))"
+    fi
+    tail -15 "$nlog"
+    exit 1
     ;;
   preview)
     # Serves the app from a task worktree for the design reviewer's screenshots, under the same

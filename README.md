@@ -220,10 +220,10 @@ beside it. Every key is optional and missing keys keep the defaults, so older re
 | `index_rewrite: no` | The retro leaves the index to the repo's own process |
 | `session_names: per-person` | Notes in a folder per human, `<github-login>/s_0001.md`, each numbered on its own, so a team never collides (`git config idleflow.person <name>` names the folder) |
 | `session_names: numbered` | Keep a repo's `s_0001.md` numbering (two writers can collide) |
-| `gate: <command>` | The repo's own check is the definition of done: run on the base first (old failures are not blamed on the run), by implementers and the correctness reviewer, and after merge. Same approval rule as `worktree_setup` |
+| `gate: <command>` | The repo's own check is the definition of done: run on the base first (old failures are not blamed on the run), by implementers and the correctness reviewer, on each group's tasks merged together before they merge (so one task's tests meet another's change before main does), and after merge. Same approval rule as `worktree_setup` |
 | `services: <command>` | A quick check that the services the tests need are up (`pg_isready -t 3 -p 5433`): run before the baseline and before each group's build, review and the gate after merge, so a database that is down stops the run with a question, not as a failed test. Same approval rule as `gate` |
 | `services_start: <command>` | Starts those services (`docker compose up -d db`) when the check fails and the human says **Start them**: run once from the main checkout, then the check again for up to `SERVICES_START_SECONDS`. The run never stops what it started, and says so at the end. Same approval rule as `gate` |
-| `gate_runs: once` + `gate_quick: <command>` | For a slow gate (over `SLOW_GATE_SECONDS`, 120 by default): a quick check per task and the full gate once after merge, the base checked only if it fails. `repo-gate` times every run; `detect` suggests this and points out commit or push hooks that run the tests every time (idleflow never edits hooks) |
+| `gate_runs: once` + `gate_quick: <command>` | For a slow gate (over `SLOW_GATE_SECONDS`, 120 by default): a quick check per task and per group before it merges, and the full gate once after merge, the base checked only if it fails. `repo-gate` times every run; `detect` suggests this and points out commit or push hooks that run the tests every time (idleflow never edits hooks) |
 | `commit_format: conventional` | Task and merge commits as Conventional Commits (subject at most 72 characters, ids in the body). Unset, commits follow the style of the repo's history, else this one; setup asks |
 | `commit_format: plain` | Task and merge commits as plain sentences with no prefix (merges `Merge <task title>`, ids in the body) |
 | `shared_files: <paths>` | Files every task may add its own lines to (a changelog, an index the repo's checks need a row in), merged by union |
@@ -292,7 +292,7 @@ skills/unslopify-quick/SKILL.md one pass over a UI in any project: fixes built i
 agents/                         one file per role; frontmatter sets the model
 hooks/hooks.json                PreToolUse → ownership-guard
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
-                                conf, plus path / migrate / doctor / update-check / detect / repo-gate / commands / approve /
+                                conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
                                 reword / findings / session-name / behind / team-install / custom / agent / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
