@@ -28,7 +28,7 @@ Agents are exposed as `idleflow:<name>`; spawn each as `commands/feature.md` **S
 
 ## 3. The report
 
-Read `audit-ux.md`. Tell the human which journeys were walked, which could not be and why, and each finding in one line: the journey and step, what the end user meets, its severity. Give the report's path and the screenshots folder as they will be once the run finishes: `.idleflow/runs/<the id step 2's new printed>/review/audit-ux.md` and `.../review/audit-ux/`.
+Read `audit-ux.md`. Show the findings' screenshots, each with its finding, as `procedures/talking.md` **Showing something visual** says. Tell the human which journeys were walked, which could not be and why, and each finding in one line: the journey and step, what the end user meets, its severity. Give the report's path and the screenshots folder as they will be once the run finishes: `.idleflow/runs/<the id step 2's new printed>/review/audit-ux.md` and `.../review/audit-ux/`.
 
 Ask: **Fix them** / **Fix the blocking and major ones** / **Report only**. On report only, `bash "$RUN" finish done` and stop.
 

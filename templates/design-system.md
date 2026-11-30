@@ -6,6 +6,10 @@ The lasting record of how this product looks and behaves on screen. Every run th
 
 The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not.
 
+## Brief
+
+The human's answers from `procedures/design-brief.md`: references and what they like in each, the feel, who uses it and where, what is fixed, what to avoid. `designer's choice` where the human left a point to the designer.
+
 ## Type
 
 Families (display, body, mono when code is shown) with where each is used, the scale with its ratio, line heights, and the weights in use.

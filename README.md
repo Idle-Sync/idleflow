@@ -30,11 +30,14 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 
 - **`idleflow:designer`** reads idleflow's own design handbook (`procedures/design.md`) and reference data
   (`procedures/design-data.md`: type pairings, scales, colour recipes, contrast formula, motion values,
-  checklists by screen type). It writes or extends the repo's lasting design system (`docs/design-system.md`,
+  checklists by screen type) and the design knowledge base (`docs/research/design-knowledge.md`: each
+  principle with sourced examples and when it does not apply). The human first answers a short brief
+  (`procedures/design-brief.md`), kept in the design system. It writes or extends the repo's lasting design system (`docs/design-system.md`,
   or `.idleflow/design-system.md` without docs), in the sections of `templates/design-system.md`: a direction,
   tokens with measured contrast for light and dark, components, the looks the project avoids. Only a project
   with screens people see, a frontend or a game, keeps one: `/idleflow:init` has the human pick its direction,
-  `/idleflow:setup` records it from the UI the code already has (`run.sh ui` says whether there is one), and
+  `/idleflow:setup` records it from the UI the code already has (`run.sh ui` says whether there is one) and
+  offers a streamlined version of the same design to keep or take, and
   the doctor reports a UI repo without it. For this run it writes `design.md`: a spec per screen with layout, hierarchy, every state,
   motion and accessibility, plus the issue's requirements that no screen shows (an API payload, CLI output),
   which the plan gives to the tasks that build those surfaces. Token work becomes the plan's first task.
@@ -119,7 +122,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Findings on approved tasks | counted in `review_findings`, and listed in the run's final message so the human can fix them or file a follow-up | reviewers, `run.sh findings` |
 | Tests | `tests_first: true` forced wherever entry points have no tests | planner §3, conformance reviewer §4 |
 | Mutation sweep | implementers break their own change on purpose; a fault no test catches needs a test or a reason | `STEP_MUTATION`, plan `mutation:`, implementer, correctness reviewer |
-| Design | designer before planning and a design reviewer on `ui` tasks; a lasting design system per repo | `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `agents/designer.md`, `agents/review-design.md`, `procedures/design.md` |
+| Design | designer before planning and a design reviewer on `ui` tasks; a lasting design system per repo; a brief before any direction; visuals shown as artifacts | `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `agents/designer.md`, `agents/review-design.md`, `procedures/design.md` |
 | API review | an API reviewer on `api` tasks: the API's own conventions first, compatibility only once it has callers | plan `api:`, `agents/review-api.md`, `procedures/api-design.md` |
 | Security review | a security reviewer on `security` tasks: the repo's own controls first, a traced source and use for every finding, OWASP risk rating with CWE ids | plan `security:`, `agents/review-security.md`, `procedures/security-review.md` |
 | AI-looking UI | `/idleflow:unslopify`: a cited catalogue, static and rendered checks, chosen looks kept, pages scored on combinations of patterns, fixes at the level the human picks and checked again | `procedures/slop.md`, `agents/slop-auditor.md`, `scripts/slop-scan.sh`, `scripts/slop-page.js` |
@@ -249,7 +252,9 @@ prompt diffs are shown before every post.
 .claude-plugin/plugin.json      manifest
 .claude-plugin/marketplace.json lets the repo itself be added as a marketplace
 commands/feature.md             the orchestrator — the run procedure lives here
-procedures/design.md            idleflow's design handbook; design-data.md beside it holds the reference values
+procedures/design.md            idleflow's design handbook; design-data.md beside it holds the reference values, and
+                                docs/research/design-knowledge.md the principles with sourced examples
+procedures/design-brief.md      the questions asked before any design direction, and where the answers are kept
 procedures/api-design.md        the API reviewer's principles; the cited research is docs/research/api-dx.md
 procedures/security-review.md   the security reviewer's rules; the cited research is docs/research/security-review.md
 procedures/slop.md              the UI slop catalogue, scoring and fix rules; the cited research is docs/research/ui-slop.md

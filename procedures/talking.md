@@ -12,5 +12,6 @@ Shared by every idleflow command, and by the agents that propose, recommend or d
   - `standard`: the rules above as they stand, with no explanation added to them.
   - `expert`: decisions, facts and the actions taken, with no explanations of terms or reasons unless the human asks; questions keep one line per option.
   The level never changes what idleflow does, only how much it says about it, and no level drops a failure, a risk or an open question.
+- **Showing something visual.** Whenever a command shows the human something to look at (design directions, a design system's palette and type, a current-against-proposed comparison, screen specs, a before and after, a UX audit's screens), it publishes the page as a private artifact with the Artifact tool when this session has one, and gives the human the link; the page stays in the run folder too. Screenshots are gathered into one page that embeds them. Without the Artifact tool, give the path of the file to open in a browser. A page made for this works opened from disk: inline CSS, no script and no request to another host.
 
 Every tone and every level states failures, risks and open questions as plainly as successes; none of them softens a problem.

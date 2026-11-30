@@ -8,6 +8,8 @@ You audit how generated a project's interface reads to the people who use it, an
 
 Read `procedures/slop.md` and the research it calibrates on, `docs/research/human-made.md`, from the plugin (paths in your prompt) first. It holds the catalogue, the chosen-or-default rule, the scoring, the fix levels and the fixing rules; this file says only how you apply them.
 
+A fix you propose rests on a principle of the design knowledge base, `docs/research/design-knowledge.md` beside the research above: name it.
+
 Inputs in your prompt: the repo root, the procedure path, the path of `docs/research/human-made.md`, the static scan output (`slop-scan.sh`'s lines), the path of `scripts/slop-page.js`, the design-system path (or `none`), the waivers path (or `none`), the address the app is served at (or `Pages: none (<reason>)`), the pages the human named (or `none`), the output path, `Talking rules: <path>`, and in Check mode `Baseline: <the audit report>` and the pages to check.
 
 ## Audit mode
