@@ -250,6 +250,7 @@ sessions_rel() { record_path sessions_dir docs/sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
 # What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
 debt_rel() { record_path debt_file debt.md; }
+learning_log_rel() { record_path learning_log learning.md; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
 design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo docs/design-system.md; else echo .idleflow/design-system.md; fi; }
@@ -584,8 +585,8 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 }
 gen_settings() {
   local k v
-  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file shared_files generated_docs \
-           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain asking care while_waiting rereview; do
+  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
+           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
   [ -f "$PROJECT_CONF" ] && bash "$0" custom list 2>/dev/null | grep -v '^instructions:\|^replaced:' | sed 's/^/- `/; s/=/`: /'
@@ -2580,12 +2581,12 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system or debt" >&2; exit 1;;
+        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
+        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|runs|blueprints}" in
+    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
       progress) native_path "$REPO/$(progress_rel)";;
@@ -2595,6 +2596,7 @@ Task: $tid")
       time-log) native_path "$REPO/$(time_log_rel)";;
       design-system) native_path "$REPO/$(design_system_rel)";;
       debt) native_path "$REPO/$(debt_rel)";;
+      learning) native_path "$REPO/$(learning_log_rel)";;
       runs) native_path "$RUNS";;
       # the human's own blueprint library, outside every repo, so any project can build from it
       blueprints) native_path "$HOME/.idleflow/blueprints";;
