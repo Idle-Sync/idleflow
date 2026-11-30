@@ -161,6 +161,7 @@ The human chooses one, after the report. The smallest level that moves every pag
 
 ## Fixing
 
+- Build each fix from the UX craft skill's practice that covers it (`skills/ux-craft/` in the plugin), named as `ux-craft: <topic> — <practice>`, adapted to the project's tokens and components.
 - Removal before replacement: most patterns go by taking something away. A replacement is used only where removal leaves a gap.
 - Only the project's own tokens, components and content. A new colour, face, radius or layout comes only from a source the project or the human gave (the brand, the subject, a reference the human named, an existing token). Without one, nothing new is prescribed: polish removes, and a direction for restyle or redesign is chosen by the human from options, never picked silently.
 - Nothing is invented: a missing fact, number or quote stays an empty, visible slot. Every changed line of copy is listed before and after. Legal and consent text stays as it is.

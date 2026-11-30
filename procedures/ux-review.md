@@ -1,6 +1,6 @@
 # UX review: how idleflow finds where an end user gets stuck
 
-Read by `idleflow:review-ux`, inside a run and from `/idleflow:ux`. The design reviewer judges how a screen looks against its spec; this review judges whether an end user can get through the app, by using it. Its usability principles, with varied examples and when each does not apply, are the design knowledge base, `docs/research/design-knowledge.md` in the plugin (the `docs` folder beside the `procedures` folder), sections "Feedback and continuity", "Usability principles" and "Forms and input": read them before walking, and name the principle each finding breaks.
+Read by `idleflow:review-ux`, inside a run and from `/idleflow:ux`. The design reviewer judges how a screen looks against its spec; this review judges whether an end user can get through the app, by using it. Its usability principles, with varied examples and when each does not apply, are the design knowledge base, `docs/research/design-knowledge.md` in the plugin (the `docs` folder beside the `procedures` folder), sections "Feedback and continuity", "Usability principles" and "Forms and input": read them before walking, and name the principle each finding breaks. A finding's fix names the practice in the UX craft skill (`skills/ux-craft/` in the plugin) that removes it, when one does.
 
 ## 1. Whose journeys
 
