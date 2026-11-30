@@ -1492,7 +1492,7 @@ cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
-printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n' > .idleflow/runs/active/plan.md
+printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n\n### T8: eight\n\n### T9: nine\n' > .idleflow/runs/active/plan.md
 bash "$RUN" approved T1 >/dev/null; bash "$RUN" merge T1 >/dev/null 2>&1
 # tasks that stopped at different points: T4 mid-build, T5 and T6 built, all from the base before
 # the branch moved on; T5's file is then written differently on the branch, so its commits no longer apply
@@ -1516,6 +1516,13 @@ printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-correct.md
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-api.md
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T2-security.md
 echo "- a test — fails — \"x\" — T2 base job 1" > .idleflow/runs/active/known-failures.md
+# T8 got a commit after its approval; T9 was approved by an idleflow whose approvals named no commit
+wr8="$(bash "$RUN" wt add T8 2>/dev/null)"; ( cd "$wr8" && echo f8 > src/t8.py && git add src/t8.py && commit -m "eight" )
+printf 'verdict: approve\n' > .idleflow/runs/active/review/T8-correct.md; bash "$RUN" approved T8 >/dev/null
+( cd "$wr8" && echo late >> src/t8.py && git add src/t8.py && commit -m "eight, after its review" )
+wr9="$(bash "$RUN" wt add T9 2>/dev/null)"; ( cd "$wr9" && echo f9 > src/t9.py && git add src/t9.py && commit -m "nine" )
+mkdir -p .idleflow/runs/active/tasks/T9; printf 'task: T9\nstatus: done\n' > .idleflow/runs/active/tasks/T9/report.md
+printf 'verdict: approve\n' > .idleflow/runs/active/review/T9-correct.md; idleflow_rt set .idleflow/runs/active/run.json tasks.T9.status '"approved"'
 bash "$RUN" wt rm T1; bash "$RUN" finish needs-human >/dev/null
 # a time-limit stop leaves the worktree: uncommitted work in it stops the resume before anything moves
 echo dirty > "$wr2/dirty.txt"
@@ -1543,11 +1550,12 @@ git config --unset commit.gpgsign; git config --unset gpg.program
 check "a save that fails stops the resume and leaves the work in the worktree" '[ "$rc" = 1 ] && has -F "uncommitted work could not be committed" "$scratch/resume.err" && [ -d "$wr4" ] && grep -qx f4b "$wr4/src/t4.py" && [ -f "$wr4/src/t4-new.py" ]'
 out="$(bash "$RUN" resume --save-work "$rid" 2>&1)"
 check "resume makes the stopped run active again and parks the one in its way" '[ "$(bash "$RUN" get id)" = "$rid" ] && [ "$(bash "$RUN" get status)" = building ] && [ "$(bash "$RUN" get resumed_from)" = needs-human ] && [ -n "$(ls -d .idleflow/runs/*-something-else 2>/dev/null)" ]'
-check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T2 (merge) T7 (build); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its reviews rejected the build);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
+check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T2 (merge) T7 (build) T8 (build) T9 (gate); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its reviews rejected the build);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
 check "an approved task whose commits still sit on the branch keeps its commits, status and reviews" '[ "$(git rev-parse "idleflow/$rid/T2")" = "$t2_sha" ] && [ "$(bash "$RUN" get tasks.T2.status)" = approved ] && [ "$(bash "$RUN" get tasks.T2.resume_at)" = merge ] && [ -f .idleflow/runs/active/review/T2-correct.md ] && [ -f .idleflow/runs/active/review/T2-api.md ]'
 check "a built task the branch moved past is rebased onto it, keeps its report and is gated and reviewed again" '[ "$(bash "$RUN" get tasks.T6.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T6.status)" = building ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" != "$old_base" ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T6" && [ "$(git show "idleflow/$rid/T6:src/t6.py")" = f6 ] && [ -f .idleflow/runs/active/tasks/T6/report.md ] && [ ! -f .idleflow/runs/active/tasks/T6/gate.json ] && [ ! -f .idleflow/runs/active/review/T6-correct.md ] && [ -f .idleflow/runs/active/review/T6-correct.1.md ]'
 check "a task stopped mid-build keeps its commits and its saved work, and its unfinished report goes aside" '[ "$(bash "$RUN" get tasks.T4.resume_at)" = build ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T4" && [ "$(git show "idleflow/$rid/T4:src/t4.py")" = "$(printf "f4\nf4b")" ] && [ "$(git show "idleflow/$rid/T4:src/t4-new.py")" = n4 ] && git log -1 --format=%s "idleflow/$rid/T4" | has -ix "\(chore: \)\{0,1\}save the unfinished work the run stopped with" && [ ! -f .idleflow/runs/active/tasks/T4/report.md ] && has -F "saved T4" <(echo "$out")'
 check "an approved task with saved work is unfinished again: no merge before its new commit is built, gated and reviewed" '[ "$(bash "$RUN" get tasks.T7.resume_at)" = build ] && [ "$(bash "$RUN" get tasks.T7.status)" = building ] && [ ! -f .idleflow/runs/active/review/T7-correct.md ] && [ "$(git show "idleflow/$rid/T7:src/t7.py")" = "$(printf "f7\nf7b")" ]'
+check "an approval the branch moved past, or one that names no commit, sends the task back to its gate and every review" '[ "$(bash "$RUN" get tasks.T8.status)" = building ] && [ "$(bash "$RUN" get tasks.T8.approved_sha)" = null ] && [ ! -f .idleflow/runs/active/review/T8-correct.md ] && [ -f .idleflow/runs/active/review/T8-correct.1.md ] && [ "$(git show "idleflow/$rid/T8:src/t8.py")" = "$(printf "f8\nlate")" ] && [ "$(bash "$RUN" get tasks.T9.status)" = building ] && [ ! -f .idleflow/runs/active/review/T9-correct.md ] && [ -f .idleflow/runs/active/tasks/T9/report.md ]'
 check "a rejected task and one whose commits no longer apply start again, their commits kept on a branch of their own" '[ "$(bash "$RUN" get tasks.T3)" = "{}" ] && [ "$(bash "$RUN" get tasks.T5)" = "{}" ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T5-before-resume")" = "$t5_sha" ] && ! git show-ref -q --verify "refs/heads/idleflow/$rid/T3" && [ ! -f .idleflow/runs/active/review/T3-correct.md ] && [ -f .idleflow/runs/active/review/T3-correct.1.md ] && [ -z "$(git worktree list | grep _resume-)" ]'
 check "resume takes the base failures again" '[ "$(bash "$RUN" get gate_base)" = null ] && [ ! -f .idleflow/runs/active/known-failures.md ] && [ -f .idleflow/runs/active/known-failures.1.md ]'
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"

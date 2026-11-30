@@ -331,14 +331,14 @@ save_unfinished() {
   git -C "$p" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" -m "Task: $tid" >/dev/null || unsaved "$tid" "$p"
   echo "[idleflow] resume: saved $tid's uncommitted work as $(git -C "$p" rev-parse --short HEAD) on its branch" >&2
 }
-# Where a stopped task goes on from, printed: `merge` (approved, and its commits still sit on the
-# branch as it is), `gate` (built: its report says done; gate it, and review what has no current
+# Where a stopped task goes on from, printed: `merge` (approved at the commit its branch is still at,
+# and its commits still sit on the branch as it is), `gate` (built: its report says done; gate it, and review what has no current
 # review), `build` (commits of its own but no finished build: its implementer goes on from them);
 # otherwise the reason it starts afresh, or nothing when it has no commits of its own. A branch the
 # run's branch moved past is rebased onto it first; that rewrites the commits, so their gate result
 # and reviews are moved aside.
 resume_task() {
-  local tid="$1" rid="$2" br base head tmp verdict st f
+  local tid="$1" rid="$2" br base head tmp verdict st f asha
   br="idleflow/$rid/$tid"
   base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
   "${G[@]}" show-ref -q --verify "refs/heads/$br" || return 0
@@ -356,7 +356,10 @@ resume_task() {
     # the commits are about to be rewritten onto the branch as it is, so what judged them goes first;
     # a resume stopped after the rebase finds the branch on HEAD and records the base the same way
     task_records_aside "$tid"
-    [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" != approved ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+    if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = approved ]; then
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
+    fi
     if ! "${G[@]}" merge-base --is-ancestor "$head" "$br"; then
       tmp="$(wt_path "_resume-$tid")"
       "${G[@]}" worktree remove --force "$tmp" 2>/dev/null || true; "${G[@]}" worktree prune
@@ -373,7 +376,15 @@ resume_task() {
     [ "$("${G[@]}" rev-list --count "$head..$br")" -gt 0 ] || { echo "the branch as it is now already holds its changes"; return 0; }
   fi
   st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
-  if [ "$st" = approved ]; then echo merge; return 0; fi
+  if [ "$st" = approved ]; then
+    # an approval stands only for the commit it names: a branch that moved since, or an approval that
+    # names none, merges nothing until it is gated and reviewed again
+    asha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.approved_sha" 2>/dev/null || true)"
+    if [ "$asha" = "$("${G[@]}" rev-parse "$br")" ]; then echo merge; return 0; fi
+    task_records_aside "$tid"
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
+  fi
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
   else
