@@ -1,6 +1,6 @@
 # The light skills
 
-Each command used most has a light, fast version beside it, a skill one calls directly, named after it with `-quick`: `/idleflow:design-quick`, `/idleflow:ux-quick`. `/idleflow:quick` is the light form of `/idleflow:feature` and `/idleflow:fix`. A light skill leaves out the agents, rounds and records that make the full command safe for large or risky work, and keeps what stops it from being careless. Every light skill reads this file and follows it, beside its own steps.
+Each command used most has a light, fast version beside it, a skill one calls directly, named after it with `-quick`: `/idleflow:design-quick`, `/idleflow:ux-quick`, `/idleflow:unslopify-quick`. `/idleflow:quick` is the light form of `/idleflow:feature` and `/idleflow:fix`. A light skill leaves out the agents, rounds and records that make the full command safe for large or risky work, and keeps what stops it from being careless. Every light skill reads this file and follows it, beside its own steps.
 
 ## Same knowledge
 
