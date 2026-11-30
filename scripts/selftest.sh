@@ -382,6 +382,13 @@ check "findings reads the security reviewer's findings" 'bash "$RUN" findings T1
 printf '### U1. The save button gives no sign it worked   severity: major\n' > .idleflow/runs/active/review/T1-2-ux.md
 check "findings reads the UX reviewer's findings" 'bash "$RUN" findings T1-2 | has -xF "T1-2: U1. The save button gives no sign it worked   severity: major (review/T1-2-ux.md)"'
 rm .idleflow/runs/active/review/T1-2-ux.md
+check "unseen is empty while every screen was seen" '[ -z "$(bash "$RUN" unseen)" ]'
+printf 'task: T7\nverdict: approve\nscreenshots: not taken (no approved preview)\nunverified:\n- lobby layout at 390 px — tool: no approved preview\n\n  - lobby sheet placement — tool: no approved preview\n- lobby save — environment: the API is down — connection refused\nchecks_run: none (read only)\n- not an entry — tool: x\n' > .idleflow/runs/active/review/T7-design.md
+printf 'unverified:\n- an older review — tool: no approved preview\n' > .idleflow/runs/active/review/T7-design.1.md
+printf 'unverified: - A3 — tool: no approved preview\n' > .idleflow/runs/active/review/merged-design.md
+us="$(bash "$RUN" unseen)"
+check "unseen lists the tool entries of current design reviews, one line each, and nothing else" '[ "$(echo "$us" | wc -l | tr -d " ")" = 3 ] && echo "$us" | has -xF "T7: lobby layout at 390 px — tool: no approved preview (review/T7-design.md)" && echo "$us" | has -xF "merged: A3 — tool: no approved preview (review/merged-design.md)" && ! echo "$us" | has "environment\|older\|not an entry"'
+rm .idleflow/runs/active/review/T7-design.md .idleflow/runs/active/review/T7-design.1.md .idleflow/runs/active/review/merged-design.md
 rm .idleflow/runs/active/review/T1-correct.md .idleflow/runs/active/review/T1-correct.1.md .idleflow/runs/active/review/T10-conform.md .idleflow/runs/active/review/T1-ui-conform.md .idleflow/runs/active/review/T1-2-design.md .idleflow/runs/active/review/T1-2-api.md .idleflow/runs/active/review/T1-2-security.md
 
 echo "--- merge, then a second group gates against its own base"
@@ -1869,6 +1876,16 @@ check "detect works before the first commit" '[ "$det_rc" = 0 ] && echo "$det" |
 check "doctor works before the first commit" '(cd "$f" && bash "$RUN" doctor >/dev/null 2>&1)'
 mkdir -p "$f/db/migrations"; det_m="$(cd "$f" && bash "$RUN" detect)"
 check "a repo with migrations is told its preview should start the worktree's whole stack" 'echo "$det_m" | has -F "and the repo has migrations" && echo "$det_m" | has -F "\$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB" && ! echo "$det" | has -F "and the repo has migrations"'
+fj="$(mktemp -d)"; ( cd "$fj" && git init -q && printf 'dev:\n\tvite\n' > justfile )
+det_j="$(cd "$fj" && bash "$RUN" detect)"; rm -rf "$fj"
+check "detect suggests a preview from a justfile dev recipe" 'echo "$det_j" | has "^suggest preview: just dev —"'
+fj="$(mktemp -d)"; ( cd "$fj" && git init -q && printf 'dev:\n\tvite\n' > justfile && printf '{"scripts":{"dev":"vite"}}' > package.json )
+det_j="$(cd "$fj" && bash "$RUN" detect)"; rm -rf "$fj"
+fj2="$(mktemp -d)"; ( cd "$fj2" && git init -q && printf 'dev:=1\nPORT ?= 1\n' > Makefile )
+det_j2="$(cd "$fj2" && bash "$RUN" detect)"; rm -rf "$fj2"
+check "a make assignment is not taken for a target" '! echo "$det_j2" | has "^suggest preview:"'
+check "detect suggests one preview when package.json and a justfile both have one" '[ "$(echo "$det_j" | grep -c "^suggest preview:")" = 1 ] && echo "$det_j" | has "^suggest preview: npm run dev —"'
+check "a UI run asks for a preview before it builds, and the run reports what nobody saw rendered" 'grep -q "^\*\*A preview for a UI run\*\*, before R6" "$HERE/../commands/feature.md" && grep -q "\*\*Build without seeing it\*\*" "$HERE/../commands/feature.md" && grep -q "UI checks were never seen rendered" "$HERE/../commands/feature.md" && grep -q "Unseen UI checks: <n>" "$HERE/../agents/retro.md" && grep -q "one entry per screen and item, so the run can count what nobody saw" "$HERE/../agents/review-design.md"'
 fv="$(mktemp -d)"; ( cd "$fv" && git init -q && printf '| use | means | never write |\n|---|---|---|\n| main checkout | the working tree of the repo | `main repo` |\n' > vocabulary.md && printf 'Open the main repo first, the main repo again.\n' > notes.md && git add vocabulary.md notes.md && git -c user.name=t -c user.email=t@example.invalid commit -q -m docs )
 docv="$(cd "$fv" && bash "$RUN" doctor 2>/dev/null)"
 check "the doctor reports docs that use a spelling the vocabulary file bans, and points to the backfill" 'echo "$docv" | has -F "warn vocab: 1 line(s) in the repo" && echo "$docv" | has -F "s Markdown use a spelling vocabulary.md bans | fix: /idleflow:vocab backfill"'
