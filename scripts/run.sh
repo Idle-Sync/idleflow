@@ -2934,7 +2934,9 @@ Task: $tid")
     where="$(conventions_value preview_in)"; case "$where" in ""|unset) where=worktree;; esac
     if [ "$act" = start ]; then
       if [ "$where" = main ] && [ "$tid" != main ]; then echo "preview: this repo serves its app only from the main checkout (preview_in: main); preview main after the merge" >&2; exit 1; fi
-      if [ "$where" != main ] && [ "$tid" = main ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ]; then echo "preview main: this repo previews each task's worktree (preview_in: $where)" >&2; exit 1; fi
+      # an audit run builds nothing, and a blitz run builds in the main checkout, so both serve it
+      if [ "$where" != main ] && [ "$tid" = main ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ] &&
+        [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" != blitz ]; then echo "preview main: this repo previews each task's worktree (preview_in: $where)" >&2; exit 1; fi
     fi
     pidf="$ACTIVE/tasks/$tid/preview.pid"
     if [ "$act" = stop ]; then

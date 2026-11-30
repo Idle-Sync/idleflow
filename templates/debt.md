@@ -1,6 +1,6 @@
 # Debt
 
-What a `care: blitz` run skipped or let through, kept until a run fixes it. Every run's explorer and
+What a quick run (`/idleflow:quick`, or a `care: blitz` run) skipped or let through, kept until a run fixes it. Every run's explorer and
 planner read this file, so a run that touches the code an entry names fixes it or says why not; that
 run removes the entry in the same commit as the fix. One `## ` heading per open entry, nothing else
 uses that heading level.
