@@ -33,7 +33,8 @@ Read `audit.md`. Tell the human how the pages feel (made by people, mixed or gen
 
 1. **Ask** each item under "Ask" (four per AskUserQuestion call): **Chosen on purpose** / **A default**. Append each chosen one to `.idleflow/slop-waivers.md` (create it with the heading `# Looks this project chose`): `- <pattern id> at <where>: <the human's reason, or "chosen"> (<date>)`. A default stays a default. When any answer changed a page's score, spawn the auditor again in Audit mode with the same inputs, so the report and its fixes match the answers. When the same pattern has been waived three times or more, suggest writing the choice into the design-system file, where every run reads it.
 2. `bash "$RUN" preview main stop` when step 2 started it, now that no re-audit is left. When the report has notes, ask once whether to include them in the fix (**Leave the notes**, recommended / **Fix the notes too**). **The level**: ask **Report only**, **Polish**, **Restyle** and **Redesign**, the auditor's recommendation first, each with what it would change from the report's "Fixes". On report only, commit the waivers file when it changed (`chore: record the looks this project chose`), `bash "$RUN" finish done`, and stop.
-3. **Restyle** only: ask about each proposed token change (multiSelect, four per question). A token with `source: the human's choice` needs the value from the human: ask for it, or for a reference to take it from; without an answer, that token is left out. Only the approved changes go ahead.
+3. **Restyle** or **Redesign**: first the design brief, `${CLAUDE_PLUGIN_ROOT}/procedures/design-brief.md`; read it and follow it, and keep its path for the fix issue.
+4. **Restyle** only: leave out each proposed token change that alters what the brief fixes or moves toward what it says to avoid, and say which and why; then ask about each remaining one (multiSelect, four per question). A token with `source: the human's choice` needs the value from the human: ask for it, or for a reference to take it from; without an answer, that token is left out. Only the approved changes go ahead.
 
 ## 4. The fix
 
@@ -41,6 +42,7 @@ Read `audit.md`. Tell the human how the pages feel (made by people, mixed or gen
    - the title `Unslopify: <level> on <the pages>`;
    - what to change: for polish, every fix under "polish", and the fixes under "notes" when the human chose to fix the notes; for restyle, those plus each approved token change with its value; for redesign, the screens under "redesign" and the line `directions: yes` on its own;
    - the rules from `procedures/slop.md` **Fixing**, copied in full;
+   - for restyle and redesign, the line `Design brief: <its path as it will be once this run finishes>` on its own;
    - the absolute path of the audit's `static.tsv`, the baseline the acceptance compares with;
    - the acceptance: every listed pattern is gone from its place; `bash "<absolute path of slop-scan.sh>"` run in the task's own worktree (through `run.sh exec`) prints, for the files the task changed, none of the patterns listed for them and no pattern and file the audit's `static.tsv` lacks (compared by pattern and file, since a fix moves line numbers); links, ids, test hooks, handlers and routes in the changed files are unchanged; every changed line of copy is listed before and after in the task's report.
 2. Commit the waivers file when it changed (`chore: record the looks this project chose`). `bash "$RUN" finish done`. The audit run's folder is now `.idleflow/runs/<the id step 2's new printed>/`: the fix issue is `<that folder>/slop/fix-issue.md` and the baseline below is `<that folder>/slop/audit.md`.
@@ -51,7 +53,7 @@ Read `audit.md`. Tell the human how the pages feel (made by people, mixed or gen
 After the fix run's merges, with no run active:
 
 1. `bash "$RUN" new --audit unslopify-check`. Scan again as step 2.1, serve as step 2.2, and spawn the auditor in Check mode with step 2.3's inputs plus `Baseline: <the audit report>` and the fixed pages; output `.idleflow/runs/active/slop/check.md`. Stop the preview once the auditor has replied.
-2. Read `check.md`. On `verdict: pass`, tell the human the new verdict and score per page, what was removed (`cleared:`), what was left as chosen, and the report's "Ceiling" in its own words.
+2. Read `check.md`. Show each fixed page before and after (the audit's and the check's screenshots side by side) as `procedures/talking.md` **Showing something visual** says. On `verdict: pass`, tell the human the new verdict and score per page, what was removed (`cleared:`), what was left as chosen, and the report's "Ceiling" in its own words.
 3. On `verdict: fail`, show the new patterns and where they are, and ask: **Fix them now** (go to step 4 with polish, the fixes for the new patterns only, and this check as the baseline) / **Keep the result as it is**. A new pattern is never left unreported.
 4. `bash "$RUN" finish done`.
 

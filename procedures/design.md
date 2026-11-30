@@ -1,6 +1,6 @@
 # Design handbook
 
-Read by `idleflow:designer` before it designs and by `idleflow:review-design` before it reviews. The numbers, pairings and checklists it refers to are in `procedures/design-data.md`.
+Read by `idleflow:designer` before it designs and by `idleflow:review-design` before it reviews. The numbers, pairings and checklists it refers to are in `procedures/design-data.md`. The principles behind these rules, each with varied, sourced examples and when it does not apply, are the design knowledge base, `docs/research/design-knowledge.md` in the plugin (the `docs` folder beside the `procedures` folder): read the sections a decision touches before deciding it, and cite the principle a finding or a choice rests on. Its examples show a principle at work; never copy one as a look.
 
 A screen is designed when someone who has never seen it can tell in two seconds what it is for and what to do first, and would recognise it again tomorrow. Correct, accessible and consistent is the floor; distinct is the goal.
 
@@ -81,8 +81,12 @@ The signs are the catalogue in `procedures/slop.md`, beside this file: the one l
 
 ## 11. What the design files hold
 
+`design-brief` (one run, `procedures/design-brief.md`): the human's answers on references, feel, end users, what is fixed and what to avoid, asked before any direction is proposed and kept in the design system's Brief section.
+
 `design-system` (lasting, shared by every run; its sections are `templates/design-system.md`, and only a project with screens people see has one, a frontend or a game, never an API or a backend): the direction's four lines, the tokens (type families and scale, colour roles for light and dark with contrast ratios, spacing, radius, elevation, motion durations and easing, breakpoints), the component inventory with what each is for, the libraries in use, the looks the project avoids, and for a game its art direction, HUD and menus, in-game text, feedback timing and how it reads at each screen size.
 
 `design-options` (one run, before the design system exists): three directions for the human to choose from, each a `direction.md` (the four lines and the tokens, contrast measured) and a `preview.html` that opens from disk and shows the palette, the type pairing and the issue's main screen in light and dark, plus `rejected.md` with the human's reason for each set they turned down. The chosen one is carried into `design-system`.
+
+`design-preview` (one run): a page beside `design`, opened from disk or shown as an artifact, with the palette and its contrast, the type scale and each screen of the spec as a layout sketch at phone and desktop width; at setup or init, `design-system-preview` shows the palette and type alone.
 
 `design` (one run): for each screen the run touches, its purpose, the layout from top to bottom on phone and desktop, the hierarchy, every state from section 7, the motion, the accessibility notes, and which tokens and components it uses. A spec is concrete enough that two implementers working in parallel build screens that look like one product. A requirement of the issue that also holds, or only holds, where no screen shows it (any output the product gives outside its screens) is listed under "Not on a screen" with that surface, so the plan carries it to the task that builds the surface.
