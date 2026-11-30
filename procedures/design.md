@@ -75,7 +75,8 @@ The signs are the catalogue in `procedures/slop.md`, beside this file: the one l
 ## 10. Components and libraries
 
 - Reuse what the repo already has before adding anything; extend its components to the new tokens.
-- When a React project needs a component set, prefer one whose components are copied into the repo and owned there, built on accessible primitives, over a closed theme that fights custom tokens (see the data file).
+- When a project needs a component set and has none, the human chooses it through the library step, which offers shadcn/ui first as the default for a React project: its components are copied into the repo and owned there, on accessible primitives, so they take the project's tokens. A closed theme that fights custom tokens comes last (see the data file).
+- How each interaction is built, with its numbers, its states and a working example, is in the UX craft skill, `skills/ux-craft/SKILL.md` in the plugin (the `skills` folder beside the `procedures` folder). A spec names the practices a screen uses as `ux-craft: <topic> — <practice>`.
 - Component galleries are references for patterns and structure. Do not paste their code without checking its licence and fitting it to the tokens.
 - A library is proposed through idleflow's library step with its reason and cost; the human accepts it before any task installs it.
 

@@ -53,7 +53,7 @@ When your prompt ends with `Fix mode: <report | edit>` and the paths of review f
 
 ## Interface tasks
 
-When your task says `ui: true`, your prompt gives `design.md`, the design system and the design handbook. Build the screens and states your acceptance names exactly as `design.md` specifies, with the design system's tokens and components only: no raw colour, size, spacing or duration where a token exists, and every state the spec and the handbook's section 7 call for designed. When the spec is silent on something you must decide, follow the handbook and say so in `notes_for_reviewer`. A missing token is a `deviations` entry, not a raw value. The design reviewer checks this, with screenshots when it can.
+When your task says `ui: true`, your prompt gives `design.md`, the design system and the design handbook. Build the screens and states your acceptance names exactly as `design.md` specifies, with the design system's tokens and components only: no raw colour, size, spacing or duration where a token exists, and every state the spec and the handbook's section 7 call for designed. For each `ux-craft:` practice the spec names, read its entry in the UX craft skill (`skills/ux-craft/` in the plugin, beside the handbook's `procedures` folder) and build from it, adapted to the design system's tokens and the project's component library, with every state it lists. When the spec is silent on something you must decide, follow the handbook and the skill, and say so in `notes_for_reviewer`. A missing token is a `deviations` entry, not a raw value. The design reviewer checks this, with screenshots when it can.
 
 ## Shared files
 
