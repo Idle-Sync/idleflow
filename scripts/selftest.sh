@@ -1108,6 +1108,55 @@ doc="$(bash "$RUN" doctor 2>/dev/null)"
 check "doctor shows hook advice without a fix it would apply" 'echo "$doc" | has "^suggest fit hooks: .*idleflow never edits hooks"'
 bash "$RUN" custom unset SLOW_GATE_SECONDS >/dev/null; rm -rf .husky; git checkout -q HEAD~1 -- src/keep.py 2>/dev/null || true
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+
+echo "--- the group's gate"
+cp .idleflow/conventions.md "$d-conv.bak"
+printf 'gate: if [ -f "$MAIN/gg-broken" ]; then echo "the machine is broken"; exit 1; fi; if [ -f ga.txt ] && [ -f gb.txt ]; then echo "ga and gb break each other"; exit 1; fi\n' >> .idleflow/conventions.md
+git add .idleflow/conventions.md && commit -q -m "group gate"; bash "$RUN" approve gate >/dev/null
+bash "$RUN" new group-gate >/dev/null 2>&1
+gg_task() { # gg_task <task-id> <file> <text>: a task that adds one file, committed and approved
+  ggw="$(bash "$RUN" wt add "$1" 2>/dev/null)"
+  ( cd "$ggw" && printf '%s\n' "$3" > "$2" && git add "$2" && git -c user.name=t -c user.email=t@t commit -qm "add $2" )
+  bash "$RUN" approved "$1" >/dev/null
+}
+gg_task T1 ga.txt a; gg_task T2 gb.txt b; gg_task T3 gc.txt c; gg_task T4 ga.txt other
+ggwt="$(dirname "$ggw")/_group-gate"; gghead="$(git rev-parse HEAD)"; ggst="$(git status --porcelain --untracked-files=no)"; gghooks="$(git rev-parse --git-path hooks)"
+mkdir -p "$gghooks"; for h in commit-msg pre-merge-commit pre-commit; do printf '#!/bin/sh\nexit 1\n' > "$gghooks/$h"; chmod +x "$gghooks/$h"; done
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?
+rm -f "$gghooks/commit-msg" "$gghooks/pre-merge-commit" "$gghooks/pre-commit"
+check "tasks that pass the gate together pass the group gate, past the commit hooks, and its worktree is removed" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: T1 T3 pass gate together" && [ ! -d "$ggwt" ] && [ "$(git rev-parse HEAD)" = "$gghead" ] && [ "$(git status --porcelain --untracked-files=no)" = "$ggst" ]'
+out="$(bash "$RUN" group-gate T1 T2 T3 2>/dev/null)"; rc=$?
+check "a group failing together names the first task whose merge breaks the gate, with its log" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T2 fails gate with the tasks before it" && echo "$out" | has "ga and gb break each other" && grep -q "ga and gb break each other" .idleflow/runs/active/repo-gate-group-T2.log && [ ! -d "$ggwt" ]'
+out="$(bash "$RUN" group-gate T3 T2 T1 2>/dev/null)"; rc=$?
+check "the task named is the one merged last of the two, in the order given" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate with the tasks before it"'
+err="$(bash "$RUN" group-gate T1 T4 2>&1 >/dev/null)"; rc=$?
+check "tasks that conflict exit 3 and name both, and the worktree is removed" '[ "$rc" = 3 ] && echo "$err" | has "^group-gate: CONFLICT: T4 does not merge with T1" && [ ! -d "$ggwt" ] && [ "$(git status --porcelain --untracked-files=no)" = "$ggst" ]'
+out="$(bash "$RUN" group-gate T1 2>/dev/null)"; rc=$?
+check "a group of one task is skipped" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the group has one task"'
+bash "$RUN" wt add T5 >/dev/null 2>&1
+err="$(bash "$RUN" group-gate T1 T5 2>&1 >/dev/null)"; rc=$?
+check "a task not approved at a commit is refused (exit 4)" '[ "$rc" = 4 ] && echo "$err" | has "^group-gate: T5 is not approved at a commit"'
+bash "$RUN" set baseline_red true
+out="$(bash "$RUN" group-gate T1 T2 2>/dev/null)"; rc=$?
+check "a base that already fails the gate skips the group gate" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the gate already fails on the base"'
+bash "$RUN" set baseline_red null; git config --local --unset idleflow.approved-gate
+bash "$RUN" group-gate T1 T2 >/dev/null 2>&1; rc=$?
+check "an unapproved gate never runs for a group (exit 7)" '[ "$rc" = 7 ]'
+bash "$RUN" approve gate >/dev/null; : > gg-broken
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?; rm -f gg-broken
+check "a first task failing alone on its own base is told apart from a task the group breaks" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate here on its own" && echo "$out" | has "the machine is broken"'
+printf 'b\n' > gb.txt; git add gb.txt && commit -q -m "main gets gb"
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?
+check "a first task broken by what merged since its base is named for a rebuild, not as the machine" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate on the main checkout, which moved past its base" && [ ! -d "$ggwt" ]'
+git rm -q gb.txt && commit -q -m "main drops gb"
+for t in T1 T2 T3 T4 T5; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done; bash "$RUN" finish "done" >/dev/null
+printf 'gate_runs: once\n' >> .idleflow/conventions.md; git add .idleflow/conventions.md && commit -q -m "gate once"
+bash "$RUN" new group-gate-once >/dev/null 2>&1
+out="$(bash "$RUN" group-gate T1 T2 2>/dev/null)"; rc=$?
+check "under gate_runs: once the group gate runs gate_quick, and skips when there is none" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the run has no gate_quick"'
+bash "$RUN" finish "done" >/dev/null
+cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+check "a group of two or more is gated together before it merges, and a task relying on a change of another goes to a later group" 'grep -q "bash \"\$RUN\" group-gate <task-id>\.\.\." "$HERE/../commands/feature.md" && grep -q "fails gate with the tasks before it" "$HERE/../commands/feature.md" && grep -q "^1b\. \*\*A task that relies on another task.s change goes to a later group\.\*\*" "$HERE/../agents/planner.md"'
 if [ "$py_ok" = yes ]; then
   cp .idleflow/conventions.md "$d-conv.bak"
   printf 'gate: python3 -I show_m.py\n' >> .idleflow/conventions.md
