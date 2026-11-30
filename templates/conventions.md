@@ -101,11 +101,13 @@ index_rewrite: yes
 sessions_dir: docs/sessions
 session_names: time-author
 time_log: .idleflow/time-log.md
+learning_log: learning.md
 shared_files: none
 generated_docs: unset
 
-- `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`: relative paths inside
-  the repo. The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
+- `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `learning_log`: relative
+  paths inside the repo; `learning_log` is written only under `learning: teach`. The vocabulary file
+  holds one term per concept for the repo's docs (`run.sh vocab`).
 - `generated_docs`: the Markdown files whose generated blocks `run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
   and `CLAUDE.md` even when they are kept out of git. Name the files when the repo also holds
@@ -125,14 +127,20 @@ generated_docs: unset
 language: auto
 tone: plain
 explain: unset
+report: builder
+learning: off
 
-How idleflow talks to the human (`procedures/talking.md` in the plugin). `language`: `auto` replies
-in the language the human writes in, or a language name to always use it; files, commits and code keep
-the repo's language. `tone`: `plain` (direct, no filler), `friendly` (plain, warmer), `terse` (fewest
+How idleflow talks to the human (`procedures/talking.md` in the plugin). `language`: `auto` replies in
+the language the human writes in, or a language name to always use it; files, commits and code keep the
+repo's language. `tone`: `plain` (direct, no filler), `friendly` (plain, warmer), `terse` (fewest
 words). `explain`: how much idleflow explains, `novice` (every term, option and recommendation
-explained, and "why?" answered in depth), `standard` (the rules alone, as idleflow talks today) or `expert` (decisions and
-facts only); `unset` is `standard` until setup or init asks. Internal ids (T2, R3, C1) are never shown
-on their own in any tone.
+explained, and "why?" answered in depth), `standard` (the rules alone, as idleflow talks today) or
+`expert` (decisions and facts only); `unset` is `standard` until setup or init asks. `report`: who reads
+the reports, `builder` (tasks, files, tests and commands) or `manager` (what changed for end users, what
+is left, risk, time and cost, with the commands in a closing section). `learning`: `off`, `teach`
+(novice explanations and a learning note per run in the learning log) or `shadow` (idleflow plans,
+explains and reviews; the human writes the code); `procedures/learning.md` has the steps. Internal ids
+(T2, R3, C1) are never shown on their own in any tone.
 
 ## Repo fit
 
