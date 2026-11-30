@@ -75,6 +75,12 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   `~/.idleflow/blueprints/` for any project, and in `docs/blueprints/` on a yes. `/idleflow:feature <blueprint>`
   builds it in another project, its test cases as the acceptance. The retro and `/idleflow:endsession` suggest
   one when a run or a session built something worth keeping.
+- **`/idleflow:launch-video`** prepares the launch of what shipped, from what idleflow recorded (**`idleflow:launch-writer`**,
+  `procedures/launch.md`): the human picks the angle and the tone, the app's real screens are captured through the preview,
+  and the kit holds a short launch video (rendered by the `brag` skill when installed, else with ffmpeg), a post for each
+  channel written to that channel's own rules, an Open Graph image, release notes, landing page copy, a store listing for
+  a mobile app and a launch plan. Every claim is traced to the progress file or a finished run and every outside asset to
+  its licence (`run.sh launch-check`); nothing is posted or published, the human does that.
 - **`/idleflow:unslopify`** audits any project's UI for what makes it read as AI-generated, against a cited
   catalogue (`procedures/slop.md`; the research is `docs/research/ui-slop.md`). `scripts/slop-scan.sh` finds the
   patterns in the source, `scripts/slop-page.js` measures them in the rendered page, and the
@@ -129,6 +135,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | AI-looking UI | `/idleflow:unslopify`: a cited catalogue, static and rendered checks, chosen looks kept, pages scored on combinations of patterns, fixes at the level the human picks and checked again | `procedures/slop.md`, `agents/slop-auditor.md`, `scripts/slop-scan.sh`, `scripts/slop-page.js` |
 | UX review | a reviewer walks the app's journeys as an end user on `ui` tasks with a preview, and on its own; each place an end user gets stuck is a finding with its screenshot | `STEP_UX`, `agents/review-ux.md`, `procedures/ux-review.md`, `commands/ux.md` |
 | API docs | written from the code by one step, each element's source recorded; a task that changes a source updates its docs before review | `api_docs:` in conventions, `agents/api-docs.md`, `commands/api-docs.md`, `run.sh api-docs` |
+| Launch kit | `/idleflow:launch-video`: a launch video on the app's real screens, a post per channel, an Open Graph image, release notes, landing copy, a launch plan; every claim traced to what shipped, every outside asset licensed, nothing published | `commands/launch-video.md`, `agents/launch-writer.md`, `procedures/launch.md`, `run.sh launch-check` |
 | Blueprints | a reusable part saved as ideas with no code, in `~/.idleflow/blueprints/` and the repo on a yes; built from as an issue; suggested by the retro when worth keeping | `agents/blueprinter.md`, `commands/blueprint.md`, `templates/blueprint.md`, `run.sh blueprint-check` |
 | Placeholders | code that cannot do its job yet fails loudly; a plausible default is a blocking finding | implementer, correctness reviewer |
 | Checkable findings | each review finding says whether a deterministic check would have caught it; repeats become a lesson | reviewers, `agents/retro.md` |
@@ -264,6 +271,7 @@ procedures/api-design.md        the API reviewer's principles; the cited researc
 procedures/security-review.md   the security reviewer's rules; the cited research is docs/research/security-review.md
 procedures/slop.md              the UI slop catalogue, scoring and fix rules; the cited research is docs/research/ui-slop.md
 procedures/ux-review.md         how the UX reviewer walks journeys: the four questions per step, the paths beyond the expected one, severities
+procedures/launch.md            what the launch kit holds and its rules: claims traced to what shipped, channels' own rules, licences, the video
 procedures/lifecycle-hunt.md    how lifecycles are mapped, played out over time and probed, and what a lifecycle bug report holds
 procedures/talking.md           how every command talks to the human: plain language, language, tone, explanation and report settings
 procedures/learning.md          the learning modes: teach (a learning note per run) and shadow (the human writes the code)
@@ -279,6 +287,7 @@ commands/progress.md            where the project stands: milestones ticked and 
 commands/customize.md           per-project settings, step toggles, agent models, extra instructions, agent replacement; reports each change
 commands/doctor.md              check the repo's idleflow setup and for a newer release; offers the safe fixes
 commands/lifecycle.md           hunt the bugs that appear over time; each comes back with a failing test, fixed on a yes
+commands/launch-video.md        prepare the launch of what shipped: video, channel posts, OG image, notes, plan; publishes nothing
 commands/blueprint.md           save a reusable part as a code-free blueprint, to build again later in any project
 commands/unslopify.md           audit a UI for what reads as AI-generated, then fix it at the level the human picks
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again

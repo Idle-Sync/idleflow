@@ -34,7 +34,7 @@ From the project description and stack decisions, list the recurring jobs this p
 3. **A workflow already in this plugin**: `/idleflow:feature`, `/idleflow:fix`, `/idleflow:style`, and the built-in `/code-review`, `/simplify`, `/security-review` when present.
 4. **Nothing exists**: the job is frequent and specific enough that a skill would pay for itself, and neither catalogue has one. These become `request` items for `/idleflow:skills-feedback`.
 
-A job that will come up fewer than once a week does not need tooling; leave it out.
+A job that will come up fewer than once a week does not need tooling; leave it out. The launch is the exception: when the project has end users and screens, `/idleflow:launch-video` prepares its launch, and it renders the video with the `brag` skill (https://github.com/latent-spaces/brag) when that is installed. When it is not, propose it as a third-party skill the human installs, with its source link, never installing it yourself.
 
 ## 3. Output
 
