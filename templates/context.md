@@ -34,6 +34,7 @@
 ## 7. Risks (facts only)
 - <fragile thing, with path>
 - Lessons that apply: "<quoted line from the lessons file>" | none
+- Debt: "<heading of an entry in the debt file>" — <its where:> | none
 
 ## 8. Open questions
 - <what the code could not answer>
