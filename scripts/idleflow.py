@@ -386,7 +386,7 @@ ATTR_LINES = re.compile(
     r"^[ \t]*(?:co-authored-by:[^\n]*(?:@(?:anthropic\.com|openai\.com)\b|copilot@users\.noreply\.github\.com|\[bot\]@users\.noreply\.github\.com)"
     r"|claude-session:"
     r"|(?:[^\w\s]{1,4}[ \t]*)?generated with \[?claude"
-    r"|https?://claude\.ai/code\S*[ \t]*$)", re.I | re.M)
+    r"|https?://claude\.ai/code/session_\S*[ \t]*$)", re.I | re.M)
 ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)[\"']?")
 ATTR_PLACE = re.compile(r"(?:^|[;&|]\s*)cd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*&&")

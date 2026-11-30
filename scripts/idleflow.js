@@ -791,7 +791,7 @@ const ATTR_LINES = new RegExp(
   "^[ \\t]*(?:co-authored-by:[^\\n]*(?:@(?:anthropic\\.com|openai\\.com)\\b|copilot@users\\.noreply\\.github\\.com|\\[bot\\]@users\\.noreply\\.github\\.com)" +
   "|claude-session:" +
   "|(?:[^\\w\\s]{1,4}[ \\t]*)?generated with \\[?claude" +
-  "|https?://claude\\.ai/code\\S*[ \\t]*$)", "imu");
+  "|https?://claude\\.ai/code/session_\\S*[ \\t]*$)", "imu");
 const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
 const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)["']?/g;
 const ATTR_PLACE = /(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*&&/g;
