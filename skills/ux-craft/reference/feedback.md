@@ -1097,6 +1097,8 @@ export function LeaveTeam({ team, leave }: { team: string; leave: () => Promise<
 **HTML/CSS.**
 
 ```html
+<button type="button" data-opens="leave">Leave team</button>
+
 <dialog id="leave" role="alertdialog" aria-labelledby="leave-t" aria-describedby="leave-d">
   <h2 id="leave-t">Leave Design?</h2>
   <p id="leave-d">You lose access to its projects. An admin can invite you back.</p>
@@ -1112,6 +1114,8 @@ export function LeaveTeam({ team, leave }: { team: string; leave: () => Promise<
 </style>
 <script>
   const d = document.getElementById("leave");
+  // A dialog keeps its last returnValue, so an Escape after an earlier confirm would read "confirm": clear it each time it opens.
+  document.querySelectorAll('[data-opens="leave"]').forEach((b) => b.addEventListener("click", () => { d.returnValue = ""; d.showModal(); }));
   // A click on the dialog's own padding also targets the dialog, so cancel only when it lands outside its box.
   d.addEventListener("click", (e) => {
     if (e.target !== d) return;
