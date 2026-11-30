@@ -1483,6 +1483,73 @@ check "a long title is cut by characters, never inside one" '[ "$(LC_ALL=C idlef
 bash "$RUN" wt rm T7; bash "$RUN" finish done >/dev/null
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"
 
+echo "--- a fix round re-runs only the reviewers it concerns"
+bash "$RUN" new rereview-touched >/dev/null 2>&1
+wf="$(bash "$RUN" wt add T1 2>/dev/null)"
+( cd "$wf" && mkdir -p web && printf 'a\nb\nc\n' > web/site.css && printf 'x = 1\n' > web/app.py && printf 'notes\n' > web/notes.md && git add web && commit -m "the page" )
+rv=.idleflow/runs/active/review
+for k in correct conform security; do printf 'verdict: approve\n' > "$rv/T1-$k.md"; done
+printf 'verdict: reject\nremedy: edit\n### F1. Contrast   severity: major\nwhere: web/site.css:2\nwhere: web/app.py:1 -> web/site.css:3\n' > "$rv/T1-design.md"
+check "rereview refuses before a fix round was started" '! bash "$RUN" rereview T1 2>/dev/null'
+bash "$RUN" rereview T1 --start; fb="$(git -C "$wf" rev-parse HEAD)"
+( cd "$wf" && printf 'a\nB\nc\n' > web/site.css && git add web/site.css && commit -m "contrast" )
+out="$(bash "$RUN" rereview T1)"
+check "a style-only fix re-runs the reviewer that rejected and keeps the other approvals, recorded with the commit they saw" 'echo "$out" | has -x "run design — it did not approve" && echo "$out" | has "^keep correct — " && echo "$out" | has "^keep conform — " && echo "$out" | has "^keep security — " && [ "$(echo "$out" | wc -l | tr -d " ")" = 4 ] && [ "$(bash "$RUN" get tasks.T1.kept_reviews.correct)" = "$fb" ]'
+bash "$RUN" rereview T1 --start
+( cd "$wf" && printf 'x = 2\n' > web/app.py && printf 'a\nb\nc\n' > web/site.css && git add web && commit -m "contrast from code" )
+out="$(bash "$RUN" rereview T1)"
+check "a fix that changes code brings back the reviewers of code" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs" && echo "$out" | has -x "run design — it did not approve"'
+bash "$RUN" rereview T1 --start
+( cd "$wf" && printf 'more\n' >> web/notes.md && git add web && commit -m "notes" )
+out="$(bash "$RUN" rereview T1)"
+check "a fix that reaches files no finding named brings back every reviewer" '[ "$(echo "$out" | grep -c "^run .* — the fix changed files no finding named (web/notes.md)$")" = 3 ] && echo "$out" | has -x "run design — it did not approve"'
+bash "$RUN" rereview T1 --start
+( cd "$wf" && seq 1 60 > web/site.css && git add web && commit -m "big" )
+out="$(bash "$RUN" rereview T1)"
+check "a large fix brings back every reviewer" '[ "$(echo "$out" | grep -c "^run .* — the fix changed 63 lines, more than REREVIEW_ALL_LINES (40)$")" = 3 ]'
+bash "$RUN" rereview T1 --start
+( cd "$wf" && printf 'a\nb\n' > web/site.css && git add web && commit -m "small" )
+cp .idleflow/conventions.md "$d-conv-rr.bak"; printf 'rereview: all\n' >> .idleflow/conventions.md
+out="$(bash "$RUN" rereview T1)"
+cp "$d-conv-rr.bak" .idleflow/conventions.md && rm -f "$d-conv-rr.bak"
+check "rereview: all brings back every reviewer" '[ "$(echo "$out" | grep -c "^run .* — conventions say rereview: all$")" = 3 ]'
+# findings that name no file: any change may be outside what they meant, so every reviewer looks
+printf 'verdict: reject\nwhere: the sign-in screen, 390 wide, empty state\n' > "$rv/T1-design.md"
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf 'a\nb\nc\n' > web/site.css && git add web && commit -m "screen" )
+out="$(bash "$RUN" rereview T1)"
+check "a rejection whose findings name no file brings back every reviewer" '[ "$(echo "$out" | grep -c "^run .* — the fix changed files no finding named (web/site.css)$")" = 3 ]'
+# a review file with no plain approve is no approval, and a where: path with a space is one path
+printf 'verdict: reject\nwhere: `web/my page.html:4` -> web/requirements.txt:1\n' > "$rv/T1-design.md"; printf 'crashed half way\n' > "$rv/T1-conform.md"
+bash "$RUN" rereview T1 --start; ( cd "$wf" && echo pkg==1 > web/requirements.txt && echo "<p>hi</p>" > "web/my page.html" && git add web && commit -m "deps" )
+out="$(bash "$RUN" rereview T1)"
+check "a damaged review runs again, a requirements file is code, and a spaced path in where: matches" 'echo "$out" | has -x "run conform — it did not approve" && echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has -x "run correct — the fix changed code" && ! echo "$out" | has "no finding named"'
+printf 'verdict: approve\n' > "$rv/T1-conform.md"; printf 'verdict: reject\nwhere: web/my page.html:1\nwhere: web/page.j2:1\n' > "$rv/T1-design.md"
+bash "$RUN" rereview T1 --start; ( cd "$wf" && echo "<p onclick=go()>hi</p>" > "web/my page.html" && git add web && commit -m "click" )
+out="$(bash "$RUN" rereview T1)"
+check "markup that gains an event handler changed code too" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs"'
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p\nonclick=go()>hi</p>\n<form action="https://x.invalid/s"></form>\n' > "web/my page.html" && git add web && commit -m "form" )
+out="$(bash "$RUN" rereview T1)"
+check "markup with a handler at the start of a line, or a form, changed code too" 'echo "$out" | has -x "run security — the fix changed code"'
+( cd "$wf" && printf '<p>hi</p>\n' > "web/my page.html" && git add web && commit -m "plain" ); bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="b">hi</p>\n' > "web/my page.html" && git add web && commit -m "class" )
+out="$(bash "$RUN" rereview T1)"
+check "markup that only changes its look keeps the reviewers of code" 'echo "$out" | has "^keep correct — " && echo "$out" | has "^keep security — " && echo "$out" | has "^keep conform — "'
+bash "$RUN" rereview T1 --start; ( cd "$wf" && echo "{{ x|safe }}" > web/page.j2 && git add web && commit -m "escape" )
+out="$(bash "$RUN" rereview T1)"
+check "a server template is markup and code, and a reviewer that runs again loses the record of its kept approval" 'echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs" && case "$(bash "$RUN" get tasks.T1.kept_reviews.conform 2>/dev/null)" in ""|null) true;; *) false;; esac'
+# two rounds that change only the look: conform stands through both, recorded with the base of the first
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="c">hi</p>\n' > "web/my page.html" && git add web && commit -m "look 1" ); bash "$RUN" rereview T1 >/dev/null
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="d">hi</p>\n' > "web/my page.html" && git add web && commit -m "look 2" ); out="$(bash "$RUN" rereview T1)"
+first="$(bash "$RUN" get tasks.T1.kept_reviews.conform)"
+check "a review kept through several rounds keeps the commit it saw" 'echo "$out" | has "^keep conform — " && case "$first" in ""|null) false;; *) true;; esac && [ "$first" != "$(bash "$RUN" get tasks.T1.fix_base)" ]'
+mv "$rv/T1-api.md" "$rv/T1-api.1.md" 2>/dev/null || printf 'verdict: approve\n' > "$rv/T1-api.1.md"
+out="$(bash "$RUN" rereview T1)"
+check "a reviewer whose current review is missing runs again" 'echo "$out" | has -x "run api — it has no current review"'
+rm -f "$rv/T1-api.1.md"
+bash "$RUN" rereview T1 --start; ( cd "$wf" && git commit -q --amend -m "small, reworded" )
+check "rereview refuses once the commits were rewritten since the round began" '! bash "$RUN" rereview T1 2>"$scratch/rr.err" && has -F "were rewritten since the fix round began" "$scratch/rr.err"'
+check "the procedure re-runs only what rereview names after an edit round" 'has -F "first \`bash \"\$RUN\" rereview <id> --start\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
+bash "$RUN" wt rm T1; bash "$RUN" finish "done" >/dev/null
+
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
@@ -1909,7 +1976,7 @@ check "a browser criterion stays in a task only when the task's own work can be 
 check "the agents that propose options weigh a mix by the one rule in the talking rules" 'grep -q "^- \*\*Weighing a mix of options\.\*\* " "$HERE/../procedures/talking.md" && grep -qF "add \`Talking rules: <absolute path of this file>\` to its prompt" "$HERE/../procedures/talking.md" && [ -z "$(cd "$HERE/../agents" && grep -L "When your prompt gives \`Talking rules: <path>\`, read its \"Weighing a mix of options\" rule first" designer.md planner.md stack-advisor.md tooling-advisor.md)" ]'
 check "prompt text states rules, not examples, and the conformance reviewer holds new prompts to it" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md && grep -qF "gives no concrete example as guidance" "$HERE/../agents/review-conform.md"'
 check "the conformance reviewer names every field the implementer's report has" 'fields="$(sed -n "/^## Report fields/,/^## /p" "$HERE/../agents/implementer.md" | grep -o "^[a-z_]*:" | tr -d :)"; [ -n "$fields" ] && missing_fields="$(for rf in $fields; do grep -qF "\`$rf\`" "$HERE/../agents/review-conform.md" || echo "$rf"; done)"; [ -z "$missing_fields" ]'
-check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain while_waiting; do" "$HERE/run.sh"'
+check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain while_waiting rereview; do" "$HERE/run.sh"'
 check "how much idleflow explains is one setting every command follows" 'grep -q "^explain: unset\$" "$HERE/../templates/conventions.md" && grep -q "^- \*\*\`explain\`\*\* sets how much is explained" "$HERE/../procedures/talking.md" && grep -q "^  - \`novice\`" "$HERE/../procedures/talking.md" && grep -q "^  - \`expert\`" "$HERE/../procedures/talking.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/init.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/setup.md" && grep -qF "\`explain:\` in conventions is answered" "$HERE/../commands/setup.md" && grep -q "services_start language tone explain" "$HERE/run.sh" && grep -qF "\`explain:\` under" "$HERE/../commands/customize.md" && [ -z "$(cd "$HERE/../commands" && grep -L "\`tone:\` and \`explain:\` from conventions" *.md | grep -vx fix.md)" ]'
 check "R3 chunks and concatenates"      'grep -q "stack-research-<n>.md" "$setup" && grep -q "\`cat\` them in order into \`.idleflow/runs/active/stack-research.md\` before step 3" "$setup"'
 

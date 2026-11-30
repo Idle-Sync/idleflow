@@ -154,6 +154,7 @@ preview_in: worktree
 services: unset
 services_start: unset
 while_waiting: work
+rereview: touched
 code_map: none
 code_map_query: unset
 code_map_status: unset
@@ -206,6 +207,11 @@ api_docs: unset
   point to is not committed. `unset`, and the retired `idleflow` (task commits `T1: ...`), follow
   the style the repo's history already uses, else `conventional` (`run.sh commit-style` prints the
   one in force); setup asks.
+- `rereview`: who looks again after a fix round that changed code. `touched` re-runs the reviewers
+  that rejected and those whose area the fix changed (code, styles and markup, docs), unless the fix
+  is larger than `REREVIEW_ALL_LINES` or changed files no finding named; an approval that stands is
+  recorded with the commit it saw. `all` re-runs every reviewer of the task. A missing line means
+  `touched`.
 - `while_waiting`: what a run does while a slow step's result is still to come. `work` goes on with
   whatever needs nothing that result decides and touches no file the slow step uses; `wait` waits for
   each result before going on, and a missing line means `wait`.
