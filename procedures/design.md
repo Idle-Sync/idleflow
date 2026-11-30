@@ -2,6 +2,10 @@
 
 Read by `idleflow:designer` before it designs and by `idleflow:review-design` before it reviews. The numbers, pairings and checklists it refers to are in `procedures/design-data.md`. The principles behind these rules, each with varied, sourced examples and when it does not apply, are the design knowledge base, `docs/research/design-knowledge.md` in the plugin (the `docs` folder beside the `procedures` folder): read the sections a decision touches before deciding it, and cite the principle a finding or a choice rests on. Its examples show a principle at work; never copy one as a look.
 
+The rules are written for a browser UI. On a native mobile, native desktop or cross-platform stack, the data file's "Platforms other than the web" section gives the units, type, motion and component conventions that replace the web-specific ones here.
+
+**One set of rules.** When other design skills are installed (in the skill folder in the home directory or the project's, or in an installed plugin), the repo's design system wins over them, then this handbook; a skill's rule that contradicts either is not followed, and a rule a skill adds that the design system lacks is offered to the human for the design system, never followed on its own.
+
 A screen is designed when someone who has never seen it can tell in two seconds what it is for and what to do first, and would recognise it again tomorrow. Correct, accessible and consistent is the floor; distinct is the goal.
 
 ## 1. Decide the direction before any pixel
@@ -14,6 +18,10 @@ Write four lines before choosing a single token:
 4. **What it refuses.** The look it must not drift into (see section 9).
 
 Every later choice is checked against these four lines. When two options both fit, pick the one a competitor would not.
+
+**Start from the category, decide by the direction.** Before the four lines turn into tokens, reason from the product's category and its end users to a whole starting system (style, palette, type pairing, spacing scale, and what that category must avoid), as the data file's "From product category to a starting system" says. The category is only the starting point: the four lines and the design brief decide, and each part they change from the category's row is recorded in the design system with its reason.
+
+**A chosen style stays chosen.** When the direction chooses a recognised style family, the design system records that family's rule set in a section under Direction: its type, its colour use, its space, its shape, its depth and its motion, with the reason the direction chose it. The rule set comes from `skills/ux-craft/reference/styles.md` in the plugin when that file exists and names the family; otherwise the designer writes it from the family's defining traits, one line per area. Every later screen follows that rule set as it follows the tokens, so later screens do not drift back to defaults; a screen that departs from it does so only where its spec records why.
 
 ## 2. Type carries most of the identity
 
@@ -83,9 +91,11 @@ The signs are the catalogue in `procedures/slop.md`, beside this file: the one l
 
 `design-brief` (one run, `procedures/design-brief.md`): the human's answers on references, feel, end users, what is fixed and what to avoid, asked before any direction is proposed and kept in the design system's Brief section.
 
-`design-system` (lasting, shared by every run; its sections are `templates/design-system.md`, and only a project with screens people see has one, a frontend or a game, never an API or a backend): the direction's four lines, the tokens (type families and scale, colour roles for light and dark with contrast ratios, spacing, radius, elevation, motion durations and easing, breakpoints), the component inventory with what each is for, the libraries in use, the looks the project avoids, and for a game its art direction, HUD and menus, in-game text, feedback timing and how it reads at each screen size.
+`design-system` (lasting, shared by every run; its sections are `templates/design-system.md`, and only a project with screens people see has one, a frontend or a game, never an API or a backend): the direction's four lines, the platform it designs for, the chosen style family's rule set when the direction chose one, the tokens (type families and scale, colour roles for light and dark with contrast ratios, spacing, radius, elevation, motion durations and easing, breakpoints), the component inventory with what each is for, the libraries in use, the looks the project avoids, and for a game its art direction, HUD and menus, in-game text, feedback timing and how it reads at each screen size.
 
 `design-options` (one run, before the design system exists): three directions for the human to choose from, each a `direction.md` (the four lines and the tokens, contrast measured) and a `preview.html` that opens from disk and shows the palette, the type pairing and the issue's main screen in light and dark, plus `rejected.md` with the human's reason for each set they turned down. The chosen one is carried into `design-system`.
+
+`design-variants` (one run, for a component or interaction the spec leaves open): two or three versions of it behind a switcher on one `preview.html` in `design-variants/<slug>/`, which opens from disk with all CSS inline, no script and no request to another host, the switcher built from form controls and CSS, plus `variants.md` naming each version and what it decides. It is shown as `procedures/talking.md` **Showing something visual** says; the human picks one, and the pick and its reason go into the design system's Components section. This is `design-options` at the level of one component.
 
 `design-preview` (one run): a page beside `design`, opened from disk or shown as an artifact, with the palette and its contrast, the type scale and each screen of the spec as a layout sketch at phone and desktop width; at setup or init, `design-system-preview` shows the palette and type alone.
 
