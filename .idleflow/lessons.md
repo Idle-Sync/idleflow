@@ -1,9 +1,12 @@
 # Lessons for this repo
 
-One line per lesson, written by the idleflow retro agent, read by the planner at the start of every run.
-Prune monthly: delete anything that stopped being true, merge near-duplicates. Keep under 40 lines —
-past that the planner skims and the file stops working.
+One line per lesson, written by the idleflow retro or with `/idleflow:lessons add`. No agent reads the
+whole file: each looks up the lessons for the files it works on (`run.sh lessons <paths>`), so the file
+can grow. Prune what stopped being true, and strengthen a lesson that recurs rather than adding a
+near-duplicate.
 
-Format: `- [<run-id>] <lesson>  (seen Nx)`
+Format: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope is a comma-separated list of path globs
+(`*` and `?` cross folders; a trailing `/**` covers a folder) and area words for a concern no path names.
+A line with no scope applies to every change.
 
 <!-- lessons start -->
