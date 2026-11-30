@@ -32,7 +32,7 @@ bash "$RUN" modes                    # add --asking <mode> when the human named 
 
 ## 2. Read, then step up
 
-Read `.idleflow/conventions.md`, the lessons file and the entries of the debt file (`bash "$RUN" path debt`) whose `where:` the ask touches. Find the code the change touches yourself, with Grep and Read; no explorer runs. Then the step-up check of `procedures/quick.md`. On **The full command**, `bash "$RUN" modes --care <CARE, or normal when CARE is blitz>` (with the run's `--asking`). When this skill started the run itself, run the block of `$PLUGIN/commands/feature.md` step 0 without `new` and `modes`, and the rest of that step that follows the block, as its **Resuming** bullet does. Then follow `commands/feature.md` (or `commands/fix.md` for a fix) from step 1, with this run and `issue.md`.
+Read `.idleflow/conventions.md`, the lessons that apply to the files the change touches (`bash "$RUN" lessons <paths>`, once you have found them) and the entries of the debt file (`bash "$RUN" path debt`) whose `where:` the ask touches. Find the code the change touches yourself, with Grep and Read; no explorer runs. Then the step-up check of `procedures/quick.md`. On **The full command**, `bash "$RUN" modes --care <CARE, or normal when CARE is blitz>` (with the run's `--asking`). When this skill started the run itself, run the block of `$PLUGIN/commands/feature.md` step 0 without `new` and `modes`, and the rest of that step that follows the block, as its **Resuming** bullet does. Then follow `commands/feature.md` (or `commands/fix.md` for a fix) from step 1, with this run and `issue.md`.
 
 ## 3. The first question
 
