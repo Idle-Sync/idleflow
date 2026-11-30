@@ -135,7 +135,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Known base failures | a failure already on the commit a task started from is shown there with `run.sh exec --base`, never argued; the gate's baseline and every task's proven ones go into the run's `known-failures.md`, which later implementers and the correctness reviewer get, with or without a gate | step 5 of `commands/feature.md`, `agents/implementer.md` |
 | Unverified checks | a check that cannot decide for a cause outside the task is listed, never passed and never retried; an environment cause asks the human, a CI job still owed goes into the run's reports | `agents/review-correct.md`, `agents/review-design.md`, plan `verify: ci <job name>`, `commands/feature.md` §5 and §7 |
 | CI evidence | a task that needs what only a CI job shows (`blocked_until: ci <job>`) waits for it; a `verify: ci <job>` criterion is shown failing on the task's test alone (`ci_red:`) and passing on its head, and the reviewers get both logs. Once the human agrees, the run pushes the commit to `idleflow/<run id>/ci`, never the default branch, reads the job with `gh`, and deletes the branch at `finish` | `CI_EVIDENCE_MINUTES`, `CI_EVIDENCE_TRIES`, `run.sh ci`, steps 5 and 6 of `commands/feature.md` |
-| Lessons | per repo, `.idleflow/lessons.md` or `docs/lessons.md` (`lessons_in:`), ≤1 per run | `agents/retro.md`, `run.sh path lessons` |
+| Lessons | per repo, `.idleflow/lessons.md` or `docs/lessons.md` (`lessons_in:`), ≤1 per run, each line scoped to the paths or areas it applies to; agents look up what applies to their files (`run.sh lessons`), so the file has no length cap; `/idleflow:lessons` finds, adds without near-duplicates and backfills scopes, and the doctor reports unscoped lines and paths that no longer exist | `agents/retro.md`, `skills/lessons/`, `run.sh lessons` |
 | Metrics | `.idleflow/runs/log.jsonl` per run; the time log (estimate against actual lines, minutes and reported tokens per task, with why) feeds the planner's estimates | `scripts/run.sh finish`, `time_log`, `agents/retro.md` |
 | Priority | quality > tokens > time | retry on Opus; `opus` allowed per task; critics on Opus |
 | Readability mode | asked once per repo; `repo` on existing code and `balanced` on an empty repo when nobody answers | `.idleflow/conventions.md`, `commands/style.md` |
@@ -283,6 +283,7 @@ commands/unslopify.md           audit a UI for what reads as AI-generated, then 
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
 commands/api-docs.md            write the API and service reference from the code; `check` reports docs that no longer match
 skills/vocab/SKILL.md           one term per concept: check, fix, backfill and add a term; /idleflow:vocab, used inside and outside a run
+skills/lessons/SKILL.md         the lessons that apply to the files at hand: find, add without near-duplicates, backfill scopes
 skills/quick/SKILL.md           the light form of feature and fix: preview, spike or build; one pass on a branch, one correctness check, debt
 skills/design-quick/SKILL.md    one screen as a rendered mock at both widths, then kept as an artifact or built
 skills/ux-quick/SKILL.md        one page or journey walked; the top findings with their fixes, kept as an artifact or built
