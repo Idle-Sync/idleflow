@@ -26,12 +26,12 @@ The asking mode never changes what is checked, and no mode skips a stop the step
 
 - **`normal`**: the pipeline as `commands/feature.md` describes it.
 - **`strict`**: test-first and fully checked, on top of `normal`:
-  - the planner marks every task `tests_first: true` and `mutation: true`, whatever context.md shows, and gives every rule the task adds or changes an acceptance criterion with a test of its own;
+  - the planner marks every task `tests_first: true` and `mutation: true`, whatever context.md shows, and gives every rule the task adds or changes an acceptance criterion with a test of its own; when the test design ran, its cases are among those criteria, so they are the tests written first;
   - each implementer writes the tests for its acceptance first and commits them alone, before any code, runs them and records that they fail for the reason the criterion names, then writes the code until they pass, then refactors with them green; its report names that commit and the head of the failing run, and the share of changed lines its tests cover, with the command that measured it;
   - both the correctness and the conformance reviewer run at every size; they check that the task's commits put its tests before its code and that the recorded failing run belongs to that test commit, and reject a task whose code came before its tests, whose criteria include a rule with no test, or whose changed lines its tests leave uncovered;
   - the diff limit is half of what it would be, so the run makes smaller tasks.
 
-  Every agent of a strict run gets `Care: strict` in its prompt. A repo with no tool that measures coverage gets an `unverified:` entry `tool: no coverage tool` for it, reported as checks no tool could make, never a pass.
+  Every agent of a strict run gets `Care: strict` in its prompt. A changed line no test runs fails a strict task, with no exception for a line the implementer says no test can reach. A repo with no tool that measures coverage gets an `unverified:` entry `tool: no coverage tool` for it, reported as checks no tool could make, never a pass.
 - **`blitz`**: build first, think later, for prototypes and small tools with a handful of end users, where bugs are acceptable and correctness comes later. What it does is in **Blitz** below.
 
 ## Blitz

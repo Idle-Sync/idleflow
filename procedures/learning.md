@@ -45,7 +45,7 @@ Wherever the feature procedure spawns an implementer for a task (its build, a re
    - Each `verify:` command of the task and the `Repo gate` line step 5 would give the task's implementer, through `bash "$RUN" exec <task-id> -- <command>`.
    When any of them fails, show the human the command and its failing lines, explain what they mean, and go back to item 3: an unfinished attempt is the normal path of learning, never a plan defect. When all pass, write `.idleflow-run/result.md` in the implementer's report format (`agents/implementer.md`, "Report fields") from what the commits, the checks and the human's account show, never from what you expect them to show:
    - `status: done`, and the commands and outputs that ran;
-   - the fields that need a builder's own run (the failing tests under `tests_first`, `ci_red:`, `mutations:`, `base_failures:`) hold what the human reports having run, quoted, or `not run (built by the human, learning: shadow)`;
+   - the fields that need a builder's own run (the failing tests under `tests_first`, `ci_red:`, `coverage:`, `mutations:`, `base_failures:`) hold what the human reports having run, quoted, or `not run (built by the human, learning: shadow)`;
    - after an `edit` round, `unfixed:` lists each finding of the round whose cited lines did not change or that the human says they left;
    - `notes_for_reviewer: built by the human (learning: shadow); fields marked "not run" follow the learning procedure`.
    Then go on from step 5's report as for an implementer's: the gate, the reviews and the merge decide as they always do, and a retry or `edit` round comes back to item 2.
