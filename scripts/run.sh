@@ -3399,6 +3399,22 @@ Task: $tid")
       if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
 
+    # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
+    # is checked here; procedures, rules for one area and rules that need a hook take judgement
+    cm_found=""; cm_warn=""
+    while IFS= read -r cm; do
+      if [ -z "$cm" ] || [ ! -f "$REPO/$cm" ]; then continue; fi
+      cm_found=1
+      n="$(wc -l < "$REPO/$cm" | tr -d ' ')"
+      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit CLAUDE.md"; }
+      caps="$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && /(^|[^A-Za-z])(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|DO NOT)([^A-Za-z]|$)/ { n++ } END { print n + 0 }' "$REPO/$cm")"
+      [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit CLAUDE.md"; }
+      if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then
+        cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the CLAUDE.md block"
+      fi
+    done <<< "$({ "${G[@]}" ls-files -- 'CLAUDE.md' '*/CLAUDE.md' 2>/dev/null; [ -f "$REPO/CLAUDE.md" ] && echo CLAUDE.md; } | awk '!seen[$0]++')"
+    [ -z "$cm_found" ] || [ -n "$cm_warn" ] || check_line ok claude-md "every CLAUDE.md is short, plain and in the current shape"
+
     # a large repo with no code map is told once; a declined suggestion stays quiet
     case "$(conventions_value code_map)" in ""|none|unset) cm_none=1;; *) cm_none="";; esac
     if [ -n "$cm_none" ]; then
