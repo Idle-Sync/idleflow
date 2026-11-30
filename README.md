@@ -122,7 +122,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Findings on approved tasks | counted in `review_findings`, and listed in the run's final message so the human can fix them or file a follow-up | reviewers, `run.sh findings` |
 | Tests | `tests_first: true` forced wherever entry points have no tests | planner §3, conformance reviewer §4 |
 | Mutation sweep | implementers break their own change on purpose; a fault no test catches needs a test or a reason | `STEP_MUTATION`, plan `mutation:`, implementer, correctness reviewer |
-| UX craft | `/idleflow:ux-craft`: working patterns for feedback, destructive actions, forms, navigation, motion, the laws of UX and Gestalt, each with numbers, states and a shadcn/ui example; specs name the practices, implementers build from them, reviewers check their states | `skills/ux-craft/`, `procedures/design.md` §10 |
+| UX craft | `/idleflow:ux-craft`: working patterns for feedback, destructive actions, forms, navigation, motion, the laws of UX and Gestalt, each with numbers, states and a shadcn/ui example, plus named visual styles with their tokens, chosen through the brief and never by default; specs name the practices, implementers build from them, reviewers check their states | `skills/ux-craft/`, `procedures/design.md` §10 |
 | Design | designer before planning and a design reviewer on `ui` tasks; a lasting design system per repo; a brief before any direction; visuals shown as artifacts | `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `agents/designer.md`, `agents/review-design.md`, `procedures/design.md` |
 | API review | an API reviewer on `api` tasks: the API's own conventions first, compatibility only once it has callers | plan `api:`, `agents/review-api.md`, `procedures/api-design.md` |
 | Security review | a security reviewer on `security` tasks: the repo's own controls first, a traced source and use for every finding, OWASP risk rating with CWE ids | plan `security:`, `agents/review-security.md`, `procedures/security-review.md` |
@@ -254,7 +254,7 @@ prompt diffs are shown before every post.
 .claude-plugin/plugin.json      manifest
 .claude-plugin/marketplace.json lets the repo itself be added as a marketplace
 commands/feature.md             the orchestrator — the run procedure lives here
-skills/ux-craft/                the UX craft skill: each practice with its numbers, states and a shadcn/ui and HTML/CSS example
+skills/ux-craft/                the UX craft skill: each practice with its numbers, states and a shadcn/ui and HTML/CSS example; named visual styles with their tokens
 procedures/design.md            idleflow's design handbook; design-data.md beside it holds the reference values, and
                                 docs/research/design-knowledge.md the principles with sourced examples
 procedures/design-brief.md      the questions asked before any design direction, and where the answers are kept
