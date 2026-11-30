@@ -163,7 +163,8 @@ are committed, so everyone who pulls plans with the same rules and lessons. What
 - **A run that stopped.** `/idleflow:feature resume <run id>` goes on with a run that stopped before it
   finished (a `needs-human` stop, a time limit, a usage limit) from its locked plan, without exploring,
   planning or debating again. Merged tasks stay merged; a task whose branch holds work of its own goes on
-  from where it stopped (merge, gate or build), rebased onto the branch when that moved on; only a task with
+  from where it stopped (merge, gate or build), rebased onto the branch when that moved on, and merges only
+  when its approval names the commit its branch is still at; only a task with
   nothing of its own, one its reviews rejected or one whose commits no longer apply is built again.
   `run.sh resume --save-work` keeps what a stop left uncommitted in a task's worktree as a commit.
 - **A stale base.** `/idleflow:feature` checks `run.sh behind` first and offers to pull, so a run plans with
