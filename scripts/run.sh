@@ -1885,6 +1885,7 @@ JSON
         rejected="$rejected $k"
         # the files the findings point at: each part of a where: entry (split at ->, |, ; and ,) up to
         # its :<line>, without the quoting around it
+        # shellcheck disable=SC2016 # backticks in where: entries are matched literally
         named="$named$(sed -n 's/^[[:space:]]*where: *//p' "$f" | awk '{ gsub(/ -> |[|;]|, /, "\n"); print }' |
           sed 's/:[0-9].*//; s/^[[:space:]`(]*//; s/[[:space:]`)]*$//')"$'\n'
       fi
@@ -1922,7 +1923,7 @@ JSON
         case "$k" in
           correct|security|api) has_area code && why="the fix changed code";;
           design|ux) { has_area style || has_area markup; } && why="the fix changed styles or markup";;
-          conform) has_area docs && why="the fix changed docs";;
+          conform) { has_area code || has_area docs; } && why="the fix changed code or docs";;
         esac
       fi
       if [ -n "$why" ]; then

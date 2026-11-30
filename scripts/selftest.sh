@@ -1498,7 +1498,7 @@ check "a style-only fix re-runs the reviewer that rejected and keeps the other a
 bash "$RUN" rereview T1 --start
 ( cd "$wf" && printf 'x = 2\n' > web/app.py && printf 'a\nb\nc\n' > web/site.css && git add web && commit -m "contrast from code" )
 out="$(bash "$RUN" rereview T1)"
-check "a fix that changes code brings back the reviewers of code" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has "^keep conform — " && echo "$out" | has -x "run design — it did not approve"'
+check "a fix that changes code brings back the reviewers of code" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs" && echo "$out" | has -x "run design — it did not approve"'
 bash "$RUN" rereview T1 --start
 ( cd "$wf" && printf 'more\n' >> web/notes.md && git add web && commit -m "notes" )
 out="$(bash "$RUN" rereview T1)"
@@ -1526,19 +1526,21 @@ check "a damaged review runs again, a requirements file is code, and a spaced pa
 printf 'verdict: approve\n' > "$rv/T1-conform.md"; printf 'verdict: reject\nwhere: web/my page.html:1\nwhere: web/page.j2:1\n' > "$rv/T1-design.md"
 bash "$RUN" rereview T1 --start; ( cd "$wf" && echo "<p onclick=go()>hi</p>" > "web/my page.html" && git add web && commit -m "click" )
 out="$(bash "$RUN" rereview T1)"
-check "markup that gains an event handler changed code too" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has "^keep conform — "'
+check "markup that gains an event handler changed code too" 'echo "$out" | has -x "run correct — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs"'
 bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p\nonclick=go()>hi</p>\n<form action="https://x.invalid/s"></form>\n' > "web/my page.html" && git add web && commit -m "form" )
 out="$(bash "$RUN" rereview T1)"
 check "markup with a handler at the start of a line, or a form, changed code too" 'echo "$out" | has -x "run security — the fix changed code"'
 ( cd "$wf" && printf '<p>hi</p>\n' > "web/my page.html" && git add web && commit -m "plain" ); bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="b">hi</p>\n' > "web/my page.html" && git add web && commit -m "class" )
 out="$(bash "$RUN" rereview T1)"
-check "markup that only changes its look keeps the reviewers of code" 'echo "$out" | has "^keep correct — " && echo "$out" | has "^keep security — "'
+check "markup that only changes its look keeps the reviewers of code" 'echo "$out" | has "^keep correct — " && echo "$out" | has "^keep security — " && echo "$out" | has "^keep conform — "'
 bash "$RUN" rereview T1 --start; ( cd "$wf" && echo "{{ x|safe }}" > web/page.j2 && git add web && commit -m "escape" )
 out="$(bash "$RUN" rereview T1)"
-check "a server template is markup and code" 'echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has "^keep conform — "'
-# conform has stood through two rounds: its record is the commit it last reviewed, not the newest round's base
+check "a server template is markup and code, and a reviewer that runs again loses the record of its kept approval" 'echo "$out" | has -x "run security — the fix changed code" && echo "$out" | has -x "run conform — the fix changed code or docs" && case "$(bash "$RUN" get tasks.T1.kept_reviews.conform 2>/dev/null)" in ""|null) true;; *) false;; esac'
+# two rounds that change only the look: conform stands through both, recorded with the base of the first
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="c">hi</p>\n' > "web/my page.html" && git add web && commit -m "look 1" ); bash "$RUN" rereview T1 >/dev/null
+bash "$RUN" rereview T1 --start; ( cd "$wf" && printf '<p class="d">hi</p>\n' > "web/my page.html" && git add web && commit -m "look 2" ); out="$(bash "$RUN" rereview T1)"
 first="$(bash "$RUN" get tasks.T1.kept_reviews.conform)"
-check "a review kept through several rounds keeps the commit it saw, and one that runs again loses its record" '[ "$first" != "$(bash "$RUN" get tasks.T1.fix_base)" ] && case "$(bash "$RUN" get tasks.T1.kept_reviews.security 2>/dev/null)" in ""|null) true;; *) false;; esac'
+check "a review kept through several rounds keeps the commit it saw" 'echo "$out" | has "^keep conform — " && case "$first" in ""|null) false;; *) true;; esac && [ "$first" != "$(bash "$RUN" get tasks.T1.fix_base)" ]'
 mv "$rv/T1-api.md" "$rv/T1-api.1.md" 2>/dev/null || printf 'verdict: approve\n' > "$rv/T1-api.1.md"
 out="$(bash "$RUN" rereview T1)"
 check "a reviewer whose current review is missing runs again" 'echo "$out" | has -x "run api — it has no current review"'
