@@ -41,7 +41,7 @@ Read `audit.md`. Tell the human how the pages feel (made by people, mixed or gen
 1. Write `.idleflow/runs/active/slop/fix-issue.md`, the issue for the fix run:
    - the title `Unslopify: <level> on <the pages>`;
    - what to change: for polish, every fix under "polish", and the fixes under "notes" when the human chose to fix the notes; for restyle, those plus each approved token change with its value; for redesign, the screens under "redesign" and the line `directions: yes` on its own;
-   - the rules from `procedures/slop.md` **Fixing**, copied in full;
+   - the rules from `procedures/slop.md` **Fixing**, copied in full, and the `ux-craft:` practice each fix builds from, as the audit names it;
    - for restyle and redesign, the line `Design brief: <its path as it will be once this run finishes>` on its own;
    - the absolute path of the audit's `static.tsv`, the baseline the acceptance compares with;
    - the acceptance: every listed pattern is gone from its place; `bash "<absolute path of slop-scan.sh>"` run in the task's own worktree (through `run.sh exec`) prints, for the files the task changed, none of the patterns listed for them and no pattern and file the audit's `static.tsv` lacks (compared by pattern and file, since a fix moves line numbers); links, ids, test hooks, handlers and routes in the changed files are unchanged; every changed line of copy is listed before and after in the task's report.
