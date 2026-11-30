@@ -67,6 +67,8 @@
 #   run.sh reword <task-id> <sha> <file>... -> gives each named commit of the task the message in its file; from the oldest on,
 #                                            the task's commits are re-created on the same trees, so no file changes
 #   run.sh findings <task-id>...          -> every finding in those tasks' current review files, one line each
+#   run.sh unseen                         -> the UI checks no design or UX review could see rendered (their `tool:`
+#                                            unverified entries), one line each: `<task>: <entry> (review/<file>)`
 #   run.sh merge <task-id>                -> merges the task branch into the current branch (no-ff); exit 3 on conflict, 4 otherwise
 #   run.sh ignore <pattern>               -> adds the pattern to the ignore file `ignore_in:` names, prints that file
 #   run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...)
@@ -2380,6 +2382,24 @@ Task: $tid")
       exit 4
     fi
     ;;
+  unseen)
+    # The checks of a UI that only a rendered screen can make, which a design or UX review could not
+    # make for want of a tool (no approved preview, no browser): the `tool:` entries under their
+    # `unverified:` lines. One line each, `<task>: <entry> (review/<file>)`; nothing when every
+    # screen was seen. Moved-aside reviews (<name>.<n>.md) are not current and are skipped.
+    active_id >/dev/null
+    for f in "$ACTIVE"/review/*-design.md "$ACTIVE"/review/*-ux.md; do
+      [ -f "$f" ] || continue
+      name="${f##*/}"; case "$name" in *.*.md) continue;; esac
+      t="${name%-design.md}"; t="${t%-ux.md}"
+      tr -d '\r' < "$f" | R="review/$name" T="$t" awk '
+        function out(e) { if (e ~ / — tool: /) print ENVIRON["T"] ": " e " (" ENVIRON["R"] ")" }
+        /^unverified:/ { on = 1; e = $0; sub(/^unverified:[ \t]*/, "", e); if (e ~ /^- /) out(substr(e, 3)); next }
+        on && /^[ \t]*$/ { next }
+        on && /^[ \t]*- / { e = $0; sub(/^[ \t]*- /, "", e); out(e); next }
+        on { on = 0 }'
+    done
+    ;;
   ignore)
     pat="${1:?pattern}"
     f="$(ignore_file)"
@@ -2910,9 +2930,21 @@ Task: $tid")
       [ -n "$env_cmd" ] && say worktree_setup "$env_cmd" "$why"
     fi
     if unset_key preview; then
+      pv=""
       for t in dev start preview; do
-        if grep -qE "\"$t\"[[:space:]]*:" "$REPO/package.json" 2>/dev/null; then if [ -n "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ]; then say preview "npm run $t" "package.json has a $t script and the repo has migrations; a preview that shows a task's own work needs the worktree's API and its own migrated database too, so the command should start that stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB (setup asks for its address)"; else say preview "npm run $t" "package.json has a $t script; the design reviewer can serve the app to take screenshots (setup asks for its address)"; fi; break; fi
+        if grep -qE "\"$t\"[[:space:]]*:" "$REPO/package.json" 2>/dev/null; then if [ -n "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ]; then say preview "npm run $t" "package.json has a $t script and the repo has migrations; a preview that shows a task's own work needs the worktree's API and its own migrated database too, so the command should start that stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB (setup asks for its address)"; else say preview "npm run $t" "package.json has a $t script; the design reviewer can serve the app to take screenshots (setup asks for its address)"; fi; pv=1; break; fi
       done
+      if [ -z "$pv" ]; then
+        stack=""
+        [ -z "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ] || stack="; the repo has migrations, so the command should start the worktree's whole stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB"
+        for t in dev serve start; do
+          for f in justfile Justfile .justfile GNUmakefile makefile Makefile; do
+            tool="make"; case "$f" in *ustfile) tool="just";; esac
+            # a recipe or target named $t, with parameters or prerequisites, never an assignment (dev:=1)
+            if grep -qE "^$t( [^:]*)?:([^=]|$)" "$REPO/$f" 2>/dev/null; then say preview "$tool $t" "the $f has a $t target; the design reviewer can serve the app to take screenshots (setup asks for its address)$stack"; pv=1; break 2; fi
+          done
+        done
+      fi
     fi
     if unset_key gate; then
       cands=()

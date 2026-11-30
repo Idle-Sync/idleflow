@@ -17,7 +17,7 @@ Inputs in your prompt, in **task mode**: the worktree path, the task's base sha,
 3. **Each journey**, at 390 and 1440 pixels wide, step by step, with the four questions and the paths beyond the expected one (procedure §2 and §3). Screenshot every step where a question gets a "no", into the screenshots folder, named `<journey>-<step>-<width>.png`.
 4. **Findings**, as procedure §4 says, each tied to its screenshot.
 
-Without a browser tool or a start command, or with `Screenshots: after the merge` in task mode, nothing is walked: write `walked: not walked (<which was missing>)`, and the journeys go under `unverified:` as `tool: <which was missing>`, or, after the merge, to the merged check, neither passed nor unverified. A preview that does not start is a `blocking` finding, unless its output shows a cause outside the task: the quoted output line names it, and nothing in the task's commits defines, starts or newly calls it. Then it is an `environment: <the cause>` entry with that quoted line.
+Without a browser tool or a start command, or with `Screenshots: after the merge` in task mode, nothing is walked: write `walked: not walked (<which was missing>)`, and the journeys go under `unverified:` as `tool: <which was missing>`, one entry per journey, or, after the merge, to the merged check, neither passed nor unverified. A preview that does not start is a `blocking` finding, unless its output shows a cause outside the task: the quoted output line names it, and nothing in the task's commits defines, starts or newly calls it. Then it is an `environment: <the cause>` entry with that quoted line.
 
 ## Output
 
