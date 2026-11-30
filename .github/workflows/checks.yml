@@ -42,7 +42,7 @@ jobs:
     # (python.exe, node.exe) are not Git Bash processes
     name: selftest (windows, ${{ matrix.runtime }})
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
