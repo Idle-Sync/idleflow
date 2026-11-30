@@ -122,7 +122,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Findings on approved tasks | counted in `review_findings`, and listed in the run's final message so the human can fix them or file a follow-up | reviewers, `run.sh findings` |
 | Tests | `tests_first: true` forced wherever entry points have no tests | planner §3, conformance reviewer §4 |
 | Mutation sweep | implementers break their own change on purpose; a fault no test catches needs a test or a reason | `STEP_MUTATION`, plan `mutation:`, implementer, correctness reviewer |
-| UX craft | `/idleflow:ux-craft`: working patterns for feedback, destructive actions, forms, navigation, motion, the laws of UX and Gestalt, each with numbers, states and a shadcn/ui example; specs name the practices, implementers build from them, reviewers check their states | `skills/ux-craft/`, `procedures/design.md` §10 |
+| UX craft | `/idleflow:ux-craft`: working patterns for feedback, destructive actions, forms, navigation, motion, the laws of UX and Gestalt, each with numbers, states and a shadcn/ui example, plus named visual styles with their tokens, chosen through the brief and never by default; specs name the practices, implementers build from them, reviewers check their states | `skills/ux-craft/`, `procedures/design.md` §10 |
 | Design | designer before planning and a design reviewer on `ui` tasks; a lasting design system per repo; a brief before any direction; visuals shown as artifacts | `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `agents/designer.md`, `agents/review-design.md`, `procedures/design.md` |
 | API review | an API reviewer on `api` tasks: the API's own conventions first, compatibility only once it has callers | plan `api:`, `agents/review-api.md`, `procedures/api-design.md` |
 | Security review | a security reviewer on `security` tasks: the repo's own controls first, a traced source and use for every finding, OWASP risk rating with CWE ids | plan `security:`, `agents/review-security.md`, `procedures/security-review.md` |
@@ -135,7 +135,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Known base failures | a failure already on the commit a task started from is shown there with `run.sh exec --base`, never argued; the gate's baseline and every task's proven ones go into the run's `known-failures.md`, which later implementers and the correctness reviewer get, with or without a gate | step 5 of `commands/feature.md`, `agents/implementer.md` |
 | Unverified checks | a check that cannot decide for a cause outside the task is listed, never passed and never retried; an environment cause asks the human, a CI job still owed goes into the run's reports | `agents/review-correct.md`, `agents/review-design.md`, plan `verify: ci <job name>`, `commands/feature.md` §5 and §7 |
 | CI evidence | a task that needs what only a CI job shows (`blocked_until: ci <job>`) waits for it; a `verify: ci <job>` criterion is shown failing on the task's test alone (`ci_red:`) and passing on its head, and the reviewers get both logs. Once the human agrees, the run pushes the commit to `idleflow/<run id>/ci`, never the default branch, reads the job with `gh`, and deletes the branch at `finish` | `CI_EVIDENCE_MINUTES`, `CI_EVIDENCE_TRIES`, `run.sh ci`, steps 5 and 6 of `commands/feature.md` |
-| Lessons | per repo, `.idleflow/lessons.md` or `docs/lessons.md` (`lessons_in:`), ≤1 per run | `agents/retro.md`, `run.sh path lessons` |
+| Lessons | per repo, `.idleflow/lessons.md` or `docs/lessons.md` (`lessons_in:`), ≤1 per run, each line scoped to the paths or areas it applies to; agents look up what applies to their files (`run.sh lessons`), so the file has no length cap; `/idleflow:lessons` finds, adds without near-duplicates and backfills scopes, and the doctor reports unscoped lines and paths that no longer exist | `agents/retro.md`, `skills/lessons/`, `run.sh lessons` |
 | Metrics | `.idleflow/runs/log.jsonl` per run; the time log (estimate against actual lines, minutes and reported tokens per task, with why) feeds the planner's estimates | `scripts/run.sh finish`, `time_log`, `agents/retro.md` |
 | Priority | quality > tokens > time | retry on Opus; `opus` allowed per task; critics on Opus |
 | Readability mode | asked once per repo; `repo` on existing code and `balanced` on an empty repo when nobody answers | `.idleflow/conventions.md`, `commands/style.md` |
@@ -149,6 +149,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Release | `unreleased`: no compatibility work for end users or callers who do not exist yet, a change replaces the old thing outright; `live` (and unset): every rule that protects them applies; the doctor suggests `live` once a release tag appears | `release:` and `kept_data:` in conventions.md, planner, red team, conformance reviewer, `procedures/api-design.md` |
 | Asking | `pair` stops after the plan, each task's gate and review, and the verification for the human to steer; `normal` asks at the big decisions; `autopilot` takes its own recommendation and asks only before a risky or irreversible step, then lists its choices | `asking:` in conventions, `procedures/modes.md` |
 | Care | `blitz`: prototyping mode; runs go the light way of `/idleflow:quick` (offered first when the conventions set it), which builds in one pass on a branch of its own with no plan or worktrees, one correctness check, and what it skipped in the debt file; `normal` is the pipeline; `strict`: tests committed first and seen failing, a test per rule, mutation sweeps, coverage of the changed lines, both reviewers at every size, half the diff limit | `care:` in conventions, `procedures/modes.md` |
+| Test design | after the first plan (size M and L, or high risk), an agent designs each task's test cases from the acceptance, the lessons, earlier runs' findings and researched failures of the same class of feature, cited in `docs/research/failures-*.md`; the planner writes them into the acceptance; with the repo's `coverage:` and `mutation:` commands, implementers measure the strength of their tests and the correctness reviewer checks it | `agents/test-designer.md`, `STEP_TEST_DESIGN`, `coverage:` and `mutation:` in conventions |
 | Debt | what a quick or blitz run skipped, one entry per item in `debt.md`; read by the explorer and the planner, removed by the run that fixes it, shown by progress, endsession and the doctor | `debt_file:` in conventions, `run.sh debt` |
 | While waiting | `work`: while CI, the gate, a long job or an agent runs, the run goes on with what does not depend on its result; `wait`: it waits; a missing line waits | `while_waiting:` in conventions.md, `commands/feature.md` |
 | Report and learning | `report: builder` reports tasks, files, tests and commands; `manager` reports what changed for end users, what is left, risk, time and cost, with the commands in a closing section. `learning: teach` explains as `novice` and adds a learning note per run to the learning log; `shadow` has idleflow plan, explain and review while the human writes the code | `report:`, `learning:` and `learning_log:` in conventions, `procedures/talking.md`, `procedures/learning.md` |
@@ -237,7 +238,7 @@ suggestions until they are answered. A repo already on idleflow changes nothing 
 
 Every number in `config/idleflow.conf` is a default. `/idleflow:customize` overrides it for one repo in
 `.idleflow/idleflow.conf`, turns a step on or off (`STEP_DEBATE`, `STEP_STACK`, `STEP_LIBRARIES`,
-`STEP_TOOLING`, `STEP_DOC_KEEPER`, `STEP_MUTATION`, `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `STEP_UX`), sets an agent's model (`MODEL_<AGENT>`), adds instructions to an
+`STEP_TOOLING`, `STEP_DOC_KEEPER`, `STEP_TEST_DESIGN`, `STEP_MUTATION`, `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `STEP_UX`), sets an agent's model (`MODEL_<AGENT>`), adds instructions to an
 agent (`.idleflow/agents/<agent>.md`), or replaces an agent's prompt (`.claude/agents/idleflow-<agent>.md`,
 with a base copy so `/idleflow:doctor` can merge later plugin updates into it). A replaced agent keeps the
 built-in output contract. Everything is committed, so the team shares it. The project file is parsed, never
@@ -255,7 +256,7 @@ prompt diffs are shown before every post.
 .claude-plugin/plugin.json      manifest
 .claude-plugin/marketplace.json lets the repo itself be added as a marketplace
 commands/feature.md             the orchestrator — the run procedure lives here
-skills/ux-craft/                the UX craft skill: each practice with its numbers, states and a shadcn/ui and HTML/CSS example
+skills/ux-craft/                the UX craft skill: each practice with its numbers, states and a shadcn/ui and HTML/CSS example; named visual styles with their tokens
 procedures/design.md            idleflow's design handbook; design-data.md beside it holds the reference values, and
                                 docs/research/design-knowledge.md the principles with sourced examples
 procedures/design-brief.md      the questions asked before any design direction, and where the answers are kept
@@ -283,6 +284,7 @@ commands/unslopify.md           audit a UI for what reads as AI-generated, then 
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
 commands/api-docs.md            write the API and service reference from the code; `check` reports docs that no longer match
 skills/vocab/SKILL.md           one term per concept: check, fix, backfill and add a term; /idleflow:vocab, used inside and outside a run
+skills/lessons/SKILL.md         the lessons that apply to the files at hand: find, add without near-duplicates, backfill scopes
 skills/quick/SKILL.md           the light form of feature and fix: preview, spike or build; one pass on a branch, one correctness check, debt
 skills/design-quick/SKILL.md    one screen as a rendered mock at both widths, then kept as an artifact or built
 skills/ux-quick/SKILL.md        one page or journey walked; the top findings with their fixes, kept as an artifact or built

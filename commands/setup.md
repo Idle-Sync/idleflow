@@ -32,7 +32,7 @@ Pushback applies throughout, as in `procedures/repo-setup.md`.
 
 ## 1. Map the code (Sonnet)
 
-Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Map it for the project docs: what it does, its entry points, how to install, test and run it, its conventions.` plus `$ARGUMENTS` when given. Spawn `idleflow:explorer` with that issue path, the `$LESSONS` path, the output path `.idleflow/runs/active/context.md` and the template path. Wait.
+Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Map it for the project docs: what it does, its entry points, how to install, test and run it, its conventions.` plus `$ARGUMENTS` when given. Spawn `idleflow:explorer` with that issue path, the `$LESSONS` path, `Lessons: bash "<absolute path of run.sh>" lessons`, the output path `.idleflow/runs/active/context.md` and the template path. Wait.
 
 ## 2. Repo rules
 

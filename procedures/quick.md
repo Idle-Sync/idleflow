@@ -4,7 +4,7 @@ Each command used most has a light, fast version beside it, a skill one calls di
 
 ## Same knowledge
 
-A light skill reads what the full command reads: `.idleflow/conventions.md`, the lessons file (`bash "$RUN" path lessons`), the design system file (`bash "$RUN" path design-system`) and the design brief in it, the plugin's `docs/research/design-knowledge.md` for design questions, and the `ux-craft` skill (`${CLAUDE_PLUGIN_ROOT}/skills/ux-craft/SKILL.md`) for any screen. It is fast because it does less, not because it knows less. How it talks to the human: `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md`.
+A light skill reads what the full command reads: `.idleflow/conventions.md`, the lessons that apply to the files it changes (`bash "$RUN" lessons <paths>`, as the `lessons` skill's **Find** says), the design system file (`bash "$RUN" path design-system`) and the design brief in it, the plugin's `docs/research/design-knowledge.md` for design questions, and the `ux-craft` skill (`${CLAUDE_PLUGIN_ROOT}/skills/ux-craft/SKILL.md`) for any screen. It is fast because it does less, not because it knows less. How it talks to the human: `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md`.
 
 ## Step up
 

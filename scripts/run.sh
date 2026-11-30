@@ -88,6 +88,11 @@
 #                                            still running, renames active/ to <id>/, then logs the run to
 #                                            .idleflow/runs/log.jsonl; exit 1, still active, when it cannot move
 #   run.sh loc                            -> prints hand-written code lines in the repo (DIFF_EXCLUDE applied)
+#   run.sh lessons [<path>...] [--words <word>...] -> the lessons that apply (every lesson when given no path and no word): `<line>: <lesson line>`, most seen first;
+#                                            a lesson whose scope globs match a path or whose scope or text holds a word,
+#                                            and every lesson with no scope (it applies everywhere)
+#   run.sh lessons --check                -> `old <line>` for a lesson with no scope, `stale <line> <glob>` for a scope glob
+#                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
 #   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
 #   run.sh path <name>                    -> where a record lives here: conventions, lessons, progress, index, sessions, time-log, design-system, runs, blueprints (the personal library)
@@ -586,7 +591,7 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 gen_settings() {
   local k v
   for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
-           worktrees_in worktree_setup commit_format gate gate_quick gate_runs preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview; do
+           worktrees_in worktree_setup commit_format gate gate_quick gate_runs coverage mutation preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
   [ -f "$PROJECT_CONF" ] && bash "$0" custom list 2>/dev/null | grep -v '^instructions:\|^replaced:' | sed 's/^/- `/; s/=/`: /'
@@ -617,7 +622,7 @@ wt_path() {
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
-REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status"
+REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation"
 repo_command() { # the committed value of a command key, empty when unset
   local v
   v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
@@ -1582,6 +1587,81 @@ vocab_check() { # vocab_check <vocabulary file> <file>...
     END { if (failed) exit 2; exit hits > 0 }' "${@:2}"
 }
 
+# A lesson line: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope, up to the first `) `, is a
+# comma-separated list of path globs (an item holding `/`, `*`, `?` or `.`), matched as the ownership
+# guard matches them, and area words; a line with no scope applies everywhere.
+lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words in $LESSON_WORDS
+  local fold=""; command -v cygpath >/dev/null 2>&1 && fold=1
+  awk -v mode="$1" -v words="${LESSON_WORDS:-}" -v all="${LESSON_ALL:-}" -v fold="$fold" -v pf="$3" '
+    function rx(g,   r, i, c) {
+      r = ""
+      for (i = 1; i <= length(g); i++) {
+        c = substr(g, i, 1)
+        if (c == "*") r = r ".*"
+        else if (c == "?") r = r "."
+        else if (c ~ /[A-Za-z0-9_\/ -]/ || c > "~") r = r c
+        else if (c == "\\") r = r "\\\\"
+        else if (c == "^") r = r "\\^"
+        else if (c == "]") r = r "\\]"
+        else r = r "[" c "]"
+      }
+      return "^" r "$"
+    }
+    function globhit(g, p,   b) {
+      if (p ~ rx(g)) return 1
+      if (g ~ /\/\*\*$/) { b = substr(g, 1, length(g) - 3); if (p == b || index(p, b "/") == 1) return 1 }
+      return 0
+    }
+    FILENAME == pf { if ($0 != "") { p = $0; if (fold) p = tolower(p); paths[++np] = p }; next }
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+    fence { next }
+    /^- \[[^]]*\] / {
+      line = $0; seen = 1
+      if (match(line, /\(seen [0-9]+x\)[[:space:]]*$/)) { seen = substr(line, RSTART + 6, RLENGTH - 8) + 0 }
+      rest = line; sub(/^- \[[^]]*\] /, "", rest)
+      scope = ""; text = rest; e = index(rest, ") ")
+      if (rest ~ /^\(/ && e > 0) { scope = substr(rest, 2, e - 2); text = substr(rest, e + 2) }
+      sub(/[[:space:]]*\(seen [0-9]+x\)[[:space:]]*$/, "", text)
+      if (mode == "check") {
+        key = tolower(text); gsub(/[[:space:]]+/, " ", key)
+        if (key in first) print "dup " first[key] " " FNR; else first[key] = FNR
+      }
+      if (scope == "") {
+        if (mode == "check") print "old " FNR
+        else printf "%d\t%d\t%s\n", seen, FNR, line
+        next
+      }
+      n = split(scope, items, ",")
+      hit = 0
+      nw = split(tolower(words), w, " ")
+      for (i = 1; i <= n; i++) {
+        it = items[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", it)
+        if (it == "") continue
+        if (it ~ /[\/*?.]/) {
+          gsub(/\\/, "/", it); if (fold) it = tolower(it)
+          if (mode == "check") {
+            any = 0; for (k = 1; k <= np; k++) if (globhit(it, paths[k])) { any = 1; break }
+            if (!any) print "stale " FNR " " it
+          } else for (k = 1; k <= np; k++) if (globhit(it, paths[k])) hit = 1
+        } else for (k = 1; k <= nw; k++) if (w[k] != "" && tolower(it) == w[k]) hit = 1
+      }
+      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && index(tolower(text), w[k])) hit = 1
+      if (mode == "find" && (hit || all != "")) printf "%d\t%d\t%s\n", seen, FNR, line
+    }' "$3" "$2"
+}
+lesson_path() { # a path given to the lookup, as a path from the root of the checkout that holds it
+  local p="$1" d top rest=""
+  command -v cygpath >/dev/null 2>&1 && p="$(cygpath -u "$p" 2>/dev/null || echo "$p")"
+  p="${p//\\//}"
+  case "$p" in /*) ;; *) p="$PWD/${p#./}";; esac
+  d="$(dirname "$p")"; rest="$(basename "$p")"
+  # a file still to be made: climb to the nearest folder that exists
+  while [ ! -d "$d" ] && [ "$d" != / ]; do rest="$(basename "$d")/$rest"; d="$(dirname "$d")"; done
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "${1#./}"; return; }
+  d="$(cd "$d" && pwd -P)"; top="$(cd "$top" && pwd -P)"
+  if [ "$d" = "$top" ]; then echo "$rest"; else echo "${d#"$top"/}/$rest"; fi
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   new)
@@ -1826,6 +1906,29 @@ JSON
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
     idleflow_rt set "$ACTIVE/run.json" blitz_branch "$(json_str "$br")"
     echo "$br"
+    ;;
+  lessons)
+    # The lessons that apply to the paths and words given, so no agent reads the whole file.
+    f="$(lessons_path)"
+    [ -f "$f" ] || { echo "lessons: no lessons file at $(lessons_rel)" >&2; exit 0; }
+    lp="$(mktemp "${TMPDIR:-/tmp}/idleflow-lessons.XXXXXX")"
+    trap 'rm -f "$lp"' EXIT
+    if [ "${1:-}" = --check ]; then
+      "${G[@]}" ls-files > "$lp"
+      lessons_scan check "$f" "$lp" || { echo "lessons: could not read $(lessons_rel)" >&2; exit 2; }
+      exit 0
+    fi
+    LESSON_WORDS=""; : > "$lp"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --words) shift; LESSON_WORDS="$*"; break;;
+        *) lesson_path "$1" >> "$lp"; shift;;
+      esac
+    done
+    LESSON_ALL=""; [ -s "$lp" ] || [ -n "$LESSON_WORDS" ] || LESSON_ALL=1
+    export LESSON_WORDS LESSON_ALL
+    out="$(lessons_scan find "$f" "$lp")" || { echo "lessons: could not read $(lessons_rel)" >&2; exit 2; }
+    [ -z "$out" ] || printf '%s\n' "$out" | sort -t "$(printf '\t')" -k1,1nr -k2,2n | cut -f2- | sed "s/$(printf '\t')/: /"
     ;;
   debt)
     # The open entries of the debt file: one `## ` heading each, outside fenced blocks and comments.
@@ -3274,6 +3377,15 @@ Task: $tid")
     if [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
     elif [ "$lessons_rel" = docs/lessons.md ] && [ -f "$IDLE/lessons.md" ]; then check_line warn lessons "two lessons files: docs/lessons.md (in use) and .idleflow/lessons.md" "merge .idleflow/lessons.md into docs/lessons.md, then git rm .idleflow/lessons.md"
     else check_line ok lessons "$lessons_rel"; fi
+    if [ -f "$lessons" ]; then
+      lcheck="$(bash "$0" lessons --check 2>/dev/null)" || { check_line warn lessons-read "$lessons_rel could not be read" "make the lessons file readable"; lcheck=""; }
+      lold="$(printf '%s\n' "$lcheck" | awk '$1 == "old"' | wc -l | tr -d ' ')"
+      lstale="$(printf '%s\n' "$lcheck" | awk '$1 == "stale" { printf "%s%s (line %s)", sep, $3, $2; sep = ", " }')"
+      [ "$lold" = 0 ] || check_line warn lessons-scope "$lold lessons in $lessons_rel name no scope, so every lookup returns them" "/idleflow:lessons backfill"
+      [ -z "$lstale" ] || check_line warn lessons-paths "scope paths that match no file: $lstale" "/idleflow:lessons backfill"
+      ldup="$(printf '%s\n' "$lcheck" | awk '$1 == "dup" { printf "%s%s and %s", sep, $2, $3; sep = ", " }')"
+      [ -z "$ldup" ] || check_line warn lessons-dup "the same lesson on more than one line (lines $ldup), as a union merge of two edits leaves it" "keep one line, with the higher (seen Nx) and both run ids"
+    fi
 
     debt_open="$(bash "$0" debt)"
     if [ "$debt_open" -gt 0 ]; then check_line warn debt "$debt_open open entries in $(debt_rel), left by blitz runs" "a run that touches their code fixes them, or /idleflow:fix one"
@@ -3447,7 +3559,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"

@@ -4,7 +4,7 @@ The lasting record of how this product looks and behaves on screen. Every run th
 
 ## Direction
 
-The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not.
+The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below, or `Style: none`.
 
 ## Brief
 
