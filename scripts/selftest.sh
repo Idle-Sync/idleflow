@@ -628,11 +628,11 @@ cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^shared_files:/d; /^gate:/d; /^preview:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
 git add .idleflow/conventions.md && commit -q -m "no shared files, no gate"
 bash "$RUN" new late-setup >/dev/null 2>&1
-check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[]" ] && [ -z "$(bash "$RUN" get gate)" ]'
+check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\"]" ] && [ -z "$(bash "$RUN" get gate)" ]'
 printf 'shared_files: CHANGELOG.md\ngate: echo gate-ok\npreview: echo preview-ok\n' >> .idleflow/conventions.md
 bash "$RUN" skip preview
 bash "$RUN" snapshot >/dev/null
-check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"CHANGELOG.md\"]" ]'
+check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\",\"CHANGELOG.md\"]" ]'
 check "snapshot gives the run the gate setup committed"     '[ "$(bash "$RUN" get gate)" = "echo gate-ok" ]'
 check "a skipped command stays skipped after snapshot"      '[ -z "$(bash "$RUN" get preview)" ]'
 check "skip refuses a key that is not a command"            '! bash "$RUN" skip mode 2>/dev/null'
@@ -1549,6 +1549,41 @@ bash "$RUN" rereview T1 --start; ( cd "$wf" && git commit -q --amend -m "small, 
 check "rereview refuses once the commits were rewritten since the round began" '! bash "$RUN" rereview T1 2>"$scratch/rr.err" && has -F "were rewritten since the fix round began" "$scratch/rr.err"'
 check "the procedure re-runs only what rereview names after an edit round" 'has -F "first \`bash \"\$RUN\" rereview <id> --start\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
 bash "$RUN" wt rm T1; bash "$RUN" finish "done" >/dev/null
+echo "--- asking and care modes, blitz and the debt file"
+bash "$RUN" new modes >/dev/null 2>&1
+cp .idleflow/conventions.md "$d-conv-md.bak"
+grep -v -E '^(asking|care):' "$d-conv-md.bak" > .idleflow/conventions.md
+out="$(bash "$RUN" modes)"
+check "with no asking: or care: line both modes are normal, and the run records them" '[ "$out" = "$(printf "asking: normal\ncare: normal")" ] && [ "$(bash "$RUN" get asking)" = normal ] && [ "$(bash "$RUN" get care)" = normal ]'
+printf 'asking: sideways\ncare: strict\n' >> .idleflow/conventions.md
+out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
+check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
+out="$(bash "$RUN" modes --care blitz --asking autopilot)"
+check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
+cp "$d-conv-md.bak" .idleflow/conventions.md && rm -f "$d-conv-md.bak"
+bash "$RUN" modes --care blitz >/dev/null
+from="$(git symbolic-ref --short HEAD)"
+# the fixture's conventions differ from what it committed; blitz needs a clean checkout
+git stash -q
+echo dirty >> src/keep.py
+check "blitz refuses a checkout with uncommitted changes" '! bash "$RUN" blitz 2>/dev/null && [ "$(git symbolic-ref --short HEAD)" = "$from" ]'
+git checkout -q -- src/keep.py
+br="$(bash "$RUN" blitz)"
+check "blitz builds on a branch of its own, and says so again when already on it" '[ "$br" = "idleflow/$(bash "$RUN" get id)/blitz" ] && [ "$(git symbolic-ref --short HEAD)" = "$br" ] && [ "$(bash "$RUN" blitz)" = "$br" ] && [ "$(bash "$RUN" get blitz_branch)" = "$br" ]'
+git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
+bash "$RUN" modes >/dev/null
+check "blitz refuses a run that is not a blitz run" '! bash "$RUN" blitz 2>/dev/null'
+check "with no debt file nothing is open" '[ "$(bash "$RUN" debt)" = 0 ] && bash "$RUN" doctor | has -x "ok debt: no open entries"'
+cp "$HERE/../templates/debt.md" debt.md
+check "the template's example is no entry" '[ "$(bash "$RUN" debt)" = 0 ]'
+printf '\n## No test for the export\n- where: src/keep.py\n\n## Errors swallowed\n- where: src/keep.py\n' >> debt.md
+check "the debt file counts its entries, and the doctor reports them" '[ "$(bash "$RUN" debt)" = 2 ] && bash "$RUN" doctor | has "^warn debt: 2 open entries in debt.md" && [ "$(bash "$RUN" path --relative debt)" = debt.md ]'
+printf '\n```\n## inside a fence\n```\n' >> debt.md
+check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
+rm -f debt.md
+bash "$RUN" finish "done" >/dev/null
+check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a \`care: blitz\` run" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
+check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
 
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
@@ -1649,7 +1684,7 @@ rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\n' >> .idleflow/conventions.md
 bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+check "snapshot sets union merges for shared logs, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
 # ignore_in: exclude keeps idleflow out of committed files, merge rules included
 cp .gitattributes "$d-attrs.bak"
 sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
@@ -1976,7 +2011,7 @@ check "a browser criterion stays in a task only when the task's own work can be 
 check "the agents that propose options weigh a mix by the one rule in the talking rules" 'grep -q "^- \*\*Weighing a mix of options\.\*\* " "$HERE/../procedures/talking.md" && grep -qF "add \`Talking rules: <absolute path of this file>\` to its prompt" "$HERE/../procedures/talking.md" && [ -z "$(cd "$HERE/../agents" && grep -L "When your prompt gives \`Talking rules: <path>\`, read its \"Weighing a mix of options\" rule first" designer.md planner.md stack-advisor.md tooling-advisor.md)" ]'
 check "prompt text states rules, not examples, and the conformance reviewer holds new prompts to it" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md && grep -qF "gives no concrete example as guidance" "$HERE/../agents/review-conform.md"'
 check "the conformance reviewer names every field the implementer's report has" 'fields="$(sed -n "/^## Report fields/,/^## /p" "$HERE/../agents/implementer.md" | grep -o "^[a-z_]*:" | tr -d :)"; [ -n "$fields" ] && missing_fields="$(for rf in $fields; do grep -qF "\`$rf\`" "$HERE/../agents/review-conform.md" || echo "$rf"; done)"; [ -z "$missing_fields" ]'
-check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain while_waiting rereview; do" "$HERE/run.sh"'
+check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain asking care while_waiting rereview; do" "$HERE/run.sh"'
 check "how much idleflow explains is one setting every command follows" 'grep -q "^explain: unset\$" "$HERE/../templates/conventions.md" && grep -q "^- \*\*\`explain\`\*\* sets how much is explained" "$HERE/../procedures/talking.md" && grep -q "^  - \`novice\`" "$HERE/../procedures/talking.md" && grep -q "^  - \`expert\`" "$HERE/../procedures/talking.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/init.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/setup.md" && grep -qF "\`explain:\` in conventions is answered" "$HERE/../commands/setup.md" && grep -q "services_start language tone explain" "$HERE/run.sh" && grep -qF "\`explain:\` under" "$HERE/../commands/customize.md" && [ -z "$(cd "$HERE/../commands" && grep -L "\`tone:\` and \`explain:\` from conventions" *.md | grep -vx fix.md)" ]'
 check "R3 chunks and concatenates"      'grep -q "stack-research-<n>.md" "$setup" && grep -q "\`cat\` them in order into \`.idleflow/runs/active/stack-research.md\` before step 3" "$setup"'
 

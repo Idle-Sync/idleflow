@@ -33,6 +33,8 @@ Write to `review/<task-id>-correct.md`, reply with only: `correct <task-id>: app
 13. **Cause, not symptom.** When the task's `cause:` is `source <file>:<function>`, its commits change that code so it no longer produces the bad state. A diff that leaves it as it was and instead makes the code that trips over the bad state accept, skip or special-case it is `blocking`. `with <task-id>`, `symptom — <reason>` and `none` were decided in the plan and are not judged here.
 14. **Accepting more.** In every task, a change that makes code accept input it used to refuse: check that whether it accepts or refuses tells the caller nothing it could not already see. One that does is `blocking`.
 
+15. **Coverage, under `Care: strict`.** Run the repo's coverage tool on the task's tests yourself and check that every line the task's commits add or change runs; do not trust the report's figure. A changed line no test runs is `blocking`, named with its file and line. A repo with no coverage tool is an `unverified:` entry `tool: no coverage tool`, never a pass.
+
 ## Severity
 
 - `blocking`: an acceptance criterion is false, a `verify:` fails or cannot run for a cause in the task, the repo's gate fails beyond the base's failures or cannot run for a cause in the task, a defect on the main path, a guard workaround, a symptom patch where the task's `cause:` names the source (check 13), an accept or refuse answer that reveals hidden state (check 14).

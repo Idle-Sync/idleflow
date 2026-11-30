@@ -24,6 +24,7 @@ The committed files are the team's shared record; `.idleflow/runs/` holds only t
 - **Landed work, the whole team's.** `git log --since="<days> days ago" --format='%h|%an|%ad|%s' --date=short` on the current branch, and among them the merge commits idleflow wrote, which show each run and who merged it: `git log --merges --since="<days> days ago" --format='%h|%an|%ad|%s|%(trailers:key=Run,valueonly,separator=)' --date=short`, keeping those with a `Run` value (every commit format writes one), plus older ones whose subject is `idleflow: merge <task> (<run id>)`. The newest entries of `progress.md`.
 - **In progress.** `.idleflow/runs/active/run.json` in this clone (id, `by`, status, tasks not yet approved). Teammates' active runs are not visible from here; say so once when the log shows more than one author.
 - **Next.** The "Next" list of the newest note in `docs/sessions/` by name, and the latest "next" bullet in `progress.md`.
+- **Debt.** The `## ` entries of the debt file (`bash "$RUN" path debt`), what blitz runs skipped or let through: each heading and its `where:`.
 - **Waiting on a human.** Runs in `.idleflow/runs/log.jsonl` with status `needs-human` newer than the last `done`; the `fail`, `warn` and `suggest` lines of `bash "$RUN" doctor` (count them, name the `fail` ones); `bash "$RUN" behind` when it prints a number.
 
 ## Report
@@ -34,6 +35,7 @@ In this order, short, paths and names rather than prose:
 2. **Landed** in the window: one line per run or commit group, `<date> <who>: <what> (<run id or sha>)`; at most ten, newest first.
 3. **In progress**: the active run in this clone, or `none here`.
 4. **Next**: the first three items of the newest handoff, in its order.
-5. **Waiting on a human**: needs-human runs with their reason and `/idleflow:feature resume <run id>` to go on with them, doctor problems, commits to pull.
+5. **Debt**: `<n> open entries` and one line each, `<heading> — <where>`, or `none`.
+6. **Waiting on a human**: needs-human runs with their reason and `/idleflow:feature resume <run id>` to go on with them, doctor problems, commits to pull.
 
 When the focus names a milestone or a human, filter every section to it. End with one line: `Milestone <n>: <ticked>/<total>; <N> people active in <days> days.`
