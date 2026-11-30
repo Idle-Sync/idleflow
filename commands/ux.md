@@ -22,6 +22,8 @@ Agents are exposed as `idleflow:<name>`; spawn each as `commands/feature.md` **S
 
 `bash "$RUN" new --audit ux` (an audit run builds nothing). `new` parks a run left active and says so: repeat that line, and that `/idleflow:feature resume <id>` brings it back. It refuses, changing nothing, while one of that run's jobs or previews still runs: show its message and stop.
 
+`bash "$RUN" modes`. In prototyping mode (`care: blitz`), offer the light version first, as `${CLAUDE_PLUGIN_ROOT}/procedures/quick.md` **Prototyping mode** says: **The light version: /idleflow:ux-quick (Recommended)** / **The full command**. The light version follows `${CLAUDE_PLUGIN_ROOT}/skills/ux-quick/SKILL.md` with this run, from its second paragraph of step 1, and nothing below runs.
+
 1. **Where the app is served.** `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `commands/feature.md` **Repo commands** says. With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Stop** (nothing can be walked without the app). Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
 2. **Spawn `idleflow:review-ux`** in audit mode with: the repo root, the address, the journeys the human named in the arguments (or `none`), `prd.md` when it exists, the design-system path when it exists (`bash "$RUN" path design-system`), `${CLAUDE_PLUGIN_ROOT}/procedures/ux-review.md`, the output path `.idleflow/runs/active/review/audit-ux.md` and the screenshots folder `.idleflow/runs/active/review/audit-ux/`.
 3. `bash "$RUN" preview main stop` when step 1 started it.

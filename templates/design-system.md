@@ -4,7 +4,7 @@ The lasting record of how this product looks and behaves on screen. Every run th
 
 ## Direction
 
-The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then the platform it designs for (`procedures/design-data.md`, "Platforms other than the web": browser, native mobile, native desktop or cross-platform, and for cross-platform which components adapt per platform), and the product category it started from with each part of that category's starting system the direction changed and why.
+The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then the platform it designs for (`procedures/design-data.md`, "Platforms other than the web": browser, native mobile, native desktop or cross-platform, and for cross-platform which components adapt per platform), and the product category it started from with each part of that category's starting system the direction changed and why. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below, or `Style: none`.
 
 ### Style family
 

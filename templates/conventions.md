@@ -107,9 +107,9 @@ shared_files: none
 generated_docs: unset
 
 - `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `debt_file`,
-  `learning_log`: relative paths inside the repo. The debt file holds what a `care: blitz` run skipped
-  or let through, one `## ` entry per item, committed so every later run knows of it; the run that
-  fixes an entry removes it in the same commit. `learning_log` is written only under `learning: teach`.
+  `learning_log`: relative paths inside the repo. The debt file holds what a quick or `care: blitz`
+  run skipped or let through, one `## ` entry per item, committed so every later run knows of it; the
+  run that fixes an entry removes it in the same commit. `learning_log` is written only under `learning: teach`.
   The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
 - `generated_docs`: the Markdown files whose generated blocks `run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
@@ -233,9 +233,10 @@ api_docs: unset
   is larger than `REREVIEW_ALL_LINES` or changed files no finding named; an approval that stands is
   recorded with the commit it saw. `all` re-runs every reviewer of the task. A missing line means
   `touched`.
-- `care`: how careful a run is. `blitz` builds in one pass with no plan, worktrees or reviewers and
-  checks only that it runs, for prototypes and small tools where bugs are acceptable; what it skipped
-  goes to the debt file. `normal` is the pipeline as it stands. `strict` writes every task's tests
+- `care`: how careful a run is. `blitz` is prototyping mode: runs go the light way of
+  `/idleflow:quick`, which previews first or builds in one pass with no plan or worktrees and one
+  correctness check, for prototypes and small tools where bugs are acceptable; what it skipped goes
+  to the debt file. `normal` is the pipeline as it stands. `strict` writes every task's tests
   first and records them failing, tests every rule, sweeps mutations, requires coverage of the changed
   lines, runs both reviewers at every size and halves the diff limit. A missing line means `normal`;
   a run can be given another mode for itself alone. The steps are in `procedures/modes.md`.

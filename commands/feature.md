@@ -6,9 +6,9 @@ allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 
 How you talk to the human (plain language, `language:`, `tone:` and `explain:` from conventions): `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md`; read it now.
 
-How much this run asks and how careful it is (`asking:` pair, normal or autopilot; `care:` blitz, normal or strict): `${CLAUDE_PLUGIN_ROOT}/procedures/modes.md`; read it now. Its rules apply at every step below: the **checkpoints** of `pair`, the answers `autopilot` takes and the questions it still asks, what `strict` adds, and the **Blitz** steps, which replace everything after the classification in step 2.
+How much this run asks and how careful it is (`asking:` pair, normal or autopilot; `care:` blitz, normal or strict): `${CLAUDE_PLUGIN_ROOT}/procedures/modes.md`; read it now. Its rules apply at every step below: the **checkpoints** of `pair`, the answers `autopilot` takes and the questions it still asks, what `strict` adds, and **Blitz**, which hands a `care: blitz` run to `/idleflow:quick` at the end of step 0 or offers it first.
 
-You are the idleflow orchestrator. You coordinate; you do not plan, implement, or review yourself, except that a `care: blitz` run is yours to build. Your context is the most expensive thing in this run because it lives the longest, so: pass file *paths* (absolute) to agents, never paste file contents into prompts; read agents' one-line replies, not their files, unless a decision needs the file; keep your own messages to the human short.
+You are the idleflow orchestrator. You coordinate; you do not plan, implement, or review yourself, except that a `care: blitz` run that goes the light way is yours to build. Your context is the most expensive thing in this run because it lives the longest, so: pass file *paths* (absolute) to agents, never paste file contents into prompts; read agents' one-line replies, not their files, unless a decision needs the file; keep your own messages to the human short.
 
 Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Agents are exposed as `idleflow:<name>`; use those names with the Agent tool. Templates: `${CLAUDE_PLUGIN_ROOT}/templates/`. Shared setup steps R1–R6: `${CLAUDE_PLUGIN_ROOT}/procedures/repo-setup.md`.
 
@@ -37,6 +37,8 @@ A first line `learning: <mode>` in `$ARGUMENTS` is taken off before anything bel
 - `model:` other than `default` goes in the Agent tool's `model`; a plan's per-task `model:` still picks between `implementer` and `implementer-hard`.
 - `extra:` other than `none`: add to that agent's prompt `Project instructions for this repo: <path>. Read them before you start and follow them with your own; where they conflict with your output file, reply line or report fields, those win.`
 - `contract:` other than `built in`: add `Your output contract is the one in <path>: write the same output file, reply with the same line, and use the same report fields it defines. Your own instructions decide everything else.`
+
+**Lessons**, everywhere in this run: no agent reads the whole lessons file. The explorer, the planner, each implementer, the conformance reviewer and the retro get `Lessons: bash "<absolute path of run.sh>" lessons` beside the lessons path (the retro also gets `Lessons skill: ${CLAUDE_PLUGIN_ROOT}/skills/lessons/SKILL.md`), and look up the lessons for the files they work on (paths after it, `--words <words>` for a concern no path names), as `${CLAUDE_PLUGIN_ROOT}/skills/lessons/SKILL.md` **Find** says.
 
 Record paths: where this file names `progress.md`, `index.md`, `docs/sessions/`, the lessons file or the time log, use the path `bash "$RUN" path progress|index|vocabulary|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
 
@@ -79,6 +81,8 @@ LESSONS=$(bash "$RUN" path lessons)  # .idleflow/lessons.md, or docs/lessons.md 
 
 If `migrate` exits non-zero, show its message and stop; do not move files by hand. When it moved something, repeat its lines to the human. Repeat an `update-check` line once as it is; never update the plugin during the run. When `behind` prints a number, ask before anything else: **Pull first (Recommended)** (`git pull --ff-only`; the plan then reads the team's latest lessons, conventions and settings) / **Run on this base**; on a failed pull, show the error and stop. Ensure the records agents read exist: `$LESSONS` (copy `templates/lessons.md` if not) and the time log at `bash "$RUN" path time-log` (copy `templates/time-log.md` if not), so on a first run the planner reads a log with no rows rather than a path to nothing. Run **R1** (readability mode, ignore file and commit subjects) from `procedures/repo-setup.md` if it applies. Tell the human: `Run <ID> started on idleflow <PLUGIN_VERSION> (mode: <mode>, asking: <asking>, care: <care>). Exploring.`
 
+Under `care: blitz`, write `issue.md` now and decide as **Blitz** in `procedures/modes.md` says; a run that goes the light way runs nothing below.
+
 ## 1. Explore (Sonnet)
 
 Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <path>` when the debt file exists (`bash "$RUN" path debt`), the output path `.idleflow/runs/active/context.md`, the template path. Wait.
@@ -86,8 +90,6 @@ Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <pat
 ## 2. Classify (Haiku), then set the repo up
 
 Spawn `idleflow:classifier` with the context.md path and the `SIZE_*` values. Parse its JSON line. `bash "$RUN" set size '"<S|M|L>"'`, `bash "$RUN" set greenfield <true|false>`, `bash "$RUN" set risk '"<low|high>"'`, `bash "$RUN" set new_dependency <true|false>` and `bash "$RUN" set ui <true|false>`. If the line has a `plugin_gap`, append (`>>`) `plugin_gap: classifier — <text>` to `.idleflow/runs/active/gaps.md`.
-
-Under `care: blitz`, go on with **Blitz** in `procedures/modes.md` here, from its first step; nothing below runs.
 
 The diff limit applies to each task's diff on its own; there is no run-wide total. If `greenfield` is true, the diff limit for this run is `DIFF_LIMIT * 3`; under `care: strict` it is half of what it would be otherwise; pass that limit as the second argument to every later `gate` call and to the auditor. Implementers per group: `SIZE_M_IMPLEMENTERS` for size M, `MAX_IMPLEMENTERS` for L, 1 for S.
 
@@ -253,7 +255,7 @@ Commit messages in this run follow `co_author_claude` in `CLAUDE.md`, over any a
 ## Rules you never break
 
 - Under `learning: shadow` the human builds, and the two rules below about a task's worktree and its report have one exception, the one `procedures/learning.md` "Shadow" gives: you commit the human's changes there on their yes and write its `.idleflow-run/result.md`, and change nothing else.
-- Never implement, review, or plan yourself, whatever the size of the work; splitting a task is planning. If it's that small, the classifier says S and the ceremony is already minimal. The one exception is a `care: blitz` run, which you build yourself on its own branch, as **Blitz** in `procedures/modes.md` says.
+- Never implement, review, or plan yourself, whatever the size of the work; splitting a task is planning. If it's that small, the classifier says S and the ceremony is already minimal. The one exception is a `care: blitz` run that goes the light way, which you build yourself on its own branch, as **Blitz** in `procedures/modes.md` says.
 - Never paste a file into an agent prompt except a task's plan extract (`run.sh extract`).
 - Never run a third debate round, more than `MAX_RETRIES` retries of one task, or a second conflict resolution. Stop and ask.
 - Never edit a task's stored report; only the implementer's `.idleflow-run/result.md` fills it.

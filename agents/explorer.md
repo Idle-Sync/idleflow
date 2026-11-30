@@ -29,7 +29,7 @@ Use the template at the plugin's `templates/context.md`. Fill every section; wri
 - Never paste more than 15 consecutive lines from any file. Reference by path and symbol.
 - Prefer `Grep` and `Glob` over `Read`ing whole files. Read a file only when the grep hit needs its surroundings.
 - Do not propose a solution. Do not estimate size. That is the planner's and classifier's job.
-- Read the lessons file named in your prompt if it exists and note in section 7 any lesson that applies to this issue, quoting its line.
+- Look up the lessons for the files the issue touches with the `Lessons:` command in your prompt (the paths you found, and `--words` with the issue's own terms for its concern), and note in section 7 each that applies, quoting its line with its line number. Never read the whole lessons file.
 - If `index.md`, `prd.md` or `progress.md` exist at the repo root, read them first; they are the cheapest map of the repo you will get. If `docs/research/` has a file about a capability this issue needs, cite it in section 6 (prior art) so the planner does not re-research it. Treat every claim in those docs as a lead to verify with grep, not a fact.
 - Hard budget: context.md must be under 250 lines. If you are over, cut blast radius and prior art first; never cut the §2 `source:` and `sibling:` lines or the §4 lists of tests and code that use or build what changes.
 
