@@ -12,7 +12,7 @@
 #                                            they are still down (unavailable here), 7 unapproved. Records what it ran
 #   run.sh resume [--park] [--save-work] <run-id> -> makes a stopped run active again from its locked plan: merged
 #                                            tasks stay merged, a task with commits of its own goes on from merge, gate,
-#                                            build, fix (the round it was in) or remedy (a rejection no round answered
+#                                            build, fix (a round still fixing) or remedy (a rejection no round answers
 #                                            yet) (tasks.<id>.resume_at), rebased when the branch moved on; the rest
 #                                            start afresh, keeping their retries and fixes counts. --save-work commits a
 #                                            task worktree's uncommitted work first
@@ -58,7 +58,10 @@
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
 #   run.sh round <task-id> rebuild|report|edit|message -> starts the round that answers the task's rejecting
 #                                            reviews: counts it (a retry for rebuild, exit 4 when none is left; a fix
-#                                            otherwise), records the head it starts from and the reviews it answers
+#                                            otherwise; exit 5 while a round is still fixing) and records the head it
+#                                            starts from; tasks.<id>.round.state is fixing
+#   run.sh round <task-id> --review        -> the round's fix is done: moves its rejecting reviews aside for the
+#                                            reviewers to run again; tasks.<id>.round.state is reviewing
 #   run.sh rereview <task-id> --start     -> records the task's head before a fix round
 #   run.sh rereview <task-id>             -> after the fix round, one line per reviewer: `run <kind> — <why>` or `keep
 #                                            <kind> — ...` (its approval stands, recorded in tasks.<id>.kept_reviews)
@@ -340,14 +343,15 @@ task_records_aside() {
     [ ! -f "$ACTIVE/$rel" ] || bash "$0" keep --move "$rel" >/dev/null
   done
 }
-# The task's current reviews that reject, as `<kind>=<hash of the file> ` each: what a remedy round
-# answers, named by content, so a later rejection never passes for the one a round was counted for.
+# The kinds of the task's current reviews that reject, as `<kind> ` each. `round --review` moves them
+# aside when a round's fix is done, so a rejection present while no round is fixing is one no round
+# answers yet.
 rejecting_reviews() {
   local k f v
   for k in correct conform design api security ux; do
     f="$ACTIVE/review/$1-$k.md"; [ -f "$f" ] || continue
     v="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r' | sed 's/ *$//')"
-    [ "$v" != reject ] || printf '%s=%s ' "$k" "$("${G[@]}" hash-object --no-filters -- "$f")"
+    [ "$v" != reject ] || printf '%s ' "$k"
   done
   return 0
 }
@@ -356,7 +360,7 @@ rejecting_reviews() {
 approvals_aside() { # approvals_aside <task-id> <rejecting_reviews output>
   local k
   for k in correct conform design api security ux; do
-    case " $2" in *" $k="*) continue;; esac
+    case " $2" in *" $k "*) continue;; esac
     [ ! -f "$ACTIVE/review/$1-$k.md" ] || bash "$0" keep --move "review/$1-$k.md" >/dev/null
   done
   [ ! -f "$ACTIVE/tasks/$1/gate.json" ] || bash "$0" keep --move "tasks/$1/gate.json" >/dev/null
@@ -392,8 +396,8 @@ save_unfinished() {
 }
 # Where a stopped task goes on from, printed: `merge` (approved at the commit its branch is still at,
 # and its commits still sit on the branch as it is), `fix` (its reviews reject, and the round `round`
-# counted for those very reviews was under way: it goes on as that round), `remedy` (its reviews
-# reject and no round answers them yet: step 7 chooses one), `gate` (built: its report says done; gate
+# counted for them was still fixing: it goes on as that round), `remedy` (its reviews reject and no
+# round answers them yet: step 7 chooses one), `gate` (built: its report says done; gate
 # it, and review what has no current review), `build` (commits of its own but no finished build: its
 # implementer goes on from them); otherwise the reason it starts afresh, or nothing when it has no
 # commits of its own. A branch the run's branch moved past is rebased onto it first; that rewrites the
@@ -430,6 +434,9 @@ resume_task() {
       fi
     fi
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$head\""
+    # a fix under way goes on from the rewritten commits, all of them its own
+    [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != fixing ] ||
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$head\""
     [ "$("${G[@]}" rev-list --count "$head..$br")" -gt 0 ] || { echo "the branch as it is now already holds its changes"; return 0; }
   fi
   st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
@@ -443,10 +450,10 @@ resume_task() {
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
   fi
   if [ -n "$rej" ]; then
-    # a round counted for these very rejections goes on as that round, counted once; any other
-    # rejection still waits for step 7 to choose its round
-    round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.reviews" 2>/dev/null || true)"
-    if [ "$round" = "$rej" ]; then echo fix; else echo remedy; fi
+    # a round still fixing goes on as that round, counted once; a rejection found while no round is
+    # fixing waits for step 7 to choose its round
+    round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
+    if [ "$round" = fixing ]; then echo fix; else echo remedy; fi
     return 0
   fi
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
@@ -2217,15 +2224,20 @@ JSON
     # a fix. It is counted here and only here, so a resume that finds the round under way goes on with
     # it instead of counting it again or throwing its commits away.
     tid="${1:?task-id}"; kind="${2:-}"; check_task_id "$tid"; active_id >/dev/null
-    case "$kind" in rebuild|report|edit|message) ;; *) echo "usage: run.sh round <task-id> rebuild|report|edit|message" >&2; exit 1;; esac
+    case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: run.sh round <task-id> rebuild|report|edit|message|--review" >&2; exit 1;; esac
+    state="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     rej="$(rejecting_reviews "$tid")"
-    [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
-    # the same round for the same reviews is counted once; a heavier one after a lighter one failed
-    # (a reword that could not be made) is a round of its own
-    round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.reviews" 2>/dev/null || true)"
-    if [ "$round" = "$rej" ] && [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true)" = "$kind" ]; then
-      echo "round: the $kind round for these reviews of $tid is already counted; go on with it" >&2; exit 5
+    if [ "$kind" = --review ]; then
+      # the files go first and the state after, so a stop between them is finished by running it again
+      [ "$state" = fixing ] || { echo "round --review: $tid has no round fixing" >&2; exit 1; }
+      for k in $rej; do bash "$0" keep --move "review/$tid-$k.md" >/dev/null; done
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round.state" '"reviewing"'
+      echo "round: $tid's fix is done; reviews moved aside:${rej:+ }${rej% }"; exit 0
     fi
+    [ "$state" != fixing ] || { echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5; }
+    [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
+    p="$(wt_path "$tid")"
+    [ -d "$p" ] || { echo "round: $tid has no worktree to fix in" >&2; exit 1; }
     if [ "$kind" = rebuild ]; then
       n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
       case "$n" in ''|*[!0-9]*) n=0;; esac
@@ -2234,10 +2246,9 @@ JSON
     else
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.fixes" 1; idleflow_rt inc "$ACTIVE/run.json" fixes 1
     fi
-    p="$(wt_path "$tid")"
-    [ ! -d "$p" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
-    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"reviews\":$(json_str "$rej")}"
-    echo "round: $kind for $tid, answering:${rej% }"
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\"}"
+    echo "round: $kind for $tid, answering: ${rej% }"
     ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
