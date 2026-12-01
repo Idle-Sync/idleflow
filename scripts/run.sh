@@ -1989,7 +1989,7 @@ JSON
       # the full run builds from the branch the light run left, in worktrees from that branch, and merges
       # back into it; the light commits stay on their own branch for the plan to read, never merged as they are
       from="$(idleflow_rt get "$ACTIVE/run.json" base 2>/dev/null || true)"
-      [ -n "$from" ] && [ "$from" != null ] || { echo "blitz --leave: run $id records no branch it started from" >&2; exit 1; }
+      case "$from" in ""|null) echo "blitz --leave: run $id records no branch it started from" >&2; exit 1;; esac
       if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then
         [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz --leave: the light build has uncommitted changes to tracked files; commit them on $br first" >&2; exit 1; }
         "${G[@]}" switch -q "$from" >&2 || { echo "blitz --leave: could not switch back to $from" >&2; exit 1; }
