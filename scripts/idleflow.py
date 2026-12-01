@@ -1776,7 +1776,7 @@ def cmd_contexthook(plugin_conf):
             # the session runs: a /model or --model choice since then wins
             pin = ctx_pinned(project)
             base = re.sub(r"\[[^\]]*\]$", "", pin).strip().lower()
-            if not base or (model and base not in model.lower()):
+            if base == pin.strip().lower() or not base or (model and base not in model.lower()):
                 pin = ""
             for cand in [m for m in (pin, model) if m]:
                 hit = next((n for p, n in windows if ctx_glob(p, cand)), 0)

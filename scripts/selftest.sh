@@ -2646,6 +2646,17 @@ cp "$cxt" "$cxh/before-compact.jsonl"; printf '%s\n' '{"type":"system","subtype"
 cxin s5 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
 cp "$cxh/before-compact.jsonl" "$cxt"
 check "a pin to another model leaves the window to the session's model, and nothing is logged right after a compaction" 'has "Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s4.log" && [ ! -e "$cx/.idleflow/context/s5.log" ]'
+# the plugin's own windows follow the model's generation: a 5.x model of any family has 1M, a 4.x
+# Opus and a 3.x model 200K, a model no line names the small window, and a plain pin decides nothing
+cxg="$(mktemp -d)"; mkdir -p "$cxg/.idleflow"; ( cd "$cxg" && git init -q )
+cxwin() { # cxwin <model> [<pin>] -> the window the hook logged
+  local t="$cxh/gen.jsonl"
+  printf '{"type":"assistant","message":{"model":"%s","usage":{"input_tokens":100}}}\n' "$1" > "$t"
+  rm -rf "$cxg/.idleflow/context" "$cxg/.claude"; [ -z "${2:-}" ] || { mkdir -p "$cxg/.claude"; printf '{"model":"%s"}\n' "$2" > "$cxg/.claude/settings.local.json"; }
+  printf '{"transcript_path":"%s","session_id":"g","hook_event_name":"Stop"}' "$t" | (cd "$cxg" && CLAUDE_CONFIG_DIR="$cxh/none" CLAUDE_PROJECT_DIR="$cxg" bash "$HERE/context-hook.sh")
+  sed -n 's/.*window \([0-9]*\),.*/\1/p' "$cxg/.idleflow/context/g.log" 2>/dev/null
+}
+check "the window follows the model's generation: 1M from the 5 generation in every family, 200K before, small for a model no line names" '[ "$(cxwin claude-sonnet-5-5)" = 1000000 ] && [ "$(cxwin claude-haiku-5-5)" = 1000000 ] && [ "$(cxwin claude-fable-5-2)" = 1000000 ] && [ "$(cxwin claude-opus-5-5)" = 1000000 ] && [ "$(cxwin claude-opus-4-5-20251101)" = 200000 ] && [ "$(cxwin claude-3-7-sonnet-20250219)" = 200000 ] && [ "$(cxwin gpt-x-luna)" = 200000 ] && [ "$(cxwin claude-sonnet-4-5 "sonnet[1m]")" = 1000000 ] && [ "$(cxwin claude-opus-4-5 opus)" = 200000 ]'
 check "context with no session id reads the newest log and says it may be another session's" '(cd "$cx" && CLAUDE_CODE_SESSION_ID= bash "$RUN" context) | has -F "(the newest measurement in this repo: no session id, so it may be another session)"'
 # a repo where idleflow is not set up measures nothing, even with the hook command run there
 cxo="$(mktemp -d)"; ( cd "$cxo" && git init -q )

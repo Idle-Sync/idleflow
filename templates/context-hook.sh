@@ -17,5 +17,5 @@ fi
 if [ -z "$root" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/plugin-root" ]; then
   IFS= read -r root < "$(dirname "${BASH_SOURCE[0]}")/plugin-root" || true
 fi
-[ -n "$root" ] && [ -f "$root/scripts/context-hook.sh" ] || { cat > /dev/null; exit 0; }
+if [ -z "$root" ] || [ ! -f "$root/scripts/context-hook.sh" ]; then cat > /dev/null; exit 0; fi
 exec bash "$root/scripts/context-hook.sh"

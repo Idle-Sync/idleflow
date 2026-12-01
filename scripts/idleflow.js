@@ -1723,7 +1723,7 @@ function cmdContexthook(pluginConf) {
       // session runs: a /model or --model choice since then wins
       let pin = ctxPinned(project);
       const base = pin.replace(/\[[^\]]*\]$/u, "").trim().toLowerCase();
-      if (!base || (model && !model.toLowerCase().includes(base))) pin = "";
+      if (base === pin.trim().toLowerCase() || !base || (model && !model.toLowerCase().includes(base))) pin = "";
       for (const cand of [pin, model].filter((m) => m)) {
         const found = windows.find(([p]) => ctxGlob(p, cand));
         const hit = found ? found[1] : 0;
