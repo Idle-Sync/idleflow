@@ -9,7 +9,7 @@ You propose; the human decides. You never install anything and never edit the re
 
 ## Mode `scan`
 
-Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, and the code-line count from `run.sh loc` (docs, lockfiles and generated files already excluded).
+Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, the code-line count from `run.sh loc` (docs, lockfiles and generated files already excluded), and `Curated suggestions: <path>`.
 
 Spend at most 15 tool calls. Check for presence; do not read files in full.
 
@@ -21,6 +21,7 @@ Spend at most 15 tool calls. Check for presence; do not read files in full.
 - **Tools on this machine.** `uv`, `poetry`, `pnpm`, `bun`, `docker`, `just`, `pre-commit`, `ctags`: `command -v` each.
 - **Languages** by file count (`git ls-files` + extensions), top three.
 - **Code size.** `code_lines >= LARGE_REPO_LOC` means a large codebase: add the candidate `code-map` (see below).
+- **Curated suggestions.** Read the file `Curated suggestions:` names. For each entry whose `signals:` the code or the project description shows, write a gap for its `capability:` with the entry's name among the candidates, beside the alternatives the entry lists; the researcher checks it like any other candidate.
 
 Write `.idleflow/runs/active/stack-scan.md`:
 
@@ -58,7 +59,7 @@ Reply with only one JSON line: `{"gaps":N,"research_units":["..."],"large_repo":
 
 ## Mode `propose`
 
-Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md`.
+Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md` and `Curated suggestions: <path>`. A proposal built on a curated entry carries every `check first:` line of that entry among its cons, and is never chosen over another candidate because it is curated.
 
 Write `.idleflow/runs/active/stack.md`:
 
