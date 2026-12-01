@@ -2443,5 +2443,12 @@ fi
 check "the routing mod is registered and every spawn is routed from the same map" 'has -F "./route.mjs" "$HERE/../hooks/hooks.json" && has -F "route-classify.sh" "$HERE/../hooks/route.mjs" && has -F "2, 1, 332" "$HERE/../hooks/route.mjs" && has -F "bash \"\$RUN\" route <name>" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" route learn" "$HERE/../commands/feature.md" && has -F "**Risk marking.**" "$HERE/../agents/planner.md" && has -F "risk: low | high" "$HERE/../templates/plan.md" && has -F "ROUTING" "$HERE/../commands/customize.md"'
 check "every agent has a kind of work, so routing never meets one it cannot route" '( for f in "$HERE"/../agents/*.md; do a="$(basename "$f" .md)"; ( source /dev/stdin <<< "$(sed -n "/^agent_kind() {/,/^}/p" "$RUN")"; agent_kind "$a" >/dev/null ) || { echo "no kind: $a"; exit 1; }; done )'
 
+ln -s "$scratch/outside.md" "$scratch/linklog.md" 2>/dev/null
+if [ -L "$scratch/linklog.md" ]; then
+  lrn fail s1 > /dev/null 2>&1
+  printf '{"spawns": {"1": {"agent": "implementer", "kind": "build", "risk": "low", "task": "T1", "model": "sonnet", "effort": "medium", "tokens": 10, "outcome": "fail"}}}\n' > "$scratch/lrun.json"
+  idleflow_rt routelearn "$PMAP" "$scratch/lmap.conf" "$scratch/linklog.md" "$scratch/lrun.json" s2 2026-12-01 2 5 > /dev/null 2>&1; slc=$?
+  check "route learn refuses to write through a log or map that is a link" '[ "$slc" = 1 ] && [ ! -e "$scratch/outside.md" ]'
+else skip "route learn refuses to write through a link" "no symlinks here"; fi
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

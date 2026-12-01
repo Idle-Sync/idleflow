@@ -1226,6 +1226,15 @@ function routeWholeNumber(name, value) {
 function cmdRoutelearn(plugin, project, log, runPath, runId, date, raiseAfter, lowerAfter) {
   raiseAfter = routeWholeNumber("raise_after", raiseAfter);
   lowerAfter = routeWholeNumber("lower_after", lowerAfter);
+  // both files are committed, so a clone may hold either as a link to a file outside the repo
+  for (const p of [project, log]) {
+    let st = null;
+    try { st = fs.lstatSync(p); } catch (e) { st = null; }
+    if (st && !st.isFile()) {
+      process.stderr.write(`routing: ${p} is not a regular file; nothing was written\n`);
+      process.exit(1);
+    }
+  }
   const rmap = routeRequire(plugin, project);
   const byKind = routeSpawnsByKind(runPath);
   if (!Object.keys(byKind).length) return;

@@ -1339,6 +1339,11 @@ def route_whole_number(name, value):
 def cmd_routelearn(plugin, project, log, run_path, run_id, date, raise_after, lower_after):
     raise_after = route_whole_number("raise_after", raise_after)
     lower_after = route_whole_number("lower_after", lower_after)
+    # both files are committed, so a clone may hold either as a link to a file outside the repo
+    for path in (project, log):
+        if os.path.islink(path) or (os.path.exists(path) and not os.path.isfile(path)):
+            sys.stderr.write("routing: %s is not a regular file; nothing was written\n" % path)
+            sys.exit(1)
     rmap = route_require(plugin, project)
     by_kind = route_spawns_by_kind(run_path)
     if not by_kind:
