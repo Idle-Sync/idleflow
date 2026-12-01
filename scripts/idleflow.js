@@ -780,20 +780,20 @@ function killByPattern(command) {
 
 
 // --- attribution guard -------------------------------------------------------------------------
-// Under `co_author_claude: no` in the repo's CLAUDE.md, no commit or pull request carries a line that
+// Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
 // credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 // so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 // trailer, so text that mentions one in a sentence is allowed. Same in idleflow.py.
 const ATTR_WRITES = new RegExp(
-  "\\bgit\\b(?:\\s+(?:-C|-c)\\s+(?:\"[^\"]*\"|'[^']*'|\\S+))*\\s+(?:commit|merge)\\b" +
-  "|\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review|merge)|issue\\s+(?:create|edit|comment))\\b");
+  "\\bgit\\b(?:\\s+(?:-C|-c)\\s+(?:\"[^\"]*\"|'[^']*'|\\S+))*\\s+(?:commit|merge|tag)\\b" +
+  "|\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review|merge)|issue\\s+(?:create|edit|comment)|release\\s+(?:create|edit))\\b");
 const ATTR_LINES = new RegExp(
   "^[ \\t]*(?:co-authored-by:[^\\n]*(?:@(?:anthropic\\.com|openai\\.com)\\b|copilot@users\\.noreply\\.github\\.com|\\[bot\\]@users\\.noreply\\.github\\.com)" +
   "|claude-session:" +
   "|(?:[^\\w\\s]{1,4}[ \\t]*)?generated with \\[?claude" +
   "|https?://claude\\.ai/code/session_\\S*[ \\t]*$)", "imu");
-const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
-const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)["']?/g;
+const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file|--notes-file)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes)(?:=|\s*)["']?/g;
 const ATTR_PLACE = /(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*&&/g;
 const ATTR_GIT_C = /\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/y;
 
@@ -876,7 +876,7 @@ function cmdAttribution() {
   for (const t of texts) {
     if (ATTR_LINES.test(t)) {
       process.stderr.write(
-        "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit or pull request " +
+        "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit, tag, release or pull request " +
         "carries a line that credits an assistant or links a session (a co-author trailer naming " +
         "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n");
       process.exit(2);

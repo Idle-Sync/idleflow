@@ -375,20 +375,20 @@ def cmd_outside(globs):
 
 
 # --- attribution guard ---------------------------------------------------------------------------
-# Under `co_author_claude: no` in the repo's CLAUDE.md, no commit or pull request carries a line that
+# Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
 # credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 # so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 # trailer, so text that mentions one in a sentence is allowed. Same in idleflow.js.
 ATTR_WRITES = re.compile(
-    r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge)\b"
-    r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment))\b")
+    r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge|tag)\b"
+    r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment)|release\s+(?:create|edit))\b")
 ATTR_LINES = re.compile(
     r"^[ \t]*(?:co-authored-by:[^\n]*(?:@(?:anthropic\.com|openai\.com)\b|copilot@users\.noreply\.github\.com|\[bot\]@users\.noreply\.github\.com)"
     r"|claude-session:"
     r"|(?:[^\w\s]{1,4}[ \t]*)?generated with \[?claude"
     r"|https?://claude\.ai/code/session_\S*[ \t]*$)", re.I | re.M)
-ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
-ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)[\"']?")
+ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file|--notes-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes)(?:=|\s*)[\"']?")
 ATTR_PLACE = re.compile(r"(?:^|[;&|]\s*)cd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*&&")
 ATTR_GIT_C = re.compile(r"\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 
@@ -476,7 +476,7 @@ def cmd_attribution():
     for t in texts:
         if ATTR_LINES.search(t):
             sys.stderr.write(
-                "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit or pull request "
+                "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit, tag, release or pull request "
                 "carries a line that credits an assistant or links a session (a co-author trailer naming "
                 "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n")
             sys.exit(2)
