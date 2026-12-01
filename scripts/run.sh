@@ -2266,7 +2266,7 @@ JSON
       review_aside "$tid"
       echo "round: $tid's fix is done; reviews moved aside: $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.aside" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"; exit 0
     fi
-    [ "$state" != fixing ] && [ "$state" != moving ] || { echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5; }
+    case "$state" in fixing|moving) echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5;; esac
     [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
     p="$(wt_path "$tid")"
     [ -d "$p" ] || { echo "round: $tid has no worktree to fix in" >&2; exit 1; }
