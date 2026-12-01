@@ -1377,6 +1377,69 @@ copy_report() {
   native_path "$dst"
 }
 
+# The first sign in the repo that its software has been released, as evidence for a doctor line, or
+# nothing: a release tag; a manifest a package registry would take; a workflow that publishes a
+# package or deploys to production; a production server in an API contract. Only committed files are
+# read, so a local experiment is not a release, and each sign is read strictly enough that what a new
+# project's tools write by default is not one.
+release_sign() {
+  local tag f t hosts files
+  tag="$("${G[@]}" tag -l --sort=-creatordate 'v[0-9]*' '[0-9]*.[0-9]*' 2>/dev/null | sed -n 1p)"
+  if [ -n "$tag" ]; then echo "a release tag ($tag)"; return 0; fi
+  # package.json: not private, named and versioned, and saying what a registry publishes
+  t="$({ "${G[@]}" show HEAD:package.json 2>/dev/null || true; } | tr -d '\r')"
+  if [ -n "$t" ] && ! grep -Eq '"private"[[:space:]]*:[[:space:]]*true' <<< "$t" && grep -Eq '"name"[[:space:]]*:' <<< "$t" \
+     && grep -Eq '"version"[[:space:]]*:' <<< "$t" && grep -Eq '"(publishConfig|files)"[[:space:]]*:' <<< "$t"; then
+    echo "a package.json a registry publishes (named, versioned, not private, with publishConfig or files)"; return 0
+  fi
+  # Cargo.toml: what crates.io asks of a crate (a version, a description and a licence), publish not off
+  t="$({ "${G[@]}" show HEAD:Cargo.toml 2>/dev/null || true; } | tr -d '\r')"
+  if [ -n "$t" ] && grep -Eq '^\[package\]' <<< "$t" && grep -Eq '^version[[:space:]]*=' <<< "$t" && grep -Eq '^description[[:space:]]*=' <<< "$t" \
+     && grep -Eq '^license(-file)?[[:space:]]*=' <<< "$t" && ! grep -Eq '^publish[[:space:]]*=[[:space:]]*false' <<< "$t"; then
+    echo "a Cargo.toml crates.io takes (versioned, described, licensed, publish not false)"; return 0
+  fi
+  files="$("${G[@]}" ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' .gitlab-ci.yml 2>/dev/null || true)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    # its lines without comments
+    t="$({ "${G[@]}" show "HEAD:$f" 2>/dev/null || true; } | tr -d '\r' | { grep -Ev '^[[:space:]]*#' || true; })"
+    # a publish command that is not a dry run
+    if { grep -E '(npm|pnpm|yarn) publish|cargo publish|twine upload|pypa/gh-action-pypi-publish|gem push|poetry publish|uv publish' <<< "$t" || true; } \
+       | grep -Ev -- '--dry-run' >/dev/null; then
+      echo "a workflow that publishes a package ($f)"; return 0
+    fi
+    # a production environment, in either form, or a production flag on a deploy command
+    if grep -Eiq '^[[:space:]-]*environment[[:space:]]*:[[:space:]]*["'"'"']?prod(uction)?["'"'"']?[[:space:]]*(#.*)?$' <<< "$t" \
+       || grep -Eiq 'environment[[:space:]]*:[[:space:]]*(\{[^}]*)?name[[:space:]]*:[[:space:]]*["'"'"']?prod(uction)?["'"'"']?[[:space:]]*([,}]|[[:space:]]|$)' <<< "$(tr '\n' ' ' <<< "$t")" \
+       || grep -Ei -- '--prod(uction)?([[:space:]=]|$)' <<< "$t" | grep -Ei '(^|[^a-z])(deploy|vercel|netlify|firebase|flyctl|fly|surge|wrangler|gcloud app|eb|serverless)([^a-z]|$)' >/dev/null; then
+      echo "a workflow that deploys to production ($f)"; return 0
+    fi
+  done <<< "$files"
+  # an API contract's own servers: the url entries under servers, or Swagger 2's host
+  files="$({ "${G[@]}" ls-files 2>/dev/null || true; } | { grep -Ei '(^|/)[^/]*(openapi|swagger)[^/]*\.(json|ya?ml)$' || true; })"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    t="$({ "${G[@]}" show "HEAD:$f" 2>/dev/null || true; } | tr -d '\r')"
+    hosts="$(printf '%s\n' "$t" | awk '
+      # YAML: url values inside the top-level servers list; a top-level host
+      /^servers:/ { sv = 1; next }
+      /^[A-Za-z]/ { sv = 0 }
+      sv && /^[ \t-]*url:/ { v = $0; sub(/^[ \t-]*url:[ \t]*/, "", v); gsub(/["'"'"']/, "", v); print v; next }
+      /^host:/ { v = $0; sub(/^host:[ \t]*/, "", v); gsub(/["'"'"']/, "", v); print v }
+      # JSON: the urls of the servers array, and a host
+      { j = j $0 }
+      END {
+        if (match(j, /"servers"[ \t]*:[ \t]*\[[^]]*\]/)) { a = substr(j, RSTART, RLENGTH)
+          while (match(a, /"url"[ \t]*:[ \t]*"[^"]*"/)) { u = substr(a, RSTART, RLENGTH); sub(/^"url"[ \t]*:[ \t]*"/, "", u); sub(/"$/, "", u); print u; a = substr(a, RSTART + RLENGTH) } }
+        if (match(j, /"host"[ \t]*:[ \t]*"[^"]*"/)) { u = substr(j, RSTART, RLENGTH); sub(/^"host"[ \t]*:[ \t]*"/, "", u); sub(/"$/, "", u); print u }
+      }' | sed 's#^[a-zA-Z]*://##; s#[/:].*##' \
+      | { grep -Eiv '^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[|.*\.(local|test|example|invalid|localhost|internal)$|(.*\.)?example\.(com|org|net)$|\{.*)' || true; } \
+      | { grep -E '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$' || true; })"
+    if [ -n "$hosts" ]; then echo "a production server in its API contract ($f: $(printf '%s' "$hosts" | head -n 1))"; return 0; fi
+  done <<< "$files"
+  return 0
+}
+
 # The run keeps its own copy of what the conventions say about commands and shared files, so the
 # conventions can change on main mid-run without changing this run. The copy is taken at `new` and
 # again at the snapshot that ends setup (R1–R6 write and commit conventions after `new`), as long as
@@ -3797,10 +3860,10 @@ Task: $tid")
       else check_line warn design "the repo has a UI ($ui_file) and no design system file ($(design_system_rel))" "/idleflow:setup"; fi
     fi
 
-    # unreleased software skips compatibility work; a release tag says that may no longer hold
+    # unreleased software skips compatibility work; a sign of a release says that may no longer hold
     if [ "$(conventions_value release)" = unreleased ] && ! grep -qF -- "- declined: release -> live " "$IDLE/suggestions.md" 2>/dev/null; then
-      tag="$("${G[@]}" tag -l --sort=-creatordate 'v[0-9]*' '[0-9]*.[0-9]*' 2>/dev/null | sed -n 1p)"
-      if [ -n "$tag" ]; then check_line suggest release "conventions say release: unreleased, but the repo has a release tag ($tag)" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
+      sign="$(release_sign)"
+      if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
     fi
     ;;
   conf)
