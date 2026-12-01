@@ -15,11 +15,12 @@
 
 const MIN_VERSION = [2, 1, 332];
 const MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
-// A cheaper model has to repay its cache write within this many turns. A turn reads the cached
-// conversation at a tenth of the input price, and a cache write costs 1.25 times it, so the
-// move pays when HORIZON * 0.1 * (weight now - weight after) >= 1.25 * weight after.
+// A cheaper model has to repay its cache write within this many turns. Each turn reads the cached
+// conversation at the model's cache-read share of its input price (below), and the move writes it
+// once at 1.25 times the new model's, so it pays when
+// HORIZON * (read now * weight now - read after * weight after) >= 1.25 * weight after.
 const HORIZON_TURNS = 5;
-const CACHE_READ = 0.1;
+const CACHE_READ = { haiku: 0.1, sonnet: 0.05, opus: 0.05, fable: 0.025 };
 const CACHE_WRITE = 1.25;
 
 function versionAtLeast(version, floor) {
@@ -47,7 +48,7 @@ export function worthSwitching(from, to, weights, messageCount) {
   if (after > now) return true;
   // A conversation of one exchange has next to nothing cached to write again.
   if (messageCount <= 2) return true;
-  return HORIZON_TURNS * CACHE_READ * (now - after) >= CACHE_WRITE * after;
+  return HORIZON_TURNS * (CACHE_READ[from] * now - CACHE_READ[to] * after) >= CACHE_WRITE * after;
 }
 
 // What one session knows: kept by the module, so a reload starts it over.
@@ -58,11 +59,12 @@ function newState() {
     lastDecided: null, // a continuation (no text of its own) keeps the route of the turn it goes on
     weights: null,
     sessionModel: null, // the model the human chose (at the session's start or with /model)
-    humanPicked: false, // /model ran during the session: the model is theirs from then on
+    humanPicked: false, // /model or /effort ran during the session: model and effort are theirs from then on
     routedModel: null, // the model the last routed turn ran on
     supported: null,
     toldOld: false,
     commandNext: false, // a slash command ran: the next main turn is its own
+    confPath: undefined, // the repo's .idleflow/idleflow.conf, null when there is none
   };
 }
 
@@ -73,7 +75,38 @@ async function isSupported($, st) {
   return st.supported;
 }
 
+// Whether the repo the session works in has ROUTING=on, read from its .idleflow/idleflow.conf
+// (the nearest one above the session's folder, found once) without starting a process, so a
+// session with routing off pays nothing per message. The file is read again each time, so
+// turning routing on or off takes effect at the next message.
+async function routingOn($, st) {
+  if (st.confPath === undefined) {
+    st.confPath = null;
+    let dir = String(await $.session.cwd()).replace(/[\\/]+$/, '');
+    for (let i = 0; i < 40 && dir; i++) {
+      const path = `${dir}/.idleflow/idleflow.conf`;
+      const found = await $.fs.read(path).then(() => true, () => false);
+      if (found) {
+        st.confPath = path;
+        break;
+      }
+      const up = dir.replace(/[\\/][^\\/]*$/, '');
+      if (up === dir) break;
+      dir = up;
+    }
+  }
+  if (!st.confPath) return false;
+  const text = await $.fs.read(st.confPath).catch(() => '');
+  let on = false;
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (line.startsWith('ROUTING=')) on = line.slice('ROUTING='.length) === 'on';
+  }
+  return on;
+}
+
 async function routeOf($, st, text) {
+  if (!(await routingOn($, st))) return null;
   const env = await $.process.hookEnv();
   const root = env.CLAUDE_PLUGIN_ROOT;
   if (!root) return null;
@@ -131,7 +164,8 @@ export const register = (on) => {
         // run orchestrates and decides, and is never sent down on the last message's cheap route
         const command = st.commandNext || (text !== undefined && text.trimStart().startsWith('/'));
         st.commandNext = false;
-        const route = command ? null : text === undefined ? UNPLACED : await routeOf($, st, text);
+        // once the human has chosen a model or an effort, the session's own are used, unchanged
+        const route = command || st.humanPicked ? null : text === undefined ? UNPLACED : await routeOf($, st, text);
         if (route === UNPLACED) {
           // a continuation, or a message the classifier cannot place: the turn goes on as the last
           // routed one did, so its cache is not dropped for a model the saving does not justify
@@ -145,10 +179,10 @@ export const register = (on) => {
             }
           } else {
             const serving = familyOf(st.routedModel ?? e.model) ?? familyOf(e.model);
-            let model = st.humanPicked ? familyOf(e.model) : serving;
+            let model = serving;
             // a kind the human pinned runs where they pinned it, whatever the cache costs
             const pinned = route.pinned === true;
-            if (!st.humanPicked && (pinned || worthSwitching(serving, familyOf(route.model), st.weights, e.messageCount))) model = familyOf(route.model);
+            if (pinned || worthSwitching(serving, familyOf(route.model), st.weights, e.messageCount)) model = familyOf(route.model);
             decided = { model, effort: route.effort };
           }
         }
@@ -168,9 +202,9 @@ export const register = (on) => {
     return yield* next(request);
   });
 
-  // /model, typed by the human: whatever it picks (the model already shown included) is theirs
+  // /model or /effort, typed by the human: what they pick (the one already in use included) is theirs
   on('command.run', async ($, e, next) => {
-    if (e.command === 'model') {
+    if (e.command === 'model' || e.command === 'effort') {
       st.humanPicked = true;
       st.lastDecided = null;
     }
