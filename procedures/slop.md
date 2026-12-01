@@ -11,7 +11,7 @@ No single pattern marks a UI as generated; almost every one has defenders. What 
 ## Tiers
 
 - **static**: `scripts/slop-scan.sh` finds it in the source. A hit names the file and line.
-- **rendered**: `scripts/slop-page.js`, evaluated inside the loaded page by a browser tool, measures it and returns it in `flags`.
+- **rendered**: `scripts/slop-page.js`, evaluated inside the loaded page by a browser tool, measures it and returns it in `flags`. It measures text against the surface actually painted under it, wherever that surface sits in the page's tree, and leaves out text that a closed or hidden box keeps off the screen. When the page marks elements `data-slop-scope`, it measures only those, each on its own: `sections` and `section_gaps_px` then hold one list per marked part.
 - **judged**: the auditor decides it from screenshots and the page, because only judgement can tell (whether something is real, a sequence, chosen, right for the audience).
 
 A pattern with two tiers is found by the first and confirmed by the second.

@@ -2359,6 +2359,27 @@ grep -o 'hit("[a-z-]*"' "$HERE/slop-scan.sh" | cut -d'"' -f2 | sort -u > "$scrat
 grep -o "flag('[a-z-]*'" "$HERE/slop-page.js" | cut -d"'" -f2 | sort -u > "$scratch/slop-page-ids"
 check "every pattern the scan or the page measure reports is in the catalogue, and every static or rendered row has its check" 'cut -f1 "$scratch/slop-cat.tsv" | sort -u > "$scratch/slop-cat-ids" && [ -z "$(cat "$scratch/slop-scan-ids" "$scratch/slop-page-ids" | sort -u | comm -23 - "$scratch/slop-cat-ids")" ] && [ -z "$(grep "static" "$scratch/slop-cat.tsv" | cut -f1 | sort -u | comm -23 - "$scratch/slop-scan-ids")" ] && [ -z "$(grep "rendered" "$scratch/slop-cat.tsv" | grep -v "static" | cut -f1 | sort -u | comm -23 - "$scratch/slop-page-ids")" ] && [ -s "$scratch/slop-cat-ids" ]'
 if command -v node >/dev/null 2>&1; then check "slop-page.js parses as the one expression a browser tool evaluates" 'node --check "$HERE/slop-page.js"'; fi
+check "preview screens are marked for the slop measures, and the auditor scopes a page that marks none" 'has -F "data-slop-scope" "$HERE/../agents/designer.md" && has -F "data-slop-scope" "$HERE/../agents/slop-auditor.md" && has -F "data-slop-scope" "$HERE/slop-page.js"'
+slop_chrome=""
+for b in google-chrome chromium chromium-browser; do command -v "$b" >/dev/null 2>&1 && { slop_chrome="$b"; break; }; done
+if [ -n "$slop_chrome" ] && command -v timeout >/dev/null 2>&1; then
+  slop_html() { { printf '<!doctype html><html><body style="margin:0">%s<script>\nconst r = ' "$1"; cat "$HERE/slop-page.js"; printf ';\ndocument.body.textContent = JSON.stringify(r.flags);\n</script></body></html>\n'; } > "$2"; }
+  slop_run() { timeout 60 "$slop_chrome" --headless=new --disable-gpu --no-sandbox --user-data-dir="$1.profile" --dump-dom "file://$1" 2>/dev/null | tr -d '\n'; }
+  slop_html '<div style="position:relative;background:#fff;width:200px;height:100px"><div style="position:absolute;inset:0;background:#2556C8"></div><span style="position:relative;color:#fff">7</span></div>' "$scratch/sp-layer.html"
+  slop_html '<div style="position:relative;background:#fff;width:200px;height:100px"><span style="color:#fff">7</span><div style="position:absolute;inset:0;background:#2556C8;z-index:-1"></div></div>' "$scratch/sp-sunk.html"
+  slop_html '<style>html,body{height:100%;background:#111;color:#eee}</style><div style="height:2000px"></div><p>far below</p><div style="max-height:0;overflow:hidden"><div style="background:#eee;height:200px"></div></div><p>after a closed panel</p>' "$scratch/sp-canvas.html"
+  slop_words="$(i=0; while [ $i -lt 200 ]; do printf 'word '; i=$((i + 1)); done)"
+  slop_html "<table><tr><td>$slop_words</td></tr></table><div data-slop-scope><h1 style=\"font-size:40px\">Frame</h1><p>short copy</p></div>" "$scratch/sp-scope.html"
+  slop_html "<table><tr><td>$slop_words</td></tr></table>" "$scratch/sp-noscope.html"
+  slop_run "$scratch/sp-layer.html" > "$scratch/sp-layer.out"
+fi
+# a browser that is installed but cannot start headless here skips these checks rather than failing them
+if [ -n "$slop_chrome" ] && has -F "[" "$scratch/sp-layer.out" 2>/dev/null; then
+  slop_run "$scratch/sp-sunk.html" > "$scratch/sp-sunk.out"; slop_run "$scratch/sp-canvas.html" > "$scratch/sp-canvas.out"
+  slop_run "$scratch/sp-scope.html" > "$scratch/sp-scope.out"; slop_run "$scratch/sp-noscope.html" > "$scratch/sp-noscope.out"
+  check "slop-page.js measures text against the layer painted under it, not its ancestor, and against the page's canvas where nothing shows under it" '! has -F "low-contrast" "$scratch/sp-layer.out" && has -F "low-contrast" "$scratch/sp-sunk.out" && has -F "[" "$scratch/sp-canvas.out" && ! has -F "low-contrast" "$scratch/sp-canvas.out"'
+  check "slop-page.js measures only the parts marked data-slop-scope when a page marks any" 'has -F "text-wall" "$scratch/sp-noscope.out" && has -F "<body" "$scratch/sp-scope.out" && ! has -F "text-wall" "$scratch/sp-scope.out"'
+fi
 # lessons: scoped lines and the lookup that returns only those that apply
 lx="$scratch/lessonsfx"; mkdir -p "$lx/.idleflow" "$lx/src/api" "$lx/src/ui" "$lx/src/[slug]"
 printf 'x\n' > "$lx/src/api/users.py"; printf 'x\n' > "$lx/src/ui/form.tsx"; printf 'x\n' > "$lx/src/[slug]/page.tsx"
