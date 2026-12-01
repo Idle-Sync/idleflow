@@ -67,6 +67,9 @@
 #   run.sh reword <task-id> <sha> <file>... -> gives each named commit of the task the message in its file; from the oldest on,
 #                                            the task's commits are re-created on the same trees, so no file changes
 #   run.sh findings <task-id>...          -> every finding in those tasks' current review files, one line each
+#   run.sh decided <what> <taken> <reason> <skipped — why>... -> records a decision made for a human who is not there in
+#                                            decisions.md, tagged [AUTOMATED DECISIONS TAKEN BY AGENT], with its reason
+#                                            and each option turned down; decided --list [<run id>...] prints them
 #   run.sh unseen                         -> the UI checks no design or UX review could see rendered (their `tool:`
 #                                            unverified entries), one line each: `<task>: <entry> (review/<file>)`
 #   run.sh merge <task-id>                -> merges the task branch into the current branch (no-ff); exit 3 on conflict, 4 otherwise
@@ -169,6 +172,7 @@ idleflow_load_conf "$REPO"
 IDLE="$REPO/.idleflow"
 CONVENTIONS="$IDLE/conventions.md"
 RUNS="$IDLE/runs"
+DECIDED_TAG="[AUTOMATED DECISIONS TAKEN BY AGENT]"
 ACTIVE="$RUNS/active"
 SUFFIX="${WORKTREE_SUFFIX:-__wt}"
 G=(git -C "$REPO")
@@ -2386,6 +2390,52 @@ Task: $tid")
       echo "merge of $tid failed before any conflict (dirty checkout? unknown branch $br?)" >&2
       exit 4
     fi
+    ;;
+  decided)
+    # A decision a step made for a human who was not there (procedures/talking.md, "Deciding for
+    # a human who is not there"): one entry with a fixed tag, so one search finds every such
+    # decision, with the reason and every option turned down, so the human can judge it later.
+    if [ "${1:-}" = --list ]; then
+      # the entries of the named runs (a run id, the active run's id, or `active`), else of every run;
+      # a run with no decisions prints nothing, an id that names no run exits 2
+      shift
+      dfiles=(); actid=""
+      [ ! -f "$ACTIVE/run.json" ] || actid="$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)"
+      if [ "$#" -gt 0 ]; then
+        for r in "$@"; do
+          [[ "$r" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "decided: not a run id: '$r'" >&2; exit 2; }
+          if [ -n "$actid" ] && [ "$r" = "$actid" ]; then r=active; fi
+          [ -d "$RUNS/$r" ] || { echo "decided: no run $r" >&2; exit 2; }
+          if [ -f "$RUNS/$r/decisions.md" ]; then dfiles+=("$RUNS/$r/decisions.md"); fi
+        done
+      else
+        for f in "$RUNS"/*/decisions.md; do if [ -f "$f" ]; then dfiles+=("$f"); fi; done
+      fi
+      [ "${#dfiles[@]}" -gt 0 ] || exit 0
+      for f in "${dfiles[@]}"; do
+        r="${f%/decisions.md}"; r="${r##*/}"; [ "$r" != active ] || [ -z "$actid" ] || r="$actid"
+        # earlier runs wrote one line with no reason: shown as they are, marked
+        tr -d '\r' < "$f" | R="$r" T="$DECIDED_TAG" awk '
+          index($0, "- " ENVIRON["T"] " ") == 1 { on = 1; print ENVIRON["R"] ": " substr($0, length(ENVIRON["T"]) + 4); next }
+          on && /^  (reason|skipped): / { print "  " substr($0, 3); next }
+          { on = 0 }
+          / \(autopilot\)[ \t]*$/ || /\(default, human not present\)/ || /: default \(human not present\)[ \t]*$/ { print ENVIRON["R"] ": " $0; print "  reason: not recorded (an earlier format)" }'
+      done
+      exit 0
+    fi
+    [ "$#" -ge 4 ] || { echo "usage: run.sh decided <what was decided> <the option taken> <reason> <option skipped — why not>... | decided --list [<run id>...]" >&2; exit 2; }
+    active_id >/dev/null
+    one_line() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+    what="$(one_line "$1")"; taken="$(one_line "$2")"; reason="$(one_line "$3")"; shift 3
+    if [ -z "$what" ] || [ -z "$taken" ] || [ -z "$reason" ]; then echo "decided: what was decided, the option taken and the reason are all needed" >&2; exit 2; fi
+    skipped=""
+    for o in "$@"; do
+      o="$(one_line "$o")"
+      case "$o" in *" — "?*) ;; *) echo "decided: each option skipped is '<option> — <why not>': '$o'" >&2; exit 2;; esac
+      skipped="${skipped:+$skipped; }$o"
+    done
+    printf -- '- %s %s: %s\n  reason: %s\n  skipped: %s\n' "$DECIDED_TAG" "$what" "$taken" "$reason" "$skipped" >> "$ACTIVE/decisions.md"
+    echo "decided: $what: $taken"
     ;;
   unseen)
     # The checks of a UI that only a rendered screen can make, which a design or UX review could not

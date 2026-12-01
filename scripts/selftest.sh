@@ -2243,5 +2243,25 @@ printf '%s\n' '# Blueprint: sign-in by emailed link' 'An end user signs in with 
 check "blueprint-check lists code, identifiers, file names and calls, and passes plain language" '{ bash "$RUN" blueprint-check "$scratch/bp.md" > "$scratch/bp.out"; [ "$?" = 1 ]; } && [ "$(wc -l < "$scratch/bp.out" | tr -d " ")" = 5 ] && has -F "bp.md:7: call" "$scratch/bp.out" && has -F "bp.md:3: identifier" "$scratch/bp.out" && has -F "bp.md:5: file name" "$scratch/bp.out" && has -F "bp.md:6: call" "$scratch/bp.out" && bash "$RUN" blueprint-check "$HERE/../templates/blueprint.md"'
 check "a blueprint is saved to the library, built from as an issue, and suggested when worth keeping" 'b="$HERE/../commands/blueprint.md"; has -F "LIBRARY=\"\$(bash \"\$RUN\" path blueprints)\"" "$b" && bash "$RUN" path blueprints | has "\.idleflow/blueprints\$" && has -F "docs/blueprints/<name>.md" "$b" && has -F "**From a blueprint**" "$HERE/../commands/feature.md" && has -F "**A blueprint as the issue.**" "$HERE/../agents/planner.md" && has -F "blueprint: <none | the part, in a few words>" "$HERE/../agents/retro.md" && has "when the retro.s reply names a part" "$HERE/../commands/feature.md" && has -F "/idleflow:blueprint <the part>" "$HERE/../commands/endsession.md" && ! grep -qi "blueprint" "$HERE/../commands/init.md"'
 
+# decisions made for a human who is not there: one tagged entry each, with the reason and what was turned down
+dr="$scratch/decidedfx"; mkdir -p "$dr" && git -C "$dr" init -q && git -C "$dr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+(cd "$dr" && bash "$RUN" new decided >/dev/null 2>&1)
+(cd "$dr" && bash "$RUN" decided "the design direction" "Quiet ledger" "the recommendation, and it fits the calm feel the brief asks" "Bold poster — louder than the brief" "Soft cards — the generic look") > "$scratch/dec.out"; drc=$?
+check "decided appends one tagged entry with its reason and every option turned down" '[ "$drc" = 0 ] && has -xF -- "- [AUTOMATED DECISIONS TAKEN BY AGENT] the design direction: Quiet ledger" "$dr/.idleflow/runs/active/decisions.md" && has -xF "  reason: the recommendation, and it fits the calm feel the brief asks" "$dr/.idleflow/runs/active/decisions.md" && has -xF "  skipped: Bold poster — louder than the brief; Soft cards — the generic look" "$dr/.idleflow/runs/active/decisions.md"'
+(cd "$dr" && bash "$RUN" decided "Q1" "default" "the plan assumption stands for a human not present") > /dev/null 2>&1; drc1=$?
+(cd "$dr" && bash "$RUN" decided "Q1" "default" "x" "no reason given") > /dev/null 2>&1; drc2=$?
+(cd "$dr" && bash "$RUN" decided "Q1" "" "x" "a typed answer — none was given") > /dev/null 2>&1; drc3=$?
+check "decided refuses an entry with no option turned down, an option without why, or no answer (exit 2)" '[ "$drc1" = 2 ] && [ "$drc2" = 2 ] && [ "$drc3" = 2 ] && [ "$(grep -c "AUTOMATED DECISIONS" "$dr/.idleflow/runs/active/decisions.md")" = 1 ]'
+(cd "$dr" && bash "$RUN" decided "Q2" "default" "two
+lines" "a typed answer — none was given" && bash "$RUN" decided --list active) > "$scratch/dec.out" 2>&1
+(cd "$dr" && bash "$RUN" decided --list ../x) > /dev/null 2>&1; drc4=$?
+(cd "$dr" && bash "$RUN" decided --list no-such-run) > /dev/null 2>&1; drc5=$?
+did="$(cd "$dr" && bash "$RUN" get id)"
+check "decided --list prints each entry of a run under its id with its reason and what it turned down, and refuses a path or an unknown run" '[ "$(grep -c "^$did: " "$scratch/dec.out")" = 2 ] && has -xF "$did: Q2: default" "$scratch/dec.out" && has -xF "  reason: two lines" "$scratch/dec.out" && [ "$drc4" = 2 ] && [ "$drc5" = 2 ]'
+printf 'Q9: default (human not present)\nthe tone: plain (autopilot)\n' >> "$dr/.idleflow/runs/active/decisions.md"
+(cd "$dr" && bash "$RUN" finish "done" >/dev/null 2>&1 && bash "$RUN" decided --list "$did") > "$scratch/dec.out" 2>&1
+check "after finish the run id still lists its decisions, and lines of the earlier format show as they are" '[ "$(grep -c "^$did: " "$scratch/dec.out")" = 4 ] && has -xF "$did: the tone: plain (autopilot)" "$scratch/dec.out" && has -xF "  reason: not recorded (an earlier format)" "$scratch/dec.out"'
+check "every decision made for a human not present is recorded one way, read back by the planner and shown at the end" 'has -F "**Deciding for a human who is not there.**" "$HERE/../procedures/talking.md" && has -F "**Deciding for a human who is not there** says" "$HERE/../procedures/modes.md" && ! grep -rqF "(autopilot)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && ! grep -rqF "(default, human not present)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && has -F "decided --list <run id>" "$HERE/../commands/feature.md" && has -F "decided --list <run id>" "$HERE/../skills/quick/SKILL.md" && has -F "[AUTOMATED DECISIONS TAKEN BY AGENT]" "$HERE/../agents/planner.md" && has -F "decided --list <their run ids>" "$HERE/../commands/endsession.md" && has -F "decided --list <their run ids>" "$HERE/../commands/progress.md"'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

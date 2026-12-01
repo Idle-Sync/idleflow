@@ -4,6 +4,8 @@ Shared by `commands/feature.md` and `commands/init.md`. Each section states when
 
 Record paths, throughout: where this file names `progress.md`, `index.md`, the vocabulary file, `docs/sessions/` or the lessons file, use the path `bash "$RUN" path progress|index|vocabulary|sessions|lessons` prints; a repo can keep its records elsewhere (conventions "Records").
 
+Every answer a section takes for a human who is not present, a default included, is recorded as `procedures/talking.md` **Deciding for a human who is not there** says, besides being said.
+
 Pushback applies throughout: when the human's answer conflicts with something you can cite, say so once before acting, with the evidence and a better option with its cost; then do what they decide and record the decision and its reason. Nothing without evidence.
 
 ## R1. Readability mode, ignore file and commit subjects — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:` or `commit_format:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
@@ -20,7 +22,7 @@ Then these three in this order; on a repo with no code yet Balanced is first and
 - **Explicit** — loops, named intermediate values, one step per line; no comprehensions, chaining or one-liners. Pros: anyone can follow it, easy to step through in a debugger. Cons: more lines per feature; experienced readers will find it long.
 - **Idiomatic** — the language's native idioms wherever they fit (comprehensions, built-ins, chaining). Pros: shorter, what fluent readers expect. Cons: denser; a nested idiom hides what happens, and newcomers slow down.
 
-Write the answer into the `mode:` line (`repo`, `balanced`, `explicit` or `idiomatic`). If the human is not present, write `repo` when the repo has code and `balanced` otherwise, and say so. `/idleflow:style` changes it later.
+Write the answer into the `mode:` line (`repo`, `balanced`, `explicit` or `idiomatic`). If the human is not present, write `repo` when the repo has code and `balanced` otherwise, record it as `procedures/talking.md` **Deciding for a human who is not there** says, and say so. `/idleflow:style` changes it later.
 
 **Ignore file.** Where idleflow writes its own ignore rules (`.idleflow/runs/`, a local `docs/`):
 
@@ -67,7 +69,7 @@ Tell the human: `Stack: <N> accepted, <M> declined.` An accepted proposal that c
 
 Spawn `idleflow:library-scout` with: the issue path (or `brainstorm.md`), `context.md` path (or `brainstorm.md`), the conventions path, `${CLAUDE_PLUGIN_ROOT}/procedures/research-sources.md`, `docs/research/` (create it; research lives there even when `docs: no`), and output path `.idleflow/runs/active/libraries.md`. It names the generic capabilities the change needs, checks what the repo already depends on, researches established libraries across several sources with a URL on every claim, and writes one `docs/research/<capability>.md` per capability. Wait.
 
-Read `libraries.md`. If every capability is `reused` or there are none, tell the human `Libraries: nothing new needed.` and continue. Otherwise ask once with AskUserQuestion (at most four questions per call; a second call if needed), one question per capability: options = each library (label = name; description = one pro, one con, install present/absent) plus **Write it by hand** with the scout's line-and-upkeep cost. For a component library in a React project, shadcn/ui is the first option, labelled the default, whether or not the scout ranked it first; the human's answer decides, and with no human present that default is taken and said so. Write every answer under "Stack decisions" as `- [<ID>] <capability>: <library> (<why>; research: docs/research/<file>)` or `- [<ID>] <capability>: hand-written (<why>)`, and set `status: decided: <choice>` at the top of the research file. If the human is not present, take the labelled default for a React component library, and for any other capability choose the option with the most recent maintained release; say so either way.
+Read `libraries.md`. If every capability is `reused` or there are none, tell the human `Libraries: nothing new needed.` and continue. Otherwise ask once with AskUserQuestion (at most four questions per call; a second call if needed), one question per capability: options = each library (label = name; description = one pro, one con, install present/absent) plus **Write it by hand** with the scout's line-and-upkeep cost. For a component library in a React project, shadcn/ui is the first option, labelled the default, whether or not the scout ranked it first; the human's answer decides, and with no human present that default is taken, recorded as `procedures/talking.md` **Deciding for a human who is not there** says, and said so. Write every answer under "Stack decisions" as `- [<ID>] <capability>: <library> (<why>; research: docs/research/<file>)` or `- [<ID>] <capability>: hand-written (<why>)`, and set `status: decided: <choice>` at the top of the research file. If the human is not present, take the labelled default for a React component library, and for any other capability choose the option with the most recent maintained release; say so either way.
 
 Tell the human: `Libraries: <N> chosen, <M> hand-written, <K> reused.`
 
