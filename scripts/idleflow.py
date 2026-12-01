@@ -380,15 +380,18 @@ def cmd_outside(globs):
 # so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 # trailer, so text that mentions one in a sentence is allowed. Same in idleflow.js.
 ATTR_WRITES = re.compile(
-    r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge|tag)\b"
-    r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment)|release\s+(?:create|edit))\b")
+    r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge|tag|notes)\b"
+    r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment)|release\s+(?:create|edit)|api)\b")
 ATTR_LINES = re.compile(
     r"^[ \t]*(?:co-authored-by:[^\n]*(?:@(?:anthropic\.com|openai\.com)\b|copilot@users\.noreply\.github\.com|\[bot\]@users\.noreply\.github\.com)"
     r"|claude-session:"
     r"|(?:[^\w\s]{1,4}[ \t]*)?generated with \[?claude"
     r"|https?://claude\.ai/code/session_\S*[ \t]*$)", re.I | re.M)
 ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file|--notes-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
-ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes)(?:=|\s*)[\"']?")
+ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes|(?:-[fF]|--field|--raw-field)\s+[\w.\[\]]+=)(?:=|\s*)[\"']?")
+# a value read from a file: gh api's `-F <field>=@<file>`, and a shell `$(cat <file>)` or `$(< <file>)`
+ATTR_AT = re.compile(r"(?:^|\s)(?:-F|--field)\s+[\w.\[\]]+=@(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+ATTR_CAT = re.compile(r"\$\(\s*(?:cat\s+|<\s*)(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|)]+))\s*\)")
 ATTR_PLACE = re.compile(r"(?:^|[;&|]\s*)cd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*&&")
 ATTR_GIT_C = re.compile(r"\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 
@@ -436,43 +439,49 @@ def cmd_attribution():
         sys.exit(0)
     if not isinstance(cmd, str):
         sys.exit(0)
-    hit = ATTR_WRITES.search(cmd)
-    if not hit:
-        sys.exit(0)
     cwd = win_path(cwd)
-    # where git runs: a `cd <dir> &&` before it, then its own -C
-    where = cwd
-    for m in ATTR_PLACE.finditer(cmd[:hit.start()]):
-        where = os.path.join(where, win_path(os.path.expanduser(m.group(1) or m.group(2) or m.group(3))))
-    c = ATTR_GIT_C.match(cmd, hit.start())
-    if c:
-        where = os.path.join(where, win_path(os.path.expanduser(c.group(1) or c.group(2) or c.group(3))))
-    root = repo_root(where)
-    if root is None:
-        sys.exit(0)
-    try:
-        rules = attr_read(os.path.join(root, "CLAUDE.md"))
-    except Exception:
-        sys.exit(0)
-    if not re.search(r"^co_author_claude:\s*no\s*$", rules, re.M):
-        sys.exit(0)
-    # the command that writes, up to the next command; each message value starts a paragraph of
-    # the message, so it is checked as a line of its own
-    seg = re.split(r"&&|\|\||;|\|(?!\|)", cmd[hit.start():], maxsplit=1)[0]
-    texts = [cmd, ATTR_VALUES.sub("\n", cmd)]
-    for m in ATTR_FILES.finditer(seg):
-        name = m.group(1) or m.group(2) or m.group(3)
-        if name == "-":
-            r = re.search(r"<\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))", seg) or \
-                re.search(r"\bcat\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*\|[^|]*$", cmd[:hit.start()])
-            if not r:
-                continue
-            name = r.group(1) or r.group(2) or r.group(3)
+    # every command in the line that publishes text, each where it runs and with its own files
+    texts = []
+    for hit in ATTR_WRITES.finditer(cmd):
+        # where it runs: a `cd <dir> &&` before it, then git's own -C
+        where = cwd
+        for m in ATTR_PLACE.finditer(cmd[:hit.start()]):
+            where = os.path.join(where, win_path(os.path.expanduser(m.group(1) or m.group(2) or m.group(3))))
+        c = ATTR_GIT_C.match(cmd, hit.start())
+        if c:
+            where = os.path.join(where, win_path(os.path.expanduser(c.group(1) or c.group(2) or c.group(3))))
+        root = repo_root(where)
+        if root is None:
+            continue
         try:
-            name = win_path(name)
-            texts.append(attr_read(name if os.path.isabs(name) else os.path.join(where, name)))
+            rules = attr_read(os.path.join(root, "CLAUDE.md"))
         except Exception:
-            pass
+            continue
+        if not re.search(r"^co_author_claude:\s*no\s*$", rules, re.M):
+            continue
+        # the command that writes, up to the next command; each message value starts a paragraph of
+        # the message, so it is checked as a line of its own
+        seg = re.split(r"&&|\|\||;|\n|\|(?!\|)", cmd[hit.start():], maxsplit=1)[0]
+        if not texts:
+            texts = [cmd, ATTR_VALUES.sub("\n", cmd)]
+        names = []
+        for m in ATTR_FILES.finditer(seg):
+            name = m.group(1) or m.group(2) or m.group(3)
+            if name == "-":
+                r = re.search(r"<\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))", seg) or \
+                    re.search(r"\bcat\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*\|[^|]*$", cmd[:hit.start()])
+                if not r:
+                    continue
+                name = r.group(1) or r.group(2) or r.group(3)
+            names.append(name)
+        for m in list(ATTR_AT.finditer(seg)) + list(ATTR_CAT.finditer(seg)):
+            names.append(m.group(1) or m.group(2) or m.group(3))
+        for name in names:
+            try:
+                name = win_path(name)
+                texts.append(attr_read(name if os.path.isabs(name) else os.path.join(where, name)))
+            except Exception:
+                pass
     for t in texts:
         if ATTR_LINES.search(t):
             sys.stderr.write(
