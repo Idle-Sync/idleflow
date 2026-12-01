@@ -2236,10 +2236,17 @@ JSON
     cmd="$(idleflow_rt get "$ACTIVE/run.json" component_add 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "component-add: the run has no component_add" >&2; exit 1;; esac
     command_approved component_add "$cmd" || { echo "component_add is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
-    # ASCII only, whatever the locale: a range such as A-Z can take in other letters elsewhere
-    if [ -n "$(printf '%s' "$cname" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@./-')" ] \
-       || [[ "$cname" == [-./]* ]] || [[ "$cname" == *..* ]]; then
-      echo "component-add: not a component name: '$cname' (ASCII letters, digits, @ . / -)" >&2; exit 2
+    # One component's name, with an optional @scope/ before it and nothing else: an installer reads a
+    # slash or an @ anywhere else as a repository, an address or a version to fetch. Each part is
+    # checked byte by byte, whatever the locale, since a range such as a-z can take in other letters.
+    seg_ok() { [ -n "$1" ] && [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyz0123456789._-')" ] && case "$1" in [._-]*|*..*) false;; *) true;; esac; }
+    case "$cname" in
+      @*/*) cscope="${cname#@}"; cscope="${cscope%%/*}"; cbase="${cname#*/}";;
+      @*) cscope=""; cbase="";;
+      *) cscope="none"; cbase="$cname";;
+    esac
+    if ! seg_ok "$cbase" || ! seg_ok "$cscope"; then
+      echo "component-add: not a component name: '$cname' (lowercase letters, digits, . _ -, with an optional @scope/ before it)" >&2; exit 2
     fi
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
