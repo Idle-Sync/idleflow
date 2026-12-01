@@ -478,7 +478,10 @@ set_project_conf() { # set_project_conf <KEY> [value]: no value removes the key
 # new progress entries at the top); git's built-in union driver keeps both sides instead of conflicting.
 # The debt file is shared but never merged by union: its entries are removed as well as added, and a
 # union of two removals next to each other would bring both entries back.
-union_merge_files() { { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
+# The records runs only append to, so teammates' appends never conflict: the debt file is not one,
+# since a run also removes its entries.
+append_records() { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; learning_log_rel; }
+union_merge_files() { { append_records; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
 # Only files git tracks ever merge, so an ignored record (kept local) needs no rule.
 union_merge_targets() {
   local f
@@ -1904,6 +1907,12 @@ JSON
       *) echo "[idleflow] asking: '$asking' is not pair, normal or autopilot; using normal" >&2; asking=normal;; esac
     case "$care" in ""|unset) care=normal;; blitz|normal|strict) ;;
       *) echo "[idleflow] care: '$care' is not blitz, normal or strict; using normal" >&2; care=normal;; esac
+    # shadow has the human build each task of a plan, one at a time; a blitz run has no plan and no task
+    learning=""; [ ! -f "$ACTIVE/run.json" ] || learning="$(idleflow_rt get "$ACTIVE/run.json" learning 2>/dev/null || true)"
+    case "$learning" in ""|null) learning="$(conventions_value learning)";; esac
+    if [ "$care" = blitz ] && [ "$learning" = shadow ]; then
+      echo "[idleflow] care: blitz has no tasks for learning: shadow to hand the human, so this run uses normal" >&2; care=normal
+    fi
     if [ -f "$ACTIVE/run.json" ]; then
       idleflow_rt set "$ACTIVE/run.json" asking "\"$asking\""
       idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
