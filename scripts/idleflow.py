@@ -14,6 +14,7 @@ Subcommands:
   gate   <limit> <slack> <numstat-all-file> <numstat-code-file> [uncommitted-paths-file]
   guard                                   hook: payload on stdin; exit 2 blocks
   killguard                               hook on Bash: payload on stdin; exit 2 blocks a kill by name or pattern
+  attribution                             hook on Bash: payload on stdin; exit 2 blocks an assistant credit under co_author_claude: no
   detach <cwd> <log> <pidfile> <command>  runs the command in its own session, output to log; writes its pid
   entries <file> <key>                    one "name<TAB>value" line per entry of the object at that top-level key
   clip   <n> <text>                       the text cut to at most n characters (not bytes), "..." marking a cut
@@ -371,6 +372,115 @@ def cmd_outside(globs):
     for rel in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0"):
         if rel and not glob_match(rel.lower() if WIN else rel, allowed):
             print(rel)
+
+
+# --- attribution guard ---------------------------------------------------------------------------
+# Under `co_author_claude: no` in the repo's CLAUDE.md, no commit or pull request carries a line that
+# credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
+# so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
+# trailer, so text that mentions one in a sentence is allowed. Same in idleflow.js.
+ATTR_WRITES = re.compile(
+    r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge)\b"
+    r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment))\b")
+ATTR_LINES = re.compile(
+    r"^[ \t]*(?:co-authored-by:[^\n]*(?:@(?:anthropic\.com|openai\.com)\b|copilot@users\.noreply\.github\.com|\[bot\]@users\.noreply\.github\.com)"
+    r"|claude-session:"
+    r"|(?:[^\w\s]{1,4}[ \t]*)?generated with \[?claude"
+    r"|https?://claude\.ai/code/session_\S*[ \t]*$)", re.I | re.M)
+ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)[\"']?")
+ATTR_PLACE = re.compile(r"(?:^|[;&|]\s*)cd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*&&")
+ATTR_GIT_C = re.compile(r"\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+
+
+def win_path(p):
+    """On Windows, a path the hook got from Git Bash (/c/x, /cygdrive/c/x, or a mount such as /tmp/x)
+    as the native path Python can open; any other path, or any path elsewhere, unchanged."""
+    if not WIN or not p or not p.startswith("/") or p.startswith("//"):
+        return p
+    m = re.match(r"^/cygdrive/([A-Za-z])(/.*)?$", p) or re.match(r"^/([A-Za-z])(/.*)?$", p)
+    if m:
+        return m.group(1).upper() + ":" + (m.group(2) or "/")
+    import subprocess
+    try:
+        out = subprocess.run(["cygpath", "-m", p], capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return p
+
+
+def repo_root(start):
+    d = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def attr_read(path):
+    with open(path, "rb") as f:
+        return f.read().decode("utf-8", "replace")
+
+
+def cmd_attribution():
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        cmd = (payload.get("tool_input") or {}).get("command")
+        cwd = payload.get("cwd") or os.getcwd()
+    except Exception:
+        sys.exit(0)
+    if not isinstance(cmd, str):
+        sys.exit(0)
+    hit = ATTR_WRITES.search(cmd)
+    if not hit:
+        sys.exit(0)
+    cwd = win_path(cwd)
+    # where git runs: a `cd <dir> &&` before it, then its own -C
+    where = cwd
+    for m in ATTR_PLACE.finditer(cmd[:hit.start()]):
+        where = os.path.join(where, win_path(os.path.expanduser(m.group(1) or m.group(2) or m.group(3))))
+    c = ATTR_GIT_C.match(cmd, hit.start())
+    if c:
+        where = os.path.join(where, win_path(os.path.expanduser(c.group(1) or c.group(2) or c.group(3))))
+    root = repo_root(where)
+    if root is None:
+        sys.exit(0)
+    try:
+        rules = attr_read(os.path.join(root, "CLAUDE.md"))
+    except Exception:
+        sys.exit(0)
+    if not re.search(r"^co_author_claude:\s*no\s*$", rules, re.M):
+        sys.exit(0)
+    # the command that writes, up to the next command; each message value starts a paragraph of
+    # the message, so it is checked as a line of its own
+    seg = re.split(r"&&|\|\||;|\|(?!\|)", cmd[hit.start():], maxsplit=1)[0]
+    texts = [cmd, ATTR_VALUES.sub("\n", cmd)]
+    for m in ATTR_FILES.finditer(seg):
+        name = m.group(1) or m.group(2) or m.group(3)
+        if name == "-":
+            r = re.search(r"<\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))", seg) or \
+                re.search(r"\bcat\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))\s*\|[^|]*$", cmd[:hit.start()])
+            if not r:
+                continue
+            name = r.group(1) or r.group(2) or r.group(3)
+        try:
+            name = win_path(name)
+            texts.append(attr_read(name if os.path.isabs(name) else os.path.join(where, name)))
+        except Exception:
+            pass
+    for t in texts:
+        if ATTR_LINES.search(t):
+            sys.stderr.write(
+                "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit or pull request "
+                "carries a line that credits an assistant or links a session (a co-author trailer naming "
+                "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n")
+            sys.exit(2)
+    sys.exit(0)
 
 
 # --- kill guard ---------------------------------------------------------------
@@ -944,7 +1054,7 @@ def main(argv):
     cmd, args = argv[0], argv[1:]
     table = {
         "get": cmd_get, "set": cmd_set, "inc": cmd_inc, "finish": cmd_finish,
-        "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "detach": cmd_detach, "entries": cmd_entries,
+        "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
     }
     if cmd not in table:
