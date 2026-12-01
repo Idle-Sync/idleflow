@@ -1605,7 +1605,9 @@ vocab_check() { # vocab_check <vocabulary file> <file>...
 
 # A lesson line: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope, up to the first `) `, is a
 # comma-separated list of path globs (an item holding `/`, `*`, `?` or `.`), matched as the ownership
-# guard matches them, and area words; a line with no scope applies everywhere.
+# guard matches them, and area words; a line with no scope applies everywhere. A word the lookup is
+# given matches an area word exactly, and the lesson's text only as a whole word, so a short word never
+# matches inside a longer one.
 lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words in $LESSON_WORDS
   local fold=""; command -v cygpath >/dev/null 2>&1 && fold=1
   awk -v mode="$1" -v words="${LESSON_WORDS:-}" -v all="${LESSON_ALL:-}" -v fold="$fold" -v pf="$3" '
@@ -1622,6 +1624,15 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
         else r = r "[" c "]"
       }
       return "^" r "$"
+    }
+    function wordchar(c) { return c != "" && (c ~ /[a-z0-9]/ || c > "~") }
+    function wordin(t, w,   o, i, b) {
+      # every place w occurs in t, until one has no letter or digit right before and after it
+      for (o = 0; (i = index(substr(t, o + 1), w)) > 0; o += i) {
+        b = (o + i > 1) ? substr(t, o + i - 1, 1) : ""
+        if (!wordchar(b) && !wordchar(substr(t, o + i + length(w), 1))) return 1
+      }
+      return 0
     }
     function globhit(g, p,   b) {
       if (p ~ rx(g)) return 1
@@ -1661,7 +1672,7 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
           } else for (k = 1; k <= np; k++) if (globhit(it, paths[k])) hit = 1
         } else for (k = 1; k <= nw; k++) if (w[k] != "" && tolower(it) == w[k]) hit = 1
       }
-      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && index(tolower(text), w[k])) hit = 1
+      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && wordin(tolower(text), w[k])) hit = 1
       if (mode == "find" && (hit || all != "")) printf "%d\t%d\t%s\n", seen, FNR, line
     }' "$3" "$2"
 }

@@ -20,7 +20,7 @@ The argument picks the step: `find`, `add` or `backfill`. With none, `find` the 
 
 ## Find
 
-`bash "$RUN" lessons <paths> [--words <words>]`: the lessons whose scope globs match a path, whose area words or text hold a word, and every lesson with no scope, most seen first, each as `<line>: <lesson line>`. Give it the files you are about to change, and words for the concern when no path says it. Read each line it prints and apply it to the change; a lesson that does not fit the change is set aside, with its line number, in what you report.
+`bash "$RUN" lessons <paths> [--words <words>]`: the lessons whose scope globs match a path, whose area words or text hold a word (a whole word in the text), and every lesson with no scope, most seen first, each as `<line>: <lesson line>`. Give it the files you are about to change, and words for the concern when no path says it. Read each line it prints and apply it to the change; a lesson that does not fit the change is set aside, with its line number, in what you report.
 
 ## Add
 
