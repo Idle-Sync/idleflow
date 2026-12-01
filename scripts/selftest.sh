@@ -1640,7 +1640,7 @@ check "a reviewer whose current review is missing runs again" 'echo "$out" | has
 rm -f "$rv/T1-api.1.md"
 bash "$RUN" rereview T1 --start; ( cd "$wf" && git commit -q --amend -m "small, reworded" )
 check "rereview refuses once the commits were rewritten since the round began" '! bash "$RUN" rereview T1 2>"$scratch/rr.err" && has -F "were rewritten since the fix round began" "$scratch/rr.err"'
-check "the procedure re-runs only what rereview names after an edit round" 'has -F "first \`bash \"\$RUN\" rereview <id> --start\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
+check "the procedure re-runs only what rereview names after an edit round" 'has -F "each reviewer \`bash \"\$RUN\" rereview <id>\` says to \`run\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
 bash "$RUN" wt rm T1; bash "$RUN" finish "done" >/dev/null
 echo "--- asking and care modes, blitz and the debt file"
 bash "$RUN" new modes >/dev/null 2>&1
@@ -1693,22 +1693,79 @@ check "unslopify-quick works with no idleflow setup, shows current against propo
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
-printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n\n### T8: eight\n\n### T9: nine\n' > .idleflow/runs/active/plan.md
+printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n\n### T8: eight\n\n### T9: nine\n\n### T10: ten\n\n### T11: eleven\n\n### T12: twelve\n\n### T13: thirteen\n\n### T14: fourteen\n\n### T15: fifteen\n\n### T16: sixteen\n\n### T17: seventeen\n\n### T18: eighteen\n' > .idleflow/runs/active/plan.md
 bash "$RUN" approved T1 >/dev/null; bash "$RUN" merge T1 >/dev/null 2>&1
 # tasks that stopped at different points: T4 mid-build, T5 and T6 built, all from the base before
 # the branch moved on; T5's file is then written differently on the branch, so its commits no longer apply
 wr4="$(bash "$RUN" wt add T4 2>/dev/null)"; ( cd "$wr4" && echo f4 > src/t4.py && git add src/t4.py && commit -m "four" )
 wr5="$(bash "$RUN" wt add T5 2>/dev/null)"; ( cd "$wr5" && echo f5 > src/t5.py && git add src/t5.py && commit -m "five" )
 wr6="$(bash "$RUN" wt add T6 2>/dev/null)"; ( cd "$wr6" && echo f6 > src/t6.py && git add src/t6.py && commit -m "six" )
+# T11 was built and rejected before the branch moved on, and no round answers its rejection yet
+wr11="$(bash "$RUN" wt add T11 2>/dev/null)"; ( cd "$wr11" && echo f11 > src/t11.py && git add src/t11.py && commit -m "eleven" )
+printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T11-correct.md; printf 'verdict: approve\n' > .idleflow/runs/active/review/T11-conform.md
+mkdir -p .idleflow/runs/active/tasks/T11; echo '{}' > .idleflow/runs/active/tasks/T11/gate.json
+# T14 was fixing a rejection when the run stopped, and the branch has moved on since it was built
+wr14="$(bash "$RUN" wt add T14 2>/dev/null)"; ( cd "$wr14" && echo f14 > src/t14.py && git add src/t14.py && commit -m "fourteen" )
+printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T14-correct.md; bash "$RUN" round T14 report >/dev/null 2>&1
+( cd "$wr14" && echo f14b >> src/t14.py && git add src/t14.py && commit -m "fourteen, fixed" )
 t4_sha="$(git -C "$wr4" rev-parse HEAD)"; t5_sha="$(git -C "$wr5" rev-parse HEAD)"; old_base="$(bash "$RUN" get tasks.T6.base_sha)"
 mkdir -p .idleflow/runs/active/tasks/T6; printf 'task: T6\nstatus: done\n' > .idleflow/runs/active/tasks/T6/report.md; echo '{}' > .idleflow/runs/active/tasks/T6/gate.json
 printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md; bash "$RUN" approved T6 >/dev/null
 mkdir -p .idleflow/runs/active/tasks/T4; printf 'task: T4\nstatus: blocked\n' > .idleflow/runs/active/tasks/T4/report.md
 echo main5 > src/t5.py && git add src/t5.py && commit -m "t5 on the branch"
 wr2="$(bash "$RUN" wt add T2 2>/dev/null)"; ( cd "$wr2" && echo r2 >> src/keep.py && git add src/keep.py && commit -m "keep r2" )
-# T3 was built and rejected
+# T3 was built, rejected and fixed once, and its branch no longer starts from the base it records
 wr3="$(bash "$RUN" wt add T3 2>/dev/null)"; ( cd "$wr3" && echo f3 > src/t3.py && git add src/t3.py && commit -m "three" ); t3_sha="$(git -C "$wr3" rev-parse HEAD)"
 printf 'verdict: reject\nremedy: rebuild\n' > .idleflow/runs/active/review/T3-correct.md
+bash "$RUN" set tasks.T3.retries 1; bash "$RUN" set tasks.T3.fixes 2; bash "$RUN" set tasks.T3.base_sha "\"$t5_sha\""
+# T10 was rejected, its report round counted, and its implementer committed once before the stop
+wr10="$(bash "$RUN" wt add T10 2>/dev/null)"; ( cd "$wr10" && echo f10 > src/t10.py && git add src/t10.py && commit -m "ten" )
+printf 'verdict: reject\nremedy: report\nfinding one\n' > .idleflow/runs/active/review/T10-correct.md
+round_out="$(bash "$RUN" round T10 report 2>&1)"; t10_fix_base="$(git -C "$wr10" rev-parse HEAD)"
+bash "$RUN" round T10 report >/dev/null 2>&1; round_again=$?
+( cd "$wr10" && echo f10b >> src/t10.py && git add src/t10.py && commit -m "ten, fixed" )
+check "round counts a fix round once, with the head it starts from and the reviews it answers" 'echo "$round_out" | has -F "round: report for T10, answering: correct" && [ "$round_again" = 5 ] && [ "$(bash "$RUN" get tasks.T10.fixes)" = 1 ] && [ "$(bash "$RUN" get tasks.T10.fix_base)" = "$t10_fix_base" ] && [ "$(bash "$RUN" get tasks.T10.round.kind)" = report ] && ! bash "$RUN" round T2 report 2>/dev/null && ! bash "$RUN" round T10 nonsense 2>/dev/null'
+# T12 used its one retry, and the re-review rejected it again with new findings
+wr12="$(bash "$RUN" wt add T12 2>/dev/null)"; ( cd "$wr12" && echo f12 > src/t12.py && git add src/t12.py && commit -m "twelve" )
+printf 'verdict: reject\nremedy: rebuild\nfirst\n' > .idleflow/runs/active/review/T12-correct.md
+bash "$RUN" round T12 rebuild >/dev/null 2>&1; r12a=$?
+bash "$RUN" round T12 --review >/dev/null 2>&1
+# the re-review rejects in the very words of the first: still a new rejection
+printf 'verdict: reject\nremedy: rebuild\nfirst\n' > .idleflow/runs/active/review/T12-correct.md
+bash "$RUN" round T12 rebuild >/dev/null 2>"$scratch/round.err"; r12b=$?
+# T13 was fixed, both rejecting reviews moved aside, and one reviewer had run again when the run stopped
+wr13="$(bash "$RUN" wt add T13 2>/dev/null)"; ( cd "$wr13" && echo f13 > src/t13.py && git add src/t13.py && commit -m "thirteen" )
+printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T13-correct.md; printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T13-conform.md
+bash "$RUN" round T13 report >/dev/null 2>&1; ( cd "$wr13" && echo f13b >> src/t13.py && git add src/t13.py && commit -m "thirteen, fixed" )
+mkdir -p .idleflow/runs/active/tasks/T13; printf 'task: T13\nstatus: done\n' > .idleflow/runs/active/tasks/T13/report.md
+review_out="$(bash "$RUN" round T13 --review 2>&1)"; printf 'verdict: approve\n' > .idleflow/runs/active/review/T13-correct.md
+check "round --review moves every rejecting review aside at once, and refuses with no round fixing" 'echo "$review_out" | has -F "reviews moved aside: correct conform" && [ ! -f .idleflow/runs/active/review/T13-conform.md ] && [ -f .idleflow/runs/active/review/T13-conform.1.md ] && [ "$(bash "$RUN" get tasks.T13.round.state)" = reviewing ] && ! bash "$RUN" round T13 --review 2>/dev/null'
+# T15: both reviews moved aside after the fix, and the one that ran again rejected again before the stop
+wr15="$(bash "$RUN" wt add T15 2>/dev/null)"; ( cd "$wr15" && echo f15 > src/t15.py && git add src/t15.py && commit -m "fifteen" )
+printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T15-correct.md; printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T15-conform.md
+bash "$RUN" round T15 report >/dev/null 2>&1; ( cd "$wr15" && echo f15b >> src/t15.py && git add src/t15.py && commit -m "fifteen, fixed" )
+mkdir -p .idleflow/runs/active/tasks/T15; printf 'task: T15\nstatus: done\n' > .idleflow/runs/active/tasks/T15/report.md
+bash "$RUN" round T15 --review >/dev/null 2>&1; printf 'verdict: reject\nremedy: report\nagain\n' > .idleflow/runs/active/review/T15-correct.md
+# T16: a rebuild, whose approving review saw only the code before it
+wr16="$(bash "$RUN" wt add T16 2>/dev/null)"; ( cd "$wr16" && echo f16 > src/t16.py && git add src/t16.py && commit -m "sixteen" )
+printf 'verdict: reject\nremedy: rebuild\n' > .idleflow/runs/active/review/T16-correct.md; printf 'verdict: approve\n' > .idleflow/runs/active/review/T16-conform.md
+bash "$RUN" round T16 rebuild >/dev/null 2>&1; ( cd "$wr16" && echo f16b > src/t16.py && git add src/t16.py && commit -m "sixteen, rebuilt" )
+mkdir -p .idleflow/runs/active/tasks/T16; printf 'task: T16\nstatus: done\n' > .idleflow/runs/active/tasks/T16/report.md
+bash "$RUN" round T16 --review >/dev/null 2>&1
+# T17: an edit large enough that rereview sends the approving reviewer back too
+wr17="$(bash "$RUN" wt add T17 2>/dev/null)"; ( cd "$wr17" && echo f17 > src/t17.py && git add src/t17.py && commit -m "seventeen" )
+printf 'verdict: reject\nremedy: edit\nwhere: src/t17.py:1\n' > .idleflow/runs/active/review/T17-correct.md; printf 'verdict: approve\n' > .idleflow/runs/active/review/T17-conform.md
+bash "$RUN" round T17 edit >/dev/null 2>&1; ( cd "$wr17" && seq 1 60 >> src/t17.py && git add src/t17.py && commit -m "seventeen, edited" )
+mkdir -p .idleflow/runs/active/tasks/T17; printf 'task: T17\nstatus: done\n' > .idleflow/runs/active/tasks/T17/report.md
+t17_out="$(bash "$RUN" round T17 --review 2>&1)"
+# T18: round --review stopped after recording what goes aside, before moving it
+wr18="$(bash "$RUN" wt add T18 2>/dev/null)"; ( cd "$wr18" && echo f18 > src/t18.py && git add src/t18.py && commit -m "eighteen" )
+printf 'verdict: reject\nremedy: report\n' > .idleflow/runs/active/review/T18-correct.md
+bash "$RUN" round T18 report >/dev/null 2>&1; ( cd "$wr18" && echo f18b >> src/t18.py && git add src/t18.py && commit -m "eighteen, fixed" )
+mkdir -p .idleflow/runs/active/tasks/T18; printf 'task: T18\nstatus: done\n' > .idleflow/runs/active/tasks/T18/report.md
+bash "$RUN" set tasks.T18.round.aside '"correct "'; bash "$RUN" set tasks.T18.round.state '"moving"'
+check "round --review sends back every review a rebuild or a large edit leaves unseen" '[ ! -f .idleflow/runs/active/review/T16-conform.md ] && [ ! -f .idleflow/runs/active/review/T16-correct.md ] && [ ! -f .idleflow/runs/active/review/T17-conform.md ] && echo "$t17_out" | has "moved aside: .*conform"'
+check "a rebuild round is a retry, refused once the task has none left" '[ "$r12a" = 0 ] && [ "$r12b" = 4 ] && has -F "MAX_RETRIES" "$scratch/round.err" && [ "$(bash "$RUN" get tasks.T12.retries)" = 1 ]'
 # T7 was approved, but its implementer had more in the worktree when the run stopped
 wr7="$(bash "$RUN" wt add T7 2>/dev/null)"; ( cd "$wr7" && echo f7 > src/t7.py && git add src/t7.py && commit -m "seven" )
 bash "$RUN" approved T7 >/dev/null; printf 'verdict: approve\n' > .idleflow/runs/active/review/T7-correct.md
@@ -1751,13 +1808,19 @@ git config --unset commit.gpgsign; git config --unset gpg.program
 check "a save that fails stops the resume and leaves the work in the worktree" '[ "$rc" = 1 ] && has -F "uncommitted work could not be committed" "$scratch/resume.err" && [ -d "$wr4" ] && grep -qx f4b "$wr4/src/t4.py" && [ -f "$wr4/src/t4-new.py" ]'
 out="$(bash "$RUN" resume --save-work "$rid" 2>&1)"
 check "resume makes the stopped run active again and parks the one in its way" '[ "$(bash "$RUN" get id)" = "$rid" ] && [ "$(bash "$RUN" get status)" = building ] && [ "$(bash "$RUN" get resumed_from)" = needs-human ] && [ -n "$(ls -d .idleflow/runs/*-something-else 2>/dev/null)" ]'
-check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T2 (merge) T7 (build) T8 (build) T9 (gate); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its reviews rejected the build);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
+check "resume says where each task goes on from, and why the others start again" 'echo "$out" | has -F "merged: T1; to go on: T4 (build) T6 (gate) T11 (remedy) T14 (fix) T2 (merge) T10 (fix) T12 (gate) T13 (gate) T15 (gate) T16 (gate) T17 (gate) T18 (gate) T7 (build) T8 (build) T9 (gate); to build again: T5 (its commits no longer apply to the branch as it is now) T3 (its branch no longer starts from its base);" && [ -n "$(bash "$RUN" get tasks.T1.t_merge)" ] && grep -q "^r1$" src/keep.py && [ ! -d "$wr2" ] && [ ! -d "$wr4" ]'
 check "an approved task whose commits still sit on the branch keeps its commits, status and reviews" '[ "$(git rev-parse "idleflow/$rid/T2")" = "$t2_sha" ] && [ "$(bash "$RUN" get tasks.T2.status)" = approved ] && [ "$(bash "$RUN" get tasks.T2.resume_at)" = merge ] && [ -f .idleflow/runs/active/review/T2-correct.md ] && [ -f .idleflow/runs/active/review/T2-api.md ]'
 check "a built task the branch moved past is rebased onto it, keeps its report and is gated and reviewed again" '[ "$(bash "$RUN" get tasks.T6.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T6.status)" = building ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T6.base_sha)" != "$old_base" ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T6" && [ "$(git show "idleflow/$rid/T6:src/t6.py")" = f6 ] && [ -f .idleflow/runs/active/tasks/T6/report.md ] && [ ! -f .idleflow/runs/active/tasks/T6/gate.json ] && [ ! -f .idleflow/runs/active/review/T6-correct.md ] && [ -f .idleflow/runs/active/review/T6-correct.1.md ]'
 check "a task stopped mid-build keeps its commits and its saved work, and its unfinished report goes aside" '[ "$(bash "$RUN" get tasks.T4.resume_at)" = build ] && git merge-base --is-ancestor HEAD "idleflow/$rid/T4" && [ "$(git show "idleflow/$rid/T4:src/t4.py")" = "$(printf "f4\nf4b")" ] && [ "$(git show "idleflow/$rid/T4:src/t4-new.py")" = n4 ] && git log -1 --format=%s "idleflow/$rid/T4" | has -ix "\(chore: \)\{0,1\}save the unfinished work the run stopped with" && [ ! -f .idleflow/runs/active/tasks/T4/report.md ] && has -F "saved T4" <(echo "$out")'
 check "an approved task with saved work is unfinished again: no merge before its new commit is built, gated and reviewed" '[ "$(bash "$RUN" get tasks.T7.resume_at)" = build ] && [ "$(bash "$RUN" get tasks.T7.status)" = building ] && [ ! -f .idleflow/runs/active/review/T7-correct.md ] && [ "$(git show "idleflow/$rid/T7:src/t7.py")" = "$(printf "f7\nf7b")" ]'
 check "an approval the branch moved past, or one that names no commit, sends the task back to its gate and every review" '[ "$(bash "$RUN" get tasks.T8.status)" = building ] && [ "$(bash "$RUN" get tasks.T8.approved_sha)" = null ] && [ ! -f .idleflow/runs/active/review/T8-correct.md ] && [ -f .idleflow/runs/active/review/T8-correct.1.md ] && [ "$(git show "idleflow/$rid/T8:src/t8.py")" = "$(printf "f8\nlate")" ] && [ "$(bash "$RUN" get tasks.T9.status)" = building ] && [ ! -f .idleflow/runs/active/review/T9-correct.md ] && [ -f .idleflow/runs/active/tasks/T9/report.md ]'
-check "a rejected task and one whose commits no longer apply start again, their commits kept on a branch of their own" '[ "$(bash "$RUN" get tasks.T3)" = "{}" ] && [ "$(bash "$RUN" get tasks.T5)" = "{}" ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T5-before-resume")" = "$t5_sha" ] && ! git show-ref -q --verify "refs/heads/idleflow/$rid/T3" && [ ! -f .idleflow/runs/active/review/T3-correct.md ] && [ -f .idleflow/runs/active/review/T3-correct.1.md ] && [ -z "$(git worktree list | grep _resume-)" ]'
+check "a round stopped during its re-review goes on to the reviewers still to run, counting nothing" '[ "$(bash "$RUN" get tasks.T13.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T13.fixes)" = 1 ] && [ ! -f .idleflow/runs/active/review/T13-conform.md ] && [ -f .idleflow/runs/active/review/T13-correct.md ]'
+check "a stop after a reviewer rejected again goes on to the reviewers still to run, so every review is judged together" '[ "$(bash "$RUN" get tasks.T15.resume_at)" = gate ] && [ -f .idleflow/runs/active/review/T15-correct.md ] && [ ! -f .idleflow/runs/active/review/T15-conform.md ] && [ "$(bash "$RUN" get tasks.T15.fixes)" = 1 ]'
+check "a stop inside round --review is finished on resume from the list it recorded" '[ "$(bash "$RUN" get tasks.T18.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T18.round.state)" = reviewing ] && [ ! -f .idleflow/runs/active/review/T18-correct.md ] && [ -f .idleflow/runs/active/review/T18-correct.1.md ]'
+check "a fix stopped before the branch moved goes on from the rebased commits, its rejection kept" '[ "$(bash "$RUN" get tasks.T14.resume_at)" = fix ] && [ "$(bash "$RUN" get tasks.T14.fix_base)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T14.base_sha)" = "$(git rev-parse HEAD)" ] && [ -f .idleflow/runs/active/review/T14-correct.md ] && [ "$(git show "idleflow/$rid/T14:src/t14.py")" = "$(printf "f14\nf14b")" ]'
+check "a stopped round goes on as that round, counted once, with the rejection it answers" '[ "$(bash "$RUN" get tasks.T10.resume_at)" = fix ] && [ "$(bash "$RUN" get tasks.T10.fixes)" = 1 ] && [ -f .idleflow/runs/active/review/T10-correct.md ] && [ "$(git show "idleflow/$rid/T10:src/t10.py")" = "$(printf "f10\nf10b")" ]'
+check "a rejection no round answers waits for its remedy, kept across a rebase while the approvals and gate go, and a new rejection in a re-review goes on to the reviews" '[ "$(bash "$RUN" get tasks.T11.resume_at)" = remedy ] && [ -f .idleflow/runs/active/review/T11-correct.md ] && [ ! -f .idleflow/runs/active/review/T11-conform.md ] && [ ! -f .idleflow/runs/active/tasks/T11/gate.json ] && [ "$(bash "$RUN" get tasks.T11.base_sha)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T12.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T12.retries)" = 1 ]'
+check "a task that starts again keeps its retries and fixes, and its commits on a branch of their own" '[ "$(bash "$RUN" get tasks.T3.retries)" = 1 ] && [ "$(bash "$RUN" get tasks.T3.fixes)" = 2 ] && [ -z "$(bash "$RUN" get tasks.T3.base_sha)" -o "$(bash "$RUN" get tasks.T3.base_sha)" = null ] && [ "$(bash "$RUN" get tasks.T5.retries)" = 0 ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T5-before-resume")" = "$t5_sha" ] && ! git show-ref -q --verify "refs/heads/idleflow/$rid/T3" && [ ! -f .idleflow/runs/active/review/T3-correct.md ] && [ -f .idleflow/runs/active/review/T3-correct.1.md ] && [ -z "$(git worktree list | grep _resume-)" ]'
 check "resume takes the base failures again" '[ "$(bash "$RUN" get gate_base)" = null ] && [ ! -f .idleflow/runs/active/known-failures.md ] && [ -f .idleflow/runs/active/known-failures.1.md ]'
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"
 check "wt add --keep gives a kept task its worktree on its branch as it is, from the base it records" '[ "$(git -C "$wr4b" rev-parse HEAD)" = "$(git rev-parse "idleflow/$rid/T4")" ] && [ -f "$wr4b/src/t4-new.py" ] && [ "$(bash "$RUN" get tasks.T4.base_sha)" = "$(git rev-parse HEAD)" ]'
@@ -1772,7 +1835,7 @@ kill "$busy" 2>/dev/null; wait "$busy" 2>/dev/null; echo 143 > "$jb/status"
 check "a reset task builds from the branch as it is now" '[ "$(bash "$RUN" get tasks.T3.base_sha)" = "$(git rev-parse HEAD)" ] && [ ! -e "$wr2b/src/t3.py" ] && grep -q "^r1$" "$wr2b/src/keep.py"'
 # stopped and resumed again: the second build's commits get a name of their own too
 ( cd "$wr2b" && echo f3b > src/t3.py && git add src/t3.py && commit -m "three again" ); t3b_sha="$(git -C "$wr2b" rev-parse HEAD)"
-printf 'verdict: reject\n' > .idleflow/runs/active/review/T3-correct.md
+bash "$RUN" set tasks.T3.base_sha "\"$t5_sha\""
 # a resume stopped after rebasing T6 but before recording its base: the branch sits on HEAD, the base is the old one
 bash "$RUN" set tasks.T6.base_sha "\"$old_base\""; bash "$RUN" approved T6 >/dev/null; printf 'verdict: approve\n' > .idleflow/runs/active/review/T6-correct.md
 bash "$RUN" wt rm T3; bash "$RUN" finish needs-human >/dev/null; bash "$RUN" resume "$rid" >/dev/null 2>&1
@@ -1782,6 +1845,7 @@ check "a resume run again on the active run goes on where it is" 'bash "$RUN" re
 bash "$RUN" finish "done" >/dev/null
 check "resume refuses a run that finished done, and a name that is no run" '! bash "$RUN" resume "$rid" 2>/dev/null && ! bash "$RUN" resume no-such-run 2>/dev/null && ! bash "$RUN" resume ../x 2>/dev/null'
 git branch -q -D "idleflow/$rid/T3-before-resume" "idleflow/$rid/T3-before-resume-2" "idleflow/$rid/T5-before-resume" "idleflow/$rid/T1-away"; git branch -q -D elsewhere
+check "a stopped round goes on from the procedure's step 7, and every round is counted by run.sh round" 'has -F "  - \`fix\`: its reviews rejected it and the run stopped while the round that answers them was fixing" "$HERE/../commands/feature.md" && has -F "  - \`remedy\`: its reviews rejected it and no round answers them yet" "$HERE/../commands/feature.md" && has -F "starts with \`bash \"\$RUN\" round <id> <message|report|edit|rebuild>\`" "$HERE/../commands/feature.md" && has -F "\`bash \"\$RUN\" round <id> --review\` moves aside every review that must run again" "$HERE/../commands/feature.md" && ! has -F "inc tasks.<id>.fixes" "$HERE/../commands/feature.md"'
 check "the procedure goes on with each kept task from its step, and the implementer from its commits" 'has -F "bash \"\$RUN\" wt add <task-id> --keep" "$HERE/../commands/feature.md" && has -F "Go on from your commits: <its base_sha>..HEAD" "$HERE/../commands/feature.md" && has -F "resume --save-work <run id>" "$HERE/../commands/feature.md" && has -F "## Going on from your commits" "$HERE/../agents/implementer.md" && has -F "## Going on from your commits" "$HERE/../agents/implementer-hard.md"'
 check "the run procedure and the handoffs name the resume command" 'grep -q "^\*\*Resuming a stopped run.\*\* When \`\$ARGUMENTS\` is \`resume <run id>\`" "$HERE/../commands/feature.md" && grep -q "/idleflow:feature resume <run id>" "$HERE/../commands/endsession.md" && grep -q "/idleflow:feature resume <run id>" "$HERE/../commands/progress.md"'
 
