@@ -22,7 +22,7 @@ key steps: create an API key at https://console.typesafe.ai/keys and set `TYPESA
 check first:
 - The speed and cost figures ("193.6x faster / 444.6x cheaper", "40x to 200x faster") are TypeSafe's own evaluations; TrueFoundry notes they have not been reproduced independently.
 - New signups were reported paused from 2026-09-22 (flaviocopes, updated 2026-10-09); a later post (aiprofitboardroom, 2026-10-13) says they are open, citing no source. Check the console before planning on a key.
-- Request text goes to a third party (TypeSafe, or OpenRouter and then TypeSafe). TypeSafe says it does not train on user data; zero data retention is offered to enterprise customers only. On OpenRouter, the router reads the conversation to route it, and the account's `data_collection` setting defaults to `"allow"`. The project's data rules must allow this.
+- Request text goes to a third party (TypeSafe, or OpenRouter and then TypeSafe). TypeSafe says it does not train on its customers' data; zero data retention is offered to enterprise customers only. On OpenRouter, the router reads the conversation to route it, and the account's `data_collection` setting defaults to `"allow"`. The project's data rules must allow this.
 - Provider fallback is a separate control: on OpenRouter `allow_fallbacks` is on by default and is set apart from the router's model preferences; the router's `models` and `allowed_models` are preferences with fallback, not hard allowlists, and only `excluded_models` restricts. On the direct API, fallback is whatever the project's own code does.
 - Price: $0.042 per million input tokens, output free, on TypeSafe's models page; OpenRouter lists the router's price as variable.
 - The SDKs are MIT licensed; the model and the service are proprietary.
