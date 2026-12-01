@@ -124,6 +124,9 @@
 #                                            --task or --since, only the sources changed since that base), stamp
 #                                            records named sources as they are now once their docs are up to date;
 #                                            reads the `<docs file>.sources` lists in the folder `api_docs:` names
+#   run.sh launch-check <launch folder>    -> a launch kit claims only what shipped and licenses its assets: lists each
+#                                            claim with no source, or whose run or progress line is not there, and each
+#                                            audio or font file licences.md does not name (exit 1)
 #   run.sh blueprint-check <file>          -> a blueprint holds ideas, not code: lists each line with code, a
 #                                            code fence, a file name or path, an identifier or a call (exit 1)
 #   run.sh vocab [--file <vocabulary>] [--all | --task <task-id> | --since <rev> | <file>...] -> one term per
@@ -3369,6 +3372,55 @@ Task: $tid")
       }
       END { exit (n > 0) }
     '
+    ;;
+  launch-check)
+    # A launch kit claims only what shipped and uses only assets whose licence it records
+    # (procedures/launch.md rules 1 and 7). One line per problem: exit 1 when there is any.
+    dir="${1:?usage: run.sh launch-check <launch folder>}"; dir="${dir%/}"
+    [ -d "$dir" ] || { echo "launch-check: no folder $dir" >&2; exit 2; }
+    prog="$REPO/$(progress_rel)"; bad=0; nclaims=0
+    if [ ! -f "$dir/claims.md" ]; then
+      echo "no claims: claims.md is missing"; bad=1
+    else
+      while IFS= read -r line; do
+        case "$line" in ""|"#"*) continue;; "- "*) ;; *) echo "not a claim line: $line"; bad=1; continue;; esac
+        nclaims=$((nclaims + 1))
+        src="${line##* — source: }"
+        if [ "$src" = "$line" ]; then echo "unsourced: ${line#- }"; bad=1; continue; fi
+        case "$src" in
+          "run "*)
+            # a run of this repo that finished done with at least one merged task: one folder name,
+            # never active, a path or anything after the id
+            rid="${src#run }"; rid="${rid%"${rid##*[![:space:]]}"}"; rtasks=""
+            if [[ "$rid" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ "$rid" != active ] && [ -f "$RUNS/$rid/run.json" ]; then
+              rtasks="$(idleflow_rt get "$RUNS/$rid/run.json" tasks 2>/dev/null || true)"
+            fi
+            # a merged task has a merge time; a run that finished otherwise, or merged nothing, built nothing
+            if [ -z "$rtasks" ] || [ "$(idleflow_rt get "$RUNS/$rid/run.json" status 2>/dev/null || true)" != "done" ] \
+               || ! grep -E '"t_merge": *[0-9]' <<< "$rtasks" >/dev/null; then
+              echo "not a run that merged: ${line#- }"; bad=1
+            fi;;
+          "progress: "*)
+            # the whole text of a ticked milestone box, after the box and before a trailing (run <id>)
+            q="${src#progress: }"; q="${q#\"}"; q="${q%\"}"
+            if [ -z "$q" ] || [ ! -f "$prog" ] || ! tr -d '\r' < "$prog" | Q="$q" awk '
+                /^[ \t]*[-*] \[[xX]\] / { t = $0; sub(/^[ \t]*[-*] \[[xX]\] /, "", t); sub(/[ \t]+\(run [^)]*\)[ \t]*$/, "", t); sub(/[ \t]+$/, "", t); if (t == ENVIRON["Q"]) f = 1 }
+                END { exit !f }'; then
+              echo "not a ticked box of the progress file: ${line#- }"; bad=1
+            fi;;
+          *) echo "unknown source: ${line#- }"; bad=1;;
+        esac
+      done < <(tr -d '\r' < "$dir/claims.md")
+      [ "$nclaims" -gt 0 ] || { echo "no claims: claims.md lists none"; bad=1; }
+    fi
+    while IFS= read -r -d '' a; do
+      rel="${a#"$dir"/}"
+      # its line names the file, a source, a licence and a URL, none of them empty
+      if ! tr -d '\r' < "$dir/licences.md" 2>/dev/null | F="- $rel — " awk 'index($0, ENVIRON["F"]) == 1 { n = split($0, p, / — /); if (n >= 4 && p[2] != "" && p[3] != "" && p[4] ~ /^https?:\/\/[^ ]+/) f = 1 } END { exit !f }'; then
+        echo "no licence: $rel"; bad=1
+      fi
+    done < <(find "$dir" \( -type f -o -type l \) \( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.oga' -o -iname '*.m4a' -o -iname '*.aac' -o -iname '*.flac' -o -iname '*.opus' -o -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' \) -print0)
+    exit "$bad"
     ;;
   vocab)
     # the checkout it is run in, a task worktree included, never the main checkout behind it; with
