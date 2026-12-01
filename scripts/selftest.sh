@@ -1667,6 +1667,12 @@ seq 1 60 > src/long.txt && git add src/long.txt && commit -m "long"
 bash "$RUN" quick-check > "$scratch/qc2" 2>&1; qrc2=$?
 git rm -q src/long.txt && printf '{}\n' > package.json && git add package.json && commit -m "dep"
 bash "$RUN" quick-check > "$scratch/qc3" 2>&1; qrc3=$?
+git rm -q package.json && mkdir -p db/migrate prisma && printf 'x\n' > db/migrate/001_add.rb && printf 'model A {}\n' > prisma/schema.prisma && git add db prisma && commit -m "schema"
+bash "$RUN" quick-check > "$scratch/qc4" 2>&1; qrc4=$?
+git rm -q -r db prisma && commit -m "back"
+bash "$RUN" blitz --leave > "$scratch/leave" 2>&1; lrc=$?
+check "a light run steps up back onto the branch it left, its commits kept on their own branch" '[ "$lrc" = 0 ] && [ "$(git symbolic-ref --short HEAD)" = "$from" ] && [ "$(bash "$RUN" get blitz_kept)" = "$br" ] && [ "$(bash "$RUN" get care)" = normal ] && [ "$(bash "$RUN" get blitz_branch)" = null ] && git show-ref -q --verify "refs/heads/$br" && has -F "bash \"\$RUN\" blitz --leave" "$HERE/../procedures/quick.md"'
+check "quick-check finds a migration or schema in its common places" '[ "$qrc4" = 1 ] && has "^quick-check: migration or schema changed: .*db/migrate/001_add.rb.*prisma/schema.prisma" "$scratch/qc4"'
 check "quick-check passes a small change, and stops a light run that grew or touched a dependency manifest" '[ "$qrc1" = 0 ] && echo "$qc1" | has -x "quick: 2 lines in 1 files" && [ "$qrc2" = 1 ] && has "^quick-check: 62 changed lines, more than QUICK_MAX_LINES" "$scratch/qc2" && [ "$qrc3" = 1 ] && has "^quick-check: dependency manifest or lockfile changed: package.json" "$scratch/qc3" && has -F "**A small ask**, under \`care: normal\`" "$HERE/../commands/feature.md" && has -F "After each commit, \`bash \"\$RUN\" quick-check\`" "$HERE/../skills/quick/SKILL.md"'
 git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
 bash "$RUN" modes >/dev/null

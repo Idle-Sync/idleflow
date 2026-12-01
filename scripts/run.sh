@@ -54,7 +54,9 @@
 #                                            acceptance name is in its owns: or shared_files, and no owns: glob covers a
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
-#   run.sh quick-check                   -> a light run's change so far, from the run's base: `quick: <n> lines in <n>
+#   run.sh blitz --leave                 -> a light run steps up: back to the branch it left, its commits kept on
+#                                            idleflow/<id>/blitz, which `blitz_kept` names; care back to normal
+#   run.sh quick-check                   -> a light run's change so far, from where its branch began: `quick: <n> lines in <n>
 #                                            files`; exit 1, with one `quick-check: <why>` line each, when it grew past
 #                                            QUICK_MAX_LINES or QUICK_MAX_FILES, or changed a dependency manifest,
 #                                            a lockfile or a migration
@@ -1982,11 +1984,28 @@ JSON
     # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
     # nothing it commits lands where the human works until they merge it.
     id="$(active_id)"
-    [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     br="idleflow/$id/blitz"
+    if [ "${1:-}" = --leave ]; then
+      # the full run builds from the branch the light run left, in worktrees from that branch, and merges
+      # back into it; the light commits stay on their own branch for the plan to read, never merged as they are
+      from="$(idleflow_rt get "$ACTIVE/run.json" base 2>/dev/null || true)"
+      [ -n "$from" ] && [ "$from" != null ] || { echo "blitz --leave: run $id records no branch it started from" >&2; exit 1; }
+      if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then
+        [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz --leave: the light build has uncommitted changes to tracked files; commit them on $br first" >&2; exit 1; }
+        "${G[@]}" switch -q "$from" >&2 || { echo "blitz --leave: could not switch back to $from" >&2; exit 1; }
+      fi
+      if "${G[@]}" show-ref -q --verify "refs/heads/$br"; then idleflow_rt set "$ACTIVE/run.json" blitz_kept "$(json_str "$br")"; fi
+      idleflow_rt set "$ACTIVE/run.json" blitz_branch null
+      idleflow_rt set "$ACTIVE/run.json" care '"normal"'
+      echo "on $from; the light commits stay on $br"
+      exit 0
+    fi
+    [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
     [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
+    idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
     idleflow_rt set "$ACTIVE/run.json" blitz_branch "$(json_str "$br")"
     echo "$br"
     ;;
@@ -2250,21 +2269,25 @@ JSON
     ;;
   quick-check)
     # A light run is light because its change is small and plain. Past these limits, or once it touches
-    # what the step-up check names (dependencies, stored data), it has outgrown the light way.
+    # what the step-up check names (dependencies, stored data), it has outgrown the light way. Measured
+    # from where the light branch began, so what reached the checkout before it (a pull) is not counted.
     id="$(active_id)"
-    base="$(idleflow_rt get "$ACTIVE/run.json" base_sha 2>/dev/null || true)"
-    "${G[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || { echo "quick-check: run $id records no base commit" >&2; exit 2; }
-    gd=("${G[@]}" -c core.quotePath=false diff --no-renames)
-    files="$("${gd[@]}" --name-only "$base" HEAD -- . ':(exclude).idleflow' | awk 'NF')"
+    base="$(idleflow_rt get "$ACTIVE/run.json" blitz_base 2>/dev/null || true)"
+    case "$base" in ""|null) base="$(idleflow_rt get "$ACTIVE/run.json" base_sha 2>/dev/null || true)";; esac
+    "${G[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || { echo "quick-check: run $id records no commit its change began from" >&2; exit 2; }
+    gd=("${G[@]}" diff -M)
+    # NUL-separated, so a name git would quote is read as it is
+    files="$("${gd[@]}" -z --name-only "$base" HEAD -- . ':(exclude).idleflow' | tr '\0' '\n' | awk 'NF')"
     nf="$(printf '%s\n' "$files" | awk 'NF { n++ } END { print n + 0 }')"
-    nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2) } END { print n + 0 }')"
+    # a binary change counts one line; a pure rename counts none
+    nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 1 : $1 + $2) } END { print n + 0 }')"
     echo "quick: $nl lines in $nf files"
     out=0
     [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
     [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
-    deps="$(printf '%s\n' "$files" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^\/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?|Cargo\.(toml|lock)|go\.(mod|sum)|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?)$/ { print }' | paste -sd ' ' -)"
+    deps="$(printf '%s\n' "$files" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
     [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
-    migs="$(printf '%s\n' "$files" | awk 'tolower($0) ~ /(^|\/)migrations?\// || tolower($0) ~ /\.sql$/ { print }' | paste -sd ' ' -)"
+    migs="$(printf '%s\n' "$files" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
     [ -z "$migs" ] || { echo "quick-check: migration or schema changed: $migs"; out=1; }
     exit "$out"
     ;;
