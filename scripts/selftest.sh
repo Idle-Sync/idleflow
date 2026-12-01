@@ -1680,10 +1680,10 @@ git rm -q -r db prisma && commit -m "back"
 ql0="$(bash "$RUN" quick-check | sed -n "s/^quick: \([0-9]*\) lines.*/\1/p")"
 mv_f="$(git ls-files | grep -v -e "^src/keep.py$" -e "^\.idleflow" | head -n 1)"; git mv "$mv_f" "$mv_f.moved" && commit -m "move"
 ql1="$(bash "$RUN" quick-check | sed -n "s/^quick: \([0-9]*\) lines.*/\1/p")"
-printf 'x' > src/blob.bin && printf 'y\n' > "src/we$(printf '\t')ird.sql" && git add src && commit -m "edges"
+printf 'x' > src/blob.bin && qname="src/w$(printf '\303\251') ird.sql" && printf 'y\n' > "$qname" && git add src && commit -m "edges"
 bash "$RUN" quick-check > "$scratch/qc5" 2>&1; qrc5=$?
 ql2="$(sed -n "s/^quick: \([0-9]*\) lines.*/\1/p" "$scratch/qc5")"
-check "quick-check counts a rename as no line and a binary as one, and reads a name git would quote" '[ -n "$mv_f" ] && [ "$ql1" = "$ql0" ] && [ "$ql2" = "$((ql1 + 2))" ] && [ "$qrc5" = 1 ] && has "^quick-check: migration or schema changed: src/we.ird.sql" "$scratch/qc5"'
+check "quick-check counts a rename as no line and a binary as one, and reads a name git would quote" '[ -n "$mv_f" ] && [ "$ql1" = "$ql0" ] && [ "$ql2" = "$((ql1 + 2))" ] && [ "$qrc5" = 1 ] && has "^quick-check: migration or schema changed: $qname\$" "$scratch/qc5"'
 bash "$RUN" blitz --leave > "$scratch/leave" 2>&1; lrc=$?
 check "a light run steps up back onto the branch it left, its commits kept on their own branch" '[ "$lrc" = 0 ] && [ "$(git symbolic-ref --short HEAD)" = "$from" ] && [ "$(bash "$RUN" get blitz_kept)" = "$br" ] && [ "$(bash "$RUN" get care)" = normal ] && [ "$(bash "$RUN" get blitz_branch)" = null ] && git show-ref -q --verify "refs/heads/$br" && has -F "bash \"\$RUN\" blitz --leave" "$HERE/../procedures/quick.md"'
 check "quick-check finds a migration or schema in its common places" '[ "$qrc4" = 1 ] && has "^quick-check: migration or schema changed: .*db/migrate/001_add.rb.*prisma/schema.prisma" "$scratch/qc4"'
