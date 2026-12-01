@@ -2582,5 +2582,36 @@ if [ -L "$scratch/linklog.md" ]; then
   check "route learn refuses to write through a log or map that is a link" '[ "$slc" = 1 ] && [ ! -e "$scratch/outside.md" ]'
 else skip "route learn refuses to write through a link" "no symlinks here"; fi
 
+echo "--- worktrees of any branch: audit and clean"
+wa="$(mktemp -d)"
+( cd "$wa" && git init -q --bare remote.git && git init -q repo && cd repo && git checkout -q -b main && git remote add origin ../remote.git &&
+  echo a > a.txt && git add . && commit -m init && git push -q -u origin main 2>/dev/null &&
+  for b in merged squash dirty unpushed open fresh ign localm ren hid reb hist lk; do git worktree add -q -b "$b" "../wt $b" main 2>/dev/null; done &&
+  (cd "../wt reb" && echo r > r.txt && git add . && commit -m r) &&
+  (cd "../wt merged" && echo m > m.txt && git add . && commit -m m) && git merge -q --ff-only merged &&
+  (cd "../wt ign" && echo i > i.txt && git add . && commit -m i) && git -c user.name=t -c user.email=t@t merge -q --no-edit ign &&
+  (cd "../wt squash" && echo s > s.txt && git add . && commit -m s && git push -q origin squash 2>/dev/null) &&
+  git merge -q --squash squash >/dev/null && commit -m sq &&
+  (cd "../wt ren" && git mv a.txt b.txt && commit -m ren && git push -q origin ren 2>/dev/null) &&
+  cp a.txt b.txt && git add b.txt && commit -m "b too" && git push -q origin main 2>/dev/null &&
+  (cd "../wt reb" && git -c user.name=t -c user.email=t@t rebase -q main && git push -q origin reb 2>/dev/null) && git merge -q --ff-only reb && git push -q origin main 2>/dev/null &&
+  (cd "../wt localm" && echo l > l.txt && git add . && commit -m l) && git -c user.name=t -c user.email=t@t merge -q --no-edit localm &&
+  (cd "../wt dirty" && echo d >> a.txt) &&
+  (cd "../wt hid" && git update-index --assume-unchanged a.txt && echo h >> a.txt) &&
+  (cd "../wt hist" && echo x > x.txt && git add . && commit -m x && git reset -q --hard main) &&
+  (cd "../wt lk" && echo k >> a.txt) && git worktree lock "../wt lk" &&
+  (cd "../wt unpushed" && echo u > u.txt && git add . && commit -m u) &&
+  (cd "../wt open" && echo o > o.txt && git add . && commit -m o && git push -q origin open 2>/dev/null) &&
+  echo secret.env >> "$(git rev-parse --git-common-dir)/info/exclude" && echo k > "../wt ign/secret.env" &&
+  git worktree add -q --detach ../gone main 2>/dev/null && (cd ../gone && echo g > g.txt && git add . && commit -m g) && mv ../gone ../gone-moved ) > "$scratch/wa-setup" 2>&1
+wa_states="$(cd "$wa/repo" && bash "$RUN" wt audit | awk '{ print $2 "=" $1 }' | sort | tr '\n' ' ')"
+check "wt audit gives every worktree but the main checkout its state: a squash merge is merged, a rename main did not take is not, an unpushed local merge is unpushed, an edit hidden from status is dirty, a commit only its history holds is history, a rebased branch is merged, a locked one holding work is dirty, a moved folder is moved" '[ "$wa_states" = "detached@$(git -C "$wa/gone-moved" rev-parse HEAD | cut -c1-12)=moved dirty=dirty fresh=new hid=dirty hist=history ign=ignored lk=dirty localm=unpushed merged=merged open=open reb=merged ren=open squash=merged unpushed=unpushed " ]'
+(cd "$wa/repo" && bash "$RUN" doctor) > "$scratch/wa-doctor" 2>&1
+check "doctor offers to clean the merged worktrees, asks apart for those holding ignored files, and names the ones that hold work with no fix" 'has "^warn worktrees-merged: .*wt merged.*| fix: run.sh wt clean$" "$scratch/wa-doctor" && has "^warn worktrees-ignored: .*wt ign (secret.env) | fix: run.sh wt clean --with-ignored$" "$scratch/wa-doctor" && has "^warn worktrees-held: .*dirty dirty .*wt dirty; .*unpushed unpushed .*wt unpushed$" "$scratch/wa-doctor" && has "^warn worktrees-moved: .*: moved detached@.*/gone;" "$scratch/wa-doctor" && has "^ok worktrees-other: .*new fresh .*wt fresh.*open open .*wt open" "$scratch/wa-doctor" && ! has "none besides the main checkout" "$scratch/wa-doctor"'
+(cd "$wa/repo" && bash "$RUN" wt clean) > "$scratch/wa-clean" 2>&1
+check "wt clean removes only merged, clean worktrees with nothing ignored, keeps their branches, and keeps every other with its reason" '[ ! -d "$wa/wt merged" ] && [ ! -d "$wa/wt squash" ] && [ -f "$wa/wt ign/secret.env" ] && [ -d "$wa/wt dirty" ] && [ -d "$wa/wt unpushed" ] && [ -d "$wa/wt open" ] && [ -d "$wa/wt fresh" ] && [ -d "$wa/wt ren" ] && [ -d "$wa/wt localm" ] && git -C "$wa/repo" show-ref -q --verify refs/heads/merged && has "^kept .*wt dirty (dirty): uncommitted changes" "$scratch/wa-clean" && has "^kept .*wt ign (ign): holds ignored files removal would delete: secret.env$" "$scratch/wa-clean" && [ -d "$wa/wt hid" ] && git -C "$wa/gone-moved" cat-file -e HEAD:g.txt 2>/dev/null && git -C "$wa/repo" worktree repair "$wa/gone-moved" 2>/dev/null && [ -d "$wa/wt hist" ] && [ ! -d "$wa/wt reb" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 12 ]'
+(cd "$wa/repo" && bash "$RUN" wt clean --with-ignored) > "$scratch/wa-clean2" 2>&1
+check "wt clean --with-ignored removes a merged worktree holding ignored files, and nothing else" '[ ! -d "$wa/wt ign" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 11 ]'
+check "endsession offers wt clean for merged worktrees and lists the ones holding work as next steps" 'has -F "bash \"\$RUN\" wt audit" "$HERE/../commands/endsession.md" && has -F "(\`bash \"\$RUN\" wt clean\`" "$HERE/../commands/endsession.md" && has -F "wt clean --with-ignored" "$HERE/../commands/endsession.md"'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
