@@ -841,7 +841,9 @@ function cmdAttribution() {
     process.exit(0);
   }
   if (typeof cmd !== "string") process.exit(0);
-  // a backslash at the end of a line continues the same command on the next
+  // a backslash at the end of a line continues the same command on the next; the lines as written
+  // are still scanned, since quoted text keeps them apart
+  const raw = cmd;
   cmd = cmd.replace(/\\\r?\n/g, " ");
   cwd = winPath(cwd);
   // every command in the line that publishes text, each where it runs and with its own files
@@ -865,7 +867,7 @@ function cmdAttribution() {
     // the command that writes, up to the next command; each message value starts a paragraph of
     // the message, so it is checked as a line of its own
     const seg = cmd.slice(hit.index).split(/&&|\|\||;|\n|\|(?!\|)/)[0];
-    if (!texts.length) texts = [cmd, cmd.replace(ATTR_VALUES, "\n")];
+    if (!texts.length) texts = [raw, cmd, cmd.replace(ATTR_VALUES, "\n")];
     const names = [];
     for (const m of seg.matchAll(ATTR_FILES)) {
       let name = m[1] || m[2] || m[3];

@@ -439,7 +439,9 @@ def cmd_attribution():
         sys.exit(0)
     if not isinstance(cmd, str):
         sys.exit(0)
-    # a backslash at the end of a line continues the same command on the next
+    # a backslash at the end of a line continues the same command on the next; the lines as written
+    # are still scanned, since quoted text keeps them apart
+    raw = cmd
     cmd = re.sub(r"\\\r?\n", " ", cmd)
     cwd = win_path(cwd)
     # every command in the line that publishes text, each where it runs and with its own files
@@ -465,7 +467,7 @@ def cmd_attribution():
         # the message, so it is checked as a line of its own
         seg = re.split(r"&&|\|\||;|\n|\|(?!\|)", cmd[hit.start():], maxsplit=1)[0]
         if not texts:
-            texts = [cmd, ATTR_VALUES.sub("\n", cmd)]
+            texts = [raw, cmd, ATTR_VALUES.sub("\n", cmd)]
         names = []
         for m in ATTR_FILES.finditer(seg):
             name = m.group(1) or m.group(2) or m.group(3)
