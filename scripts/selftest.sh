@@ -2592,7 +2592,7 @@ wa="$(mktemp -d)"
   (cd "../wt merged" && echo m > m.txt && git add . && commit -m m) && git merge -q --ff-only merged &&
   (cd "../wt ign" && echo i > i.txt && git add . && commit -m i) && git -c user.name=t -c user.email=t@t merge -q --no-edit ign &&
   (cd "../wt squash" && echo s > s.txt && git add . && commit -m s && git push -q origin squash 2>/dev/null) &&
-  git merge -q --squash squash >/dev/null && commit -m sq &&
+  git -c user.name=t -c user.email=t@t merge -q --squash squash >/dev/null && commit -m sq &&
   (cd "../wt ren" && git mv a.txt b.txt && commit -m ren && git push -q origin ren 2>/dev/null) &&
   cp a.txt b.txt && git add b.txt && commit -m "b too" && git push -q origin main 2>/dev/null &&
   (cd "../wt reb" && git -c user.name=t -c user.email=t@t rebase -q main && git push -q origin reb 2>/dev/null) && git merge -q --ff-only reb && git push -q origin main 2>/dev/null &&
@@ -2605,7 +2605,7 @@ wa="$(mktemp -d)"
   (cd "../wt unpushed" && echo u > u.txt && git add . && commit -m u) &&
   (cd "../wt open" && echo o > o.txt && git add . && commit -m o && git push -q origin open 2>/dev/null) &&
   echo secret.env >> "$(git rev-parse --git-common-dir)/info/exclude" && echo k > "../wt ign/secret.env" &&
-  git worktree add -q --detach ../gone main 2>/dev/null && (cd ../gone && echo g > g.txt && git add . && commit -m g) && mv ../gone ../gone-moved ) > "$scratch/wa-setup" 2>&1
+  git worktree add -q --detach ../gone main 2>/dev/null && (cd ../gone && echo g > g.txt && git add . && commit -m g) && mv ../gone ../gone-moved ) > "$scratch/wa-setup" 2>&1 || { echo "  the worktree audit setup stopped; its output:"; sed "s/^/        /" "$scratch/wa-setup"; }
 wa_states="$(cd "$wa/repo" && bash "$RUN" wt audit | awk '{ print $2 "=" $1 }' | sort | tr '\n' ' ')"
 check "wt audit gives every worktree but the main checkout its state: a squash merge is merged, a rename main did not take is not, an unpushed local merge is unpushed, an edit hidden from status is dirty, a commit only its history holds is history, a rebased branch is merged once merged and open before, a locked one holding work is dirty, a moved folder is moved" '[ "$wa_states" = "detached@$(git -C "$wa/gone-moved" rev-parse HEAD | cut -c1-12)=moved dirty=dirty fresh=new hid=dirty hist=history ign=ignored lk=dirty localm=unpushed merged=merged open=open reb=merged rebo=open ren=open squash=merged unpushed=unpushed " ]'
 (cd "$wa/repo" && bash "$RUN" doctor) > "$scratch/wa-doctor" 2>&1
