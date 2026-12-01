@@ -1652,6 +1652,11 @@ out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
 check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
 out="$(bash "$RUN" modes --care blitz --asking autopilot)"
 check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
+bash "$RUN" set learning '"shadow"'; out="$(bash "$RUN" modes --care blitz 2>"$scratch/modes.err")"; bash "$RUN" set learning null
+printf 'learning: shadow\n' >> .idleflow/conventions.md; out2="$(bash "$RUN" modes --care blitz 2>/dev/null)"
+bash "$RUN" set learning '"off"'; out3="$(bash "$RUN" modes --care blitz 2>/dev/null)"; bash "$RUN" set learning '"shadow"'; bash "$RUN" blitz >/dev/null 2>"$scratch/blitz.err"; blitz_rc=$?
+bash "$RUN" set learning null; bash "$RUN" set kind '"audit"'; out4="$(bash "$RUN" modes --care blitz 2>/dev/null)"; bash "$RUN" set kind null
+check "blitz under learning: shadow runs as normal, since shadow hands the human the tasks of a plan" 'echo "$out" | has -x "care: normal" && echo "$out2" | has -x "care: normal" && echo "$out3" | has -x "care: blitz" && [ "$blitz_rc" = 1 ] && has -F "learning: shadow" "$scratch/blitz.err" && echo "$out4" | has -x "care: blitz" && has -F "learning: shadow" "$scratch/modes.err" && has -F "bash \"\$RUN\" set learning" "$HERE/../commands/feature.md" && has "Record a run.s own mode before .modes." "$HERE/../commands/feature.md" && has -F "When it prints \`care: normal\` instead, \`learning: shadow\` is in force" "$HERE/../skills/quick/SKILL.md"'
 cp "$d-conv-md.bak" .idleflow/conventions.md && rm -f "$d-conv-md.bak"
 bash "$RUN" modes --care blitz >/dev/null
 from="$(git symbolic-ref --short HEAD)"
@@ -1789,9 +1794,9 @@ mkdir -p docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)
 check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "docs/sessions/s_20260101-1200-human-2.md" ] && [ -e docs/sessions/s_20260101-1200-human.md ]'
 rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
-sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\n' >> .idleflow/conventions.md
+sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
 bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
 # ignore_in: exclude keeps idleflow out of committed files, merge rules included
 cp .gitattributes "$d-attrs.bak"
 sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak

@@ -28,7 +28,7 @@ ID=$(bash "$RUN" new "quick-<short-slug-from-the-ask>")
 bash "$RUN" modes                    # add --asking <mode> when the human named one
 ```
 
-`new` parks a run left active, and refuses while another session may still build it, as `commands/feature.md` step 0 says: show its message and stop. Note the care `modes` printed as `CARE`, and whether the project is prototyping: `CARE` is `blitz`, or the human said so. Then `bash "$RUN" modes --care blitz` (with the same `--asking`): this run builds in one pass. Write the ask to `.idleflow/runs/active/issue.md`. When `.idleflow/conventions.md` is missing, run R1 of `$PLUGIN/procedures/repo-setup.md` first and commit what it wrote, in the commit format `bash "$RUN" commit-style` prints.
+`new` parks a run left active, and refuses while another session may still build it, as `commands/feature.md` step 0 says: show its message and stop. Note the care `modes` printed as `CARE`, and whether the project is prototyping: `CARE` is `blitz`, or the human said so. Then `bash "$RUN" modes --care blitz` (with the same `--asking`): this run builds in one pass. When it prints `care: normal` instead, `learning: shadow` is in force: tell the human in one line, write the ask to `.idleflow/runs/active/issue.md`, run the block of `$PLUGIN/commands/feature.md` step 0 without `new` and `modes` and the rest of that step that follows the block, then follow `commands/feature.md` (or `commands/fix.md` for a fix) from step 1 with this run, and nothing below. Otherwise write the ask to `.idleflow/runs/active/issue.md`. When `.idleflow/conventions.md` is missing, run R1 of `$PLUGIN/procedures/repo-setup.md` first and commit what it wrote, in the commit format `bash "$RUN" commit-style` prints.
 
 ## 2. Read, then step up
 
