@@ -11,9 +11,11 @@
 #                                            the check again for up to SERVICES_START_SECONDS while they come up; exit 1 when
 #                                            they are still down (unavailable here), 7 unapproved. Records what it ran
 #   run.sh resume [--park] [--save-work] <run-id> -> makes a stopped run active again from its locked plan: merged
-#                                            tasks stay merged, a task with commits of its own goes on from merge, gate
-#                                            or build (tasks.<id>.resume_at), rebased when the branch moved on; the rest
-#                                            start afresh. --save-work commits a task worktree's uncommitted work first
+#                                            tasks stay merged, a task with commits of its own goes on from merge, gate,
+#                                            build, fix (the round it was in) or remedy (a rejection no round answered
+#                                            yet) (tasks.<id>.resume_at), rebased when the branch moved on; the rest
+#                                            start afresh, keeping their retries and fixes counts. --save-work commits a
+#                                            task worktree's uncommitted work first
 #   run.sh wt add <task-id> --keep        -> the worktree of a task a resume kept, on its branch as it is (its base kept)
 #   run.sh wt add <task-id> [base-ref]    -> creates the task's worktree and branch, records its base sha, runs the approved
 #                                            worktree_setup there (exit 6: setup failed, 7: not approved, 8: the plan
@@ -54,6 +56,9 @@
 #                                            acceptance name is in its owns: or shared_files, and no owns: glob covers a
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
+#   run.sh round <task-id> rebuild|report|edit|message -> starts the round that answers the task's rejecting
+#                                            reviews: counts it (a retry for rebuild, exit 4 when none is left; a fix
+#                                            otherwise), records the head it starts from and the reviews it answers
 #   run.sh rereview <task-id> --start     -> records the task's head before a fix round
 #   run.sh rereview <task-id>             -> after the fix round, one line per reviewer: `run <kind> — <why>` or `keep
 #                                            <kind> — ...` (its approval stands, recorded in tasks.<id>.kept_reviews)
@@ -335,6 +340,27 @@ task_records_aside() {
     [ ! -f "$ACTIVE/$rel" ] || bash "$0" keep --move "$rel" >/dev/null
   done
 }
+# The task's current reviews that reject, as `<kind>=<hash of the file> ` each: what a remedy round
+# answers, named by content, so a later rejection never passes for the one a round was counted for.
+rejecting_reviews() {
+  local k f v
+  for k in correct conform design api security ux; do
+    f="$ACTIVE/review/$1-$k.md"; [ -f "$f" ] || continue
+    v="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r' | sed 's/ *$//')"
+    [ "$v" != reject ] || printf '%s=%s ' "$k" "$("${G[@]}" hash-object --no-filters -- "$f")"
+  done
+  return 0
+}
+# Before a rebase rewrites a rejected task's commits: its gate result and approvals go, and the
+# rejections stay, since their findings are what the task's next round still answers.
+approvals_aside() { # approvals_aside <task-id> <rejecting_reviews output>
+  local k
+  for k in correct conform design api security ux; do
+    case " $2" in *" $k="*) continue;; esac
+    [ ! -f "$ACTIVE/review/$1-$k.md" ] || bash "$0" keep --move "review/$1-$k.md" >/dev/null
+  done
+  [ ! -f "$ACTIVE/tasks/$1/gate.json" ] || bash "$0" keep --move "tasks/$1/gate.json" >/dev/null
+}
 # resume --save-work: what the task's implementer left uncommitted when the run stopped (changes to
 # tracked files, new files inside its globs) becomes one commit on its branch, so it goes on from there.
 # Returns 0 only when it committed something.
@@ -365,30 +391,28 @@ save_unfinished() {
   echo "[idleflow] resume: saved $tid's uncommitted work as $(git -C "$p" rev-parse --short HEAD) on its branch" >&2
 }
 # Where a stopped task goes on from, printed: `merge` (approved at the commit its branch is still at,
-# and its commits still sit on the branch as it is), `gate` (built: its report says done; gate it, and review what has no current
-# review), `build` (commits of its own but no finished build: its implementer goes on from them);
-# otherwise the reason it starts afresh, or nothing when it has no commits of its own. A branch the
-# run's branch moved past is rebased onto it first; that rewrites the commits, so their gate result
-# and reviews are moved aside.
+# and its commits still sit on the branch as it is), `fix` (its reviews reject, and the round `round`
+# counted for those very reviews was under way: it goes on as that round), `remedy` (its reviews
+# reject and no round answers them yet: step 7 chooses one), `gate` (built: its report says done; gate
+# it, and review what has no current review), `build` (commits of its own but no finished build: its
+# implementer goes on from them); otherwise the reason it starts afresh, or nothing when it has no
+# commits of its own. A branch the run's branch moved past is rebased onto it first; that rewrites the
+# commits, so their gate result and approvals are moved aside, and rejections stay for the round.
 resume_task() {
-  local tid="$1" rid="$2" br base head tmp verdict st f asha
+  local tid="$1" rid="$2" br base head tmp st asha rej round
   br="idleflow/$rid/$tid"
   base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
   "${G[@]}" show-ref -q --verify "refs/heads/$br" || return 0
   case "$base" in ""|null) return 0;; esac
   "${G[@]}" merge-base --is-ancestor "$base" "$br" 2>/dev/null || { echo "its branch no longer starts from its base"; return 0; }
   [ "$("${G[@]}" rev-list --count "$base..$br")" -gt 0 ] || return 0
-  # a build its reviewers rejected was judged wrong: keeping it would only meet the same verdict
-  for f in correct conform design api security ux; do
-    f="$ACTIVE/review/$tid-$f.md"; [ -f "$f" ] || continue
-    verdict="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r')"
-    [ "$verdict" != reject ] || { echo "its reviews rejected the build"; return 0; }
-  done
+  # a rejection is not the end of a build: step 7 answers it with a round on the same commits
+  rej="$(rejecting_reviews "$tid")"
   head="$("${G[@]}" rev-parse HEAD)"
   if [ "$base" != "$head" ]; then
     # the commits are about to be rewritten onto the branch as it is, so what judged them goes first;
     # a resume stopped after the rebase finds the branch on HEAD and records the base the same way
-    task_records_aside "$tid"
+    if [ -n "$rej" ]; then approvals_aside "$tid" "$rej"; else task_records_aside "$tid"; fi
     if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = approved ]; then
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
@@ -417,6 +441,13 @@ resume_task() {
     task_records_aside "$tid"
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
+  fi
+  if [ -n "$rej" ]; then
+    # a round counted for these very rejections goes on as that round, counted once; any other
+    # rejection still waits for step 7 to choose its round
+    round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.reviews" 2>/dev/null || true)"
+    if [ "$round" = "$rej" ]; then echo fix; else echo remedy; fi
+    return 0
   fi
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
@@ -2181,6 +2212,33 @@ JSON
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
     ;;
+  round)
+    # The round that answers a task's rejecting reviews, chosen by step 7: rebuild is a retry, the others
+    # a fix. It is counted here and only here, so a resume that finds the round under way goes on with
+    # it instead of counting it again or throwing its commits away.
+    tid="${1:?task-id}"; kind="${2:-}"; check_task_id "$tid"; active_id >/dev/null
+    case "$kind" in rebuild|report|edit|message) ;; *) echo "usage: run.sh round <task-id> rebuild|report|edit|message" >&2; exit 1;; esac
+    rej="$(rejecting_reviews "$tid")"
+    [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
+    # the same round for the same reviews is counted once; a heavier one after a lighter one failed
+    # (a reword that could not be made) is a round of its own
+    round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.reviews" 2>/dev/null || true)"
+    if [ "$round" = "$rej" ] && [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true)" = "$kind" ]; then
+      echo "round: the $kind round for these reviews of $tid is already counted; go on with it" >&2; exit 5
+    fi
+    if [ "$kind" = rebuild ]; then
+      n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
+      case "$n" in ''|*[!0-9]*) n=0;; esac
+      [ "$n" -lt "${MAX_RETRIES:-1}" ] || { echo "round: $tid has used its $n of MAX_RETRIES (${MAX_RETRIES:-1}) retries" >&2; exit 4; }
+      idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.retries" 1; idleflow_rt inc "$ACTIVE/run.json" retries 1
+    else
+      idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.fixes" 1; idleflow_rt inc "$ACTIVE/run.json" fixes 1
+    fi
+    p="$(wt_path "$tid")"
+    [ ! -d "$p" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"reviews\":$(json_str "$rej")}"
+    echo "round: $kind for $tid, answering:${rej% }"
+    ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
     # always do; an approving one only when the fix touched its area, or when the fix is large or spread
@@ -2515,10 +2573,11 @@ Task: $tid")
     done
     # A run that stopped before it finished done (needs-human, a time limit, a usage limit, a run a later
     # `new` parked) goes on from its locked plan, and each task from where it stopped: what merged stays
-    # merged, and a task whose branch holds commits of its own keeps them (resume_task says how). Only a
-    # task with nothing of its own, one its reviews rejected, or one whose commits no longer apply to the
-    # branch starts afresh. Everything that can refuse is checked before anything moves, and a resume
-    # that stopped half way is run again the same way.
+    # merged, and a task whose branch holds commits of its own keeps them (resume_task says how), a
+    # rejected one with the rejections its next round answers. Only a task with nothing of its own, or
+    # one whose commits no longer apply to the branch, starts afresh, and it keeps its retries and fixes
+    # counts so MAX_RETRIES holds across a stop. Everything that can refuse is checked before anything
+    # moves, and a resume that stopped half way is run again the same way.
     rid="${1:-}"
     case "$rid" in ""|active|*/*|.*) echo "resume: '$rid' is not a run id" >&2; exit 1;; esac
     if [ -f "$ACTIVE/run.json" ] && [ "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)" = "$rid" ]; then src="$ACTIVE"; else src="$RUNS/$rid"; fi
@@ -2579,7 +2638,10 @@ Task: $tid")
       if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = split ]; then split="$split $tid"; continue; fi
       # saved work is a change no report, gate or review has seen: the build is unfinished again
       if [ -n "$save" ] && save_unfinished "$tid"; then
-        task_records_aside "$tid" report
+        # a rejection the saved work was answering stays for the round that goes on
+        rej="$(rejecting_reviews "$tid")"
+        if [ -n "$rej" ]; then approvals_aside "$tid" "$rej"; [ ! -f "$ACTIVE/tasks/$tid/report.md" ] || bash "$0" keep --move "tasks/$tid/report.md" >/dev/null
+        else task_records_aside "$tid" report; fi
         [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" != approved ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"building"'
       fi
       for p in "$(wt_path "$tid")" "$(wt_path "_base-$tid")"; do
@@ -2588,7 +2650,7 @@ Task: $tid")
       "${G[@]}" worktree prune
       why="$(resume_task "$tid" "$rid")"
       case "$why" in
-        merge|gate|build) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.resume_at" "\"$why\""; goon="$goon $tid ($why)"; continue;; esac
+        merge|gate|build|fix|remedy) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.resume_at" "\"$why\""; goon="$goon $tid ($why)"; continue;; esac
       # commits the branch holds beyond the run's branch keep a name of their own, never one in use;
       # a branch with none of its own is simply reset by the next `wt add`
       br="idleflow/$rid/$tid"
@@ -2597,9 +2659,13 @@ Task: $tid")
         while "${G[@]}" show-ref -q --verify "refs/heads/$kept"; do n=$((n + 1)); kept="$br-before-resume-$n"; done
         "${G[@]}" branch -q -m "$br" "$kept"
       fi
-      # its reviews, report and gate result were of the build that is gone
+      # its reviews, report and gate result were of the build that is gone; the rounds it used are not
+      n_retries="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
+      n_fixes="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || true)"
+      case "$n_retries" in ''|*[!0-9]*) n_retries=0;; esac
+      case "$n_fixes" in ''|*[!0-9]*) n_fixes=0;; esac
       task_records_aside "$tid" report
-      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid" '{}'
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid" "{\"retries\":$n_retries,\"fixes\":$n_fixes}"
       again="$again $tid${why:+ ($why)}"
     done
     # the stopped run's port claims go; the tasks built again take new ones
