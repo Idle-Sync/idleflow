@@ -20,8 +20,8 @@ project. Procedures are skills, loaded when needed; a rule with no exception is 
 
 co_author_claude: <yes|no>
 
-`no`: no commit or pull request carries a line that credits an assistant or links a session, and a
-hook refuses one that does. `yes`: each agent commit ends with exactly
+`no`: no commit, tag message, release note or pull request carries a line that credits an assistant
+or links a session, and a hook refuses one that does. `yes`: each agent commit ends with exactly
 `Co-Authored-By: Claude <noreply@anthropic.com>`. This line decides over any attribution the host
 asks for.
 

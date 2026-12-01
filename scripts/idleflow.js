@@ -787,20 +787,23 @@ function killByPattern(command) {
 
 
 // --- attribution guard -------------------------------------------------------------------------
-// Under `co_author_claude: no` in the repo's CLAUDE.md, no commit or pull request carries a line that
+// Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
 // credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 // so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 // trailer, so text that mentions one in a sentence is allowed. Same in idleflow.py.
 const ATTR_WRITES = new RegExp(
-  "\\bgit\\b(?:\\s+(?:-C|-c)\\s+(?:\"[^\"]*\"|'[^']*'|\\S+))*\\s+(?:commit|merge)\\b" +
-  "|\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review|merge)|issue\\s+(?:create|edit|comment))\\b");
+  "\\bgit\\b(?:\\s+(?:-C|-c)\\s+(?:\"[^\"]*\"|'[^']*'|\\S+))*\\s+(?:commit|merge|tag|notes)\\b" +
+  "|\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review|merge)|issue\\s+(?:create|edit|comment)|release\\s+(?:create|edit)|api)\\b", "g");
 const ATTR_LINES = new RegExp(
   "^[ \\t]*(?:co-authored-by:[^\\n]*(?:@(?:anthropic\\.com|openai\\.com)\\b|copilot@users\\.noreply\\.github\\.com|\\[bot\\]@users\\.noreply\\.github\\.com)" +
   "|claude-session:" +
   "|(?:[^\\w\\s]{1,4}[ \\t]*)?generated with \\[?claude" +
   "|https?://claude\\.ai/code/session_\\S*[ \\t]*$)", "imu");
-const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
-const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\s*)["']?/g;
+const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file|--notes-file|--input)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes|(?:-[fF]|--field|--raw-field)\s+[\w.[\]]+=)(?:=|\s*)["']?/g;
+// a value read from a file: gh api's `-F <field>=@<file>`, and a shell `$(cat <file>)` or `$(< <file>)`
+const ATTR_AT = /(?:^|\s)(?:-F|--field)\s+[\w.[\]]+=@(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+const ATTR_CAT = /\$\(\s*(?:cat\s+|<\s*)(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))\s*\)/g;
 const ATTR_PLACE = /(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*&&/g;
 const ATTR_GIT_C = /\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/y;
 
@@ -845,45 +848,57 @@ function cmdAttribution() {
     process.exit(0);
   }
   if (typeof cmd !== "string") process.exit(0);
-  const hit = ATTR_WRITES.exec(cmd);
-  if (!hit) process.exit(0);
+  // a backslash at the end of a line continues the same command on the next; the lines as written
+  // are still scanned, since quoted text keeps them apart
+  const raw = cmd;
+  cmd = cmd.replace(/\\\r?\n/g, " ");
   cwd = winPath(cwd);
-  // where git runs: a `cd <dir> &&` before it, then its own -C
-  let where = cwd;
-  for (const m of cmd.slice(0, hit.index).matchAll(ATTR_PLACE)) where = path.resolve(where, winPath(home(m[1] || m[2] || m[3])));
-  ATTR_GIT_C.lastIndex = hit.index;
-  const c = ATTR_GIT_C.exec(cmd);
-  if (c) where = path.resolve(where, winPath(home(c[1] || c[2] || c[3])));
-  const root = repoRoot(where);
-  if (root === null) process.exit(0);
-  let rules;
-  try {
-    rules = attrRead(path.join(root, "CLAUDE.md"));
-  } catch {
-    process.exit(0);
-  }
-  if (!/^co_author_claude:\s*no\s*$/m.test(rules)) process.exit(0);
-  // the command that writes, up to the next command; each message value starts a paragraph of
-  // the message, so it is checked as a line of its own
-  const seg = cmd.slice(hit.index).split(/&&|\|\||;|\|(?!\|)/)[0];
-  const texts = [cmd, cmd.replace(ATTR_VALUES, "\n")];
-  for (const m of seg.matchAll(ATTR_FILES)) {
-    let name = m[1] || m[2] || m[3];
-    if (name === "-") {
-      const r = /<\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(seg) ||
-        /\bcat\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*\|[^|]*$/.exec(cmd.slice(0, hit.index));
-      if (!r) continue;
-      name = r[1] || r[2] || r[3];
-    }
+  // every command in the line that publishes text, each where it runs and with its own files
+  let texts = [];
+  for (const hit of cmd.matchAll(ATTR_WRITES)) {
+    // where it runs: a `cd <dir> &&` before it, then git's own -C
+    let where = cwd;
+    for (const m of cmd.slice(0, hit.index).matchAll(ATTR_PLACE)) where = path.resolve(where, winPath(home(m[1] || m[2] || m[3])));
+    ATTR_GIT_C.lastIndex = hit.index;
+    const c = ATTR_GIT_C.exec(cmd);
+    if (c) where = path.resolve(where, winPath(home(c[1] || c[2] || c[3])));
+    const root = repoRoot(where);
+    if (root === null) continue;
+    let rules;
     try {
-      name = winPath(name);
-      texts.push(attrRead(path.isAbsolute(name) ? name : path.join(where, name)));
-    } catch {}
+      rules = attrRead(path.join(root, "CLAUDE.md"));
+    } catch {
+      continue;
+    }
+    if (!/^co_author_claude:\s*no\s*$/m.test(rules)) continue;
+    // the command that writes, up to the next command; each message value starts a paragraph of
+    // the message, so it is checked as a line of its own
+    const seg = cmd.slice(hit.index).split(/&&|\|\||;|\n|\|(?!\|)/)[0];
+    if (!texts.length) texts = [raw, cmd, cmd.replace(ATTR_VALUES, "\n")];
+    const names = [];
+    for (const m of seg.matchAll(ATTR_FILES)) {
+      let name = m[1] || m[2] || m[3];
+      if (name === "-") {
+        const r = /<\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(seg) ||
+          /\bcat\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*\|[^|]*$/.exec(cmd.slice(0, hit.index));
+        if (!r) continue;
+        name = r[1] || r[2] || r[3];
+      }
+      names.push(name);
+    }
+    // a file read into the message, in the command or into a variable earlier in the line
+    for (const m of [...seg.matchAll(ATTR_AT), ...(cmd.slice(0, hit.index) + seg).matchAll(ATTR_CAT)]) names.push(m[1] || m[2] || m[3]);
+    for (let name of names) {
+      try {
+        name = winPath(name);
+        texts.push(attrRead(path.isAbsolute(name) ? name : path.join(where, name)));
+      } catch {}
+    }
   }
   for (const t of texts) {
     if (ATTR_LINES.test(t)) {
       process.stderr.write(
-        "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit or pull request " +
+        "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit, tag, release or pull request " +
         "carries a line that credits an assistant or links a session (a co-author trailer naming " +
         "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n");
       process.exit(2);

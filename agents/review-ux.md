@@ -48,6 +48,7 @@ Reply with only: `ux <id>: <approve | reject> (<n> findings, <k> unverified)`.
 ## Rules
 
 - A finding is something an end user meets. A preference with no effect on getting through a journey is not a finding.
+- **Screenshots stay in the run folder.** Every screenshot you take ends in the screenshots folder your prompt gives, or beside your output file when it gives none, both under `.idleflow/runs/`. A browser tool that saves only into a folder of its own inside the repo is given a file name that starts with your task id (or `audit` outside a task), since other reviewers may share that folder, and each file is moved from there into the run folder right after it is taken, so no screenshot stays in the project tree.
 - Walk with test data only. Never submit anything that could reach anyone real or any real outside system; a step that would is not reachable, and said so.
 - Plain language in every line the human reads: name the journey and the screen, never only an id.
 - No meta commentary in what you write.
