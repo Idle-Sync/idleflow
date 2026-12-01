@@ -21,6 +21,13 @@ Subcommands:
   unowned <file> <task-id>                NUL-separated paths on stdin; prints those the task may not change
   outside <globs-json>                    NUL-separated paths on stdin; prints those no glob covers
   port-free <port>                        exit 0 when nothing on this machine listens on the TCP port, else 1
+  routemap check <plugin-map> <project-map|->              validate the routing map in use; prints map: <path>, ok
+  routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<model> <effort>[ pinned]"
+  routelearn <plugin-map> <project-map> <log> <run.json> <run-id> <date> <raise-after> <lower-after>
+                                          append the run's evidence to the routing log, move routes, print moves
+  routereport <plugin-map> <project-map|-> <run.json>     per-kind spawns, routes, tokens; cost and saved %
+  routeweights <plugin-map>               "<model> <weight>" per model, weakest first
+  routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
 """
 import json
 import os
@@ -1039,6 +1046,588 @@ def cmd_clip(n, text):
     print(text if len(text) <= n else text[: n - 3] + "...")
 
 
+# --- routing ----------------------------------------------------------------
+# The routing map says which model and effort each kind of work runs at. A project's map replaces
+# the plugin's whole; weights (relative prices) come from the plugin's map only. Same in idleflow.js.
+
+KINDS = ("chat", "search", "check", "mechanical", "research", "write", "build", "plan", "review")
+MODELS = ("haiku", "sonnet", "opus", "fable")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+ROUTE_LINE = "<kind> <model>/<effort> <risk model>/<risk effort> [pinned]"
+ROUTE_KIND_LINE = re.compile(r"^([ \t]*[^ \t#]+[ \t]+)([^ \t#]+)([ \t]+)([^ \t#]+)(.*)$")
+EVIDENCE_LINE = re.compile(r"^- ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (pass|fail) spawns=")
+MOVED_LINE = re.compile(r"^- ([^ ]+) moved ([^ ]+) ")
+
+
+def route_text_lines(path):
+    with open(path, "rb") as f:
+        text = f.read().decode("utf-8", "replace")
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line[:-1] if line.endswith("\r") else line for line in lines]
+
+
+def route_words(line):
+    content = line.split("#", 1)[0].strip(" \t")
+    if content == "":
+        return []
+    return re.split(r"[ \t]+", content)
+
+
+def route_parse_route(word):
+    """(model index, effort index), or the reason the word is not a route."""
+    if word.count("/") != 1:
+        return "route '%s' is not <model>/<effort>" % word
+    model, effort = word.split("/")
+    if model not in MODELS:
+        return "unknown model '%s' (models: %s)" % (model, " ".join(MODELS))
+    if effort not in EFFORTS:
+        return "unknown effort '%s' (efforts: %s)" % (effort, " ".join(EFFORTS))
+    return (MODELS.index(model), EFFORTS.index(effort))
+
+
+def route_name(route):
+    return "%s/%s" % (MODELS[route[0]], EFFORTS[route[1]])
+
+
+def route_line_error(words, kinds, weights, part):
+    """The reason a non-blank line is wrong, or None; records a good line in kinds or weights.
+    part is "plugin" (kind and weight lines), "map" (a project map: kind lines only) or "weights"."""
+    if words[0] == "weight":
+        if part == "map":
+            return "weight lines belong in the plugin's map only"
+        if len(words) != 3:
+            return "expected weight <model> <whole number above 0>"
+        if words[1] not in MODELS:
+            return "unknown model '%s' (models: %s)" % (words[1], " ".join(MODELS))
+        if not re.match(r"^[1-9][0-9]*$", words[2]):
+            return "weight '%s' is not a whole number above 0" % words[2]
+        if words[1] in weights:
+            return "weight for %s set twice" % words[1]
+        weights[words[1]] = int(words[2])
+        return None
+    if part == "weights":
+        return None
+    if words[0] not in KINDS:
+        return "unknown kind '%s' (kinds: %s)" % (words[0], " ".join(KINDS))
+    if len(words) not in (3, 4):
+        return "expected %s" % ROUTE_LINE
+    if len(words) == 4 and words[3] != "pinned":
+        return "unknown word '%s' after the routes (only pinned may follow them)" % words[3]
+    if words[0] in kinds:
+        return "kind %s set twice (first on line %d)" % (words[0], kinds[words[0]]["line"])
+    route = route_parse_route(words[1])
+    if isinstance(route, str):
+        return route
+    risk = route_parse_route(words[2])
+    if isinstance(risk, str):
+        return risk
+    if risk[0] < route[0] or risk[1] < route[1]:
+        return "risk route %s is below the route %s in model or effort" % (words[2], words[1])
+    kinds[words[0]] = {"route": route, "risk": risk, "pinned": len(words) == 4, "line": None}
+    return None
+
+
+def route_parse(path, part):
+    """(lines or None when unreadable, kinds, weights, errors) of one map file."""
+    kinds, weights, errors = {}, {}, []
+    try:
+        lines = route_text_lines(path)
+    except OSError:
+        return None, kinds, weights, ["routing map %s: cannot read it" % path]
+    for n, line in enumerate(lines, 1):
+        words = route_words(line)
+        if not words:
+            continue
+        reason = route_line_error(words, kinds, weights, part)
+        if reason is not None:
+            errors.append("routing map %s line %d: %s" % (path, n, reason))
+        elif words[0] in kinds and kinds[words[0]]["line"] is None:
+            kinds[words[0]]["line"] = n
+    return lines, kinds, weights, errors
+
+
+def route_load(plugin, project):
+    """The map in use (the project's when it exists, else the plugin's), its weights from the
+    plugin's map, and every error found in either."""
+    path = project if project != "-" and os.path.isfile(project) else plugin
+    if path == plugin:
+        lines, kinds, weights, errors = route_parse(plugin, "plugin")
+        plugin_readable = lines is not None
+        weight_errors = []
+    else:
+        lines, kinds, _, errors = route_parse(path, "map")
+        plugin_lines, _, weights, weight_errors = route_parse(plugin, "weights")
+        plugin_readable = plugin_lines is not None
+    if lines is not None:
+        # a kind whose line is wrong is reported on that line, not again as missing
+        named = set(route_words(line)[0] for line in lines if route_words(line))
+        for kind in KINDS:
+            if kind not in named:
+                errors.append("routing map %s: missing kind %s" % (path, kind))
+    errors.extend(weight_errors)
+    if plugin_readable:
+        for model in MODELS:
+            if model not in weights:
+                errors.append("routing map %s: missing weight for %s" % (plugin, model))
+    return {"path": path, "lines": lines, "kinds": kinds, "weights": weights, "errors": errors}
+
+
+def route_require(plugin, project):
+    rmap = route_load(plugin, project)
+    if rmap["errors"]:
+        for error in rmap["errors"]:
+            sys.stderr.write(error + "\n")
+        sys.exit(1)
+    return rmap
+
+
+def cmd_routemap(*args):
+    if len(args) == 3 and args[0] == "check":
+        rmap = route_require(args[1], args[2])
+        print("map: %s" % rmap["path"])
+        print("ok")
+        return
+    if len(args) != 5 or args[0] != "get":
+        sys.stderr.write("usage: routemap check <plugin-map> <project-map|-> | "
+                         "routemap get <plugin-map> <project-map|-> <kind> <low|high>\n")
+        sys.exit(2)
+    _, plugin, project, kind, risk = args
+    if kind not in KINDS:
+        sys.stderr.write("routing: unknown kind '%s' (kinds: %s)\n" % (kind, " ".join(KINDS)))
+        sys.exit(2)
+    if risk not in ("low", "high"):
+        sys.stderr.write("routing: risk must be low or high, not '%s'\n" % risk)
+        sys.exit(2)
+    entry = route_require(plugin, project)["kinds"][kind]
+    route = entry["risk"] if risk == "high" else entry["route"]
+    print("%s %s%s" % (MODELS[route[0]], EFFORTS[route[1]], " pinned" if entry["pinned"] else ""))
+
+
+def route_tier(model):
+    """Index of the model family a model name belongs to, or None."""
+    if not isinstance(model, str):
+        return None
+    name = model.lower()
+    for i, family in enumerate(MODELS):
+        if family in name:
+            return i
+    return None
+
+
+def route_known_tokens(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def route_spawn_order(key):
+    if re.match(r"^[0-9]+$", key):
+        return (0, int(key), "")
+    return (1, 0, key)
+
+
+def route_spawns_by_kind(run_path):
+    """{kind: {count, tokens, unknown, failed, reasons, routes}} for the spawns a run.json records,
+    each kind's spawns in spawn order."""
+    try:
+        run = load(run_path)
+    except (OSError, ValueError):
+        sys.stderr.write("routing: cannot read %s as JSON\n" % run_path)
+        sys.exit(1)
+    spawns = run.get("spawns") if isinstance(run, dict) else None
+    if spawns is None:
+        return {}
+    if not isinstance(spawns, dict):
+        sys.stderr.write("routing: spawns in %s is not an object\n" % run_path)
+        sys.exit(1)
+    by_kind = {}
+    for key in sorted(spawns, key=route_spawn_order):
+        spawn = spawns[key]
+        kind = spawn.get("kind") if isinstance(spawn, dict) else None
+        if kind not in KINDS:
+            sys.stderr.write("routing: spawn %s in %s has no known kind\n" % (key, run_path))
+            sys.exit(1)
+        group = by_kind.setdefault(kind, {"count": 0, "tokens": 0, "unknown": 0, "failed": False,
+                                          "reasons": [], "spawns": []})
+        group["count"] += 1
+        tokens = route_known_tokens(spawn.get("tokens"))
+        if tokens is None:
+            group["unknown"] += 1
+        else:
+            group["tokens"] += tokens
+        if spawn.get("outcome") == "fail":
+            group["failed"] = True
+            reason = spawn.get("reason")
+            if isinstance(reason, str):
+                reason = re.sub(r"[\r\n]+", " ", reason).strip(" \t")
+                if reason:
+                    group["reasons"].append(reason)
+        model = spawn.get("model") if isinstance(spawn.get("model"), str) else "unknown"
+        effort = spawn.get("effort") if isinstance(spawn.get("effort"), str) else "unknown"
+        group["spawns"].append((model, effort, tokens))
+    return by_kind
+
+
+def route_raise(route):
+    model, effort = route
+    if effort < EFFORTS.index("high"):
+        return (model, effort + 1)
+    if model < len(MODELS) - 1:
+        return (model + 1, effort)
+    if effort < len(EFFORTS) - 1:
+        return (model, effort + 1)
+    return None
+
+
+def route_lower(route):
+    model, effort = route
+    if effort > 0:
+        return (model, effort - 1)
+    if model > 0:
+        return (model - 1, effort)
+    return None
+
+
+def route_rewrite(line, route, risk):
+    """The kind line with its two routes replaced; the columns after them kept where the new
+    route fits in the old one's room."""
+    m = ROUTE_KIND_LINE.match(line)
+    new_route, new_risk = route_name(route), route_name(risk)
+    gap = m.group(3)
+    if "\t" not in gap:
+        gap = " " * max(1, len(m.group(2)) + len(gap) - len(new_route))
+    return m.group(1) + new_route + gap + new_risk + m.group(5)
+
+
+ROUTE_LOG_HEAD = ("# Routing log\n\n"
+                  "Each run adds one evidence line per kind of work it routed, and a moved line records "
+                  "a change to .idleflow/routing.conf made from that kind's lines since its last move.\n\n")
+
+
+def route_append(path, text):
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def route_windows(log):
+    """{kind: [(run id, "pass"|"fail"), ...]} of evidence lines after each kind's last move."""
+    windows = {}
+    for line in route_text_lines(log):
+        moved = MOVED_LINE.match(line)
+        if moved:
+            windows[moved.group(2)] = []
+            continue
+        evidence = EVIDENCE_LINE.match(line)
+        if evidence:
+            windows.setdefault(evidence.group(3), []).append((evidence.group(2), evidence.group(5)))
+    return windows
+
+
+def route_whole_number(name, value):
+    if not re.match(r"^[1-9][0-9]*$", value):
+        sys.stderr.write("routing: %s must be a whole number above 0, not '%s'\n" % (name, value))
+        sys.exit(2)
+    return int(value)
+
+
+def cmd_routelearn(plugin, project, log, run_path, run_id, date, raise_after, lower_after):
+    raise_after = route_whole_number("raise_after", raise_after)
+    lower_after = route_whole_number("lower_after", lower_after)
+    rmap = route_require(plugin, project)
+    by_kind = route_spawns_by_kind(run_path)
+    if not by_kind:
+        return
+    evidence = []
+    for kind in KINDS:
+        if kind not in by_kind:
+            continue
+        group = by_kind[kind]
+        tokens = "unknown" if group["unknown"] else str(group["tokens"])
+        line = "- %s %s %s %s %s spawns=%d tokens=%s" % (
+            date, run_id, kind, route_name(rmap["kinds"][kind]["route"]),
+            "fail" if group["failed"] else "pass", group["count"], tokens)
+        if group["reasons"]:
+            line += " — " + "; ".join(group["reasons"])
+        evidence.append(line + "\n")
+    if not os.path.isfile(log):
+        route_append(log, ROUTE_LOG_HEAD)
+    else:
+        with open(log, "rb") as f:
+            old = f.read()
+        if old and not old.endswith(b"\n"):
+            route_append(log, "\n")
+    route_append(log, "".join(evidence))
+
+    windows = route_windows(log)
+    moves = []
+    for kind in KINDS:
+        entry = rmap["kinds"][kind]
+        if entry["pinned"]:
+            continue
+        window = windows.get(kind, [])
+        fails = [run for run, outcome in window if outcome == "fail"]
+        if len(fails) >= raise_after:
+            to = route_raise(entry["route"])
+            why = "%d of %d runs failed (%s)" % (len(fails), len(window), ", ".join(fails))
+        elif len(window) >= lower_after and not fails:
+            to = route_lower(entry["route"])
+            why = "%d passes in a row (%s)" % (len(window), ", ".join(run for run, _ in window))
+        else:
+            continue
+        if to is None:
+            continue
+        risk = (max(entry["risk"][0], to[0]), max(entry["risk"][1], to[1]))
+        moves.append((kind, to, risk, "moved %s %s -> %s: %s" % (
+            kind, route_name(entry["route"]), route_name(to), why)))
+    if not moves:
+        return
+
+    if rmap["path"] == plugin:
+        # the first move: the project's copy of the plugin's map, without the weights only it sets
+        lines = [line for line in rmap["lines"] if route_words(line)[:1] != ["weight"]]
+        while lines and lines[-1].strip(" \t") == "":
+            lines.pop()
+    else:
+        lines = list(rmap["lines"])
+    for kind, to, risk, _ in moves:
+        for i, line in enumerate(lines):
+            if route_words(line)[:1] == [kind]:
+                lines[i] = route_rewrite(line, to, risk)
+                break
+    folder = os.path.dirname(project)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(project, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    route_append(log, "".join("- %s %s\n" % (date, text) for _, _, _, text in moves))
+    for _, _, _, text in moves:
+        print(text)
+
+
+def cmd_routereport(plugin, project, run_path):
+    rmap = route_require(plugin, project)
+    by_kind = route_spawns_by_kind(run_path)
+    if not by_kind:
+        print("no routed spawns")
+        return
+    strongest = 0
+    for entry in rmap["kinds"].values():
+        strongest = max(strongest, entry["route"][0], entry["risk"][0])
+    top_weight = rmap["weights"][MODELS[strongest]]
+    units, baseline, counted = 0, 0, 0
+    for kind in KINDS:
+        if kind not in by_kind:
+            continue
+        group = by_kind[kind]
+        routes = []
+        for model, effort, tokens in group["spawns"]:
+            name = "%s/%s" % (model, effort)
+            if name not in routes:
+                routes.append(name)
+            tier = route_tier(model)
+            if tokens is None or tier is None:
+                continue
+            counted += 1
+            units += tokens * rmap["weights"][MODELS[tier]]
+            baseline += tokens * top_weight
+        if group["unknown"] == group["count"]:
+            tokens = "tokens unknown"
+        elif group["unknown"]:
+            tokens = "%d tokens, %d spawn%s without a count" % (
+                group["tokens"], group["unknown"], "" if group["unknown"] == 1 else "s")
+        else:
+            tokens = "%d tokens" % group["tokens"]
+        print("%s: %d spawn%s at %s — %s" % (
+            kind, group["count"], "" if group["count"] == 1 else "s", ", ".join(routes), tokens))
+    if counted == 0:
+        print("saved: unknown (no token counts)")
+        return
+    print("cost: %d units against %d at %s" % (units, baseline, MODELS[strongest]))
+    if baseline == 0:
+        print("saved: 0%")
+        return
+    # rounded half up in whole numbers, so both runtimes print the same percent
+    print("saved: %d%%" % ((200 * (baseline - units) + baseline) // (2 * baseline)))
+
+
+def cmd_routeweights(plugin):
+    lines, _, weights, errors = route_parse(plugin, "weights")
+    if lines is not None:
+        for model in MODELS:
+            if model not in weights:
+                errors.append("routing map %s: missing weight for %s" % (plugin, model))
+    if errors:
+        for error in errors:
+            sys.stderr.write(error + "\n")
+        sys.exit(1)
+    for model in MODELS:
+        print("%s %d" % (model, weights[model]))
+
+
+# --- route hint (UserPromptSubmit hook) -------------------------------------
+# Reads the human's prompt, guesses its kind and risk with the word lists below, and prints that
+# kind's route as one JSON line for the mod that switches the session. Any error or unmet condition
+# ends silently: the hook must never block or break a prompt. The tables are identical in idleflow.js.
+# Prompt text is lower-cased and every character other than a-z and 0-9 becomes a space, so the
+# phrases are written that way ("people s data"); a phrase matches whole words only.
+
+HINT_CHAT = ("hi", "hello", "hey", "thanks", "thank you", "thx", "cheers", "good morning",
+             "good evening", "how are you", "status", "what s the status", "how is it going",
+             "how s it going", "are you done", "is it done", "where are we", "progress")
+HINT_CHAT_MAX_WORDS = 8
+HINT_RISK_ONLY_KIND = "build"  # a risk word with no kind word still reads as work
+HINT_KINDS = (
+    ("search", ("find", "where is", "where are", "where do", "locate", "search", "grep", "look for",
+                "which file", "which files", "list all", "show me where")),
+    ("check", ("check", "verify", "validate", "confirm", "lint", "typecheck", "run the tests",
+               "run tests", "does it work", "do the tests pass", "is it passing", "still pass")),
+    ("mechanical", ("rename", "reformat", "format", "bump", "typo", "typos", "move", "sort",
+                    "indent", "regenerate", "replace all", "find and replace", "update the version")),
+    ("research", ("research", "compare", "investigate", "evaluate", "alternatives", "which library",
+                  "best way", "pros and cons", "look into", "explore", "survey", "benchmark", "why does",
+                  "why is")),
+    ("write", ("write up", "document", "documentation", "docs", "readme", "changelog",
+               "release notes", "explain", "summary", "summarise", "summarize", "draft", "blog",
+               "email", "announcement", "description")),
+    ("build", ("implement", "build", "add", "create", "fix", "bug", "feature", "refactor", "function",
+               "endpoint", "component", "support", "integrate", "handle", "write a", "make it")),
+    ("plan", ("plan", "design", "architecture", "architect", "approach", "strategy", "roadmap", "spec",
+              "break down", "how should we", "how should i", "trade off", "tradeoff", "tradeoffs",
+              "decide")),
+    ("review", ("review", "audit", "critique", "look over", "feedback on", "code review",
+                "pull request", "diff", "sanity check")),
+)
+HINT_RISKS = (
+    ("money", ("payment", "payments", "billing", "invoice", "invoices", "refund", "refunds",
+               "pricing", "price", "prices", "stripe", "paypal", "subscription", "subscriptions",
+               "checkout", "payout", "payouts", "money", "wallet", "bank", "transaction",
+               "transactions", "tax", "ledger", "credit card", "charge the", "charges")),
+    ("security", ("security", "auth", "authentication", "authorization", "login", "password",
+                  "passwords", "secret", "secrets", "api key", "api keys", "access token",
+                  "refresh token", "credentials", "encryption", "encrypt", "decrypt", "permission",
+                  "permissions", "oauth", "jwt", "csrf", "xss", "sql injection", "vulnerability",
+                  "cve", "2fa", "mfa", "sso", "tls", "ssl", "certificate")),
+    ("data loss", ("drop table", "drop", "delete", "deleting", "destroy", "drop database", "drop column", "truncate", "migration", "migrations",
+                   "migrate", "wipe", "purge", "backup", "backups", "restore", "data loss",
+                   "delete data", "delete the database", "delete records", "delete rows",
+                   "delete users", "production data", "prod data", "rm rf")),
+    ("other people's data", ("personal data", "pii", "gdpr", "ccpa", "hipaa", "user data",
+                             "customer data", "customers data", "people s data", "privacy",
+                             "email addresses", "phone numbers", "medical", "health records",
+                             "patient", "patients")),
+    ("irreversible", ("irreversible", "production", "prod", "cannot be undone", "can t be undone", "permanent",
+                      "permanently", "force push", "reset hard", "deploy", "deploy to production",
+                      "go live", "publish", "send emails", "send email", "notify users",
+                      "mass email", "revoke", "rotate keys")),
+)
+def hint_text(prompt):
+    """The prompt lower-cased, with every run of characters other than a-z and 0-9 one space,
+    and a space at each end, so " <phrase> " finds whole words."""
+    out = []
+    for ch in prompt.lower():
+        out.append(ch if ("a" <= ch <= "z" or "0" <= ch <= "9") else " ")
+    return " " + re.sub(r" +", " ", "".join(out)).strip(" ") + " "
+
+
+def hint_hits(text, phrases):
+    count = 0
+    for phrase in phrases:
+        if " " + phrase + " " in text:
+            count += 1
+    return count
+
+
+def hint_classify(prompt):
+    """(kind, risk class or None), or None when nothing in the prompt says what kind it is
+    and nothing in it carries a risk."""
+    text = hint_text(prompt)
+    risk = None
+    for name, phrases in HINT_RISKS:
+        if hint_hits(text, phrases):
+            risk = name
+            break
+    best, best_hits = None, 0
+    for kind, phrases in HINT_KINDS:
+        hits = hint_hits(text, phrases)
+        if hits > best_hits:
+            best, best_hits = kind, hits
+    words = len(text.strip(" ").split(" ")) if text.strip(" ") else 0
+    if best is None and words <= HINT_CHAT_MAX_WORDS and hint_hits(text, HINT_CHAT):
+        best = "chat"
+    if best is None and risk is not None:
+        best = HINT_RISK_ONLY_KIND
+    if best is None:
+        return None
+    return best, risk
+
+
+def hint_conf(path):
+    """KEY=VALUE pairs of an idleflow.conf, read as text and never run."""
+    values = {}
+    for line in route_text_lines(path):
+        line = line.strip(" \t")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip(" \t")
+        if key.startswith("export "):
+            key = key[len("export "):].strip(" \t")
+        value = value.strip(" \t")
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip(" \t")
+        values[key] = value
+    return values
+
+
+def hint_route(payload, plugin_root):
+    """The route for this prompt as an ordered dict of fields, or None."""
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str) or prompt.lstrip(" \t\r\n").startswith("/"):
+        return None
+    cwd = payload.get("cwd") or os.getcwd()
+    if not isinstance(cwd, str):
+        return None
+    root = repo_root(win_path(cwd))
+    if root is None:
+        return None
+    conf = os.path.join(root, ".idleflow", "idleflow.conf")
+    if not os.path.isfile(conf) or hint_conf(conf).get("ROUTING") != "on":
+        return None
+    rmap = route_load(os.path.join(plugin_root, "config", "routing.conf"),
+                      os.path.join(root, ".idleflow", "routing.conf"))
+    if rmap["errors"]:
+        return None
+    found = hint_classify(prompt)
+    if found is None:
+        return None
+    kind, risk = found
+    entry = rmap["kinds"][kind]
+    route = entry["risk"] if risk else entry["route"]
+    return {"kind": kind, "risk": "high" if risk else "low", "class": risk or "",
+            "model": MODELS[route[0]], "effort": EFFORTS[route[1]], "pinned": entry["pinned"]}
+
+
+def cmd_routehint(plugin_root):
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        if not isinstance(payload, dict):
+            sys.exit(0)
+        route = hint_route(payload, plugin_root)
+        if route is None:
+            sys.exit(0)
+        print(json.dumps(route, ensure_ascii=False, separators=(",", ":")))
+    except Exception:
+        sys.exit(0)
+
+
 def main(argv):
     # -I (isolated mode) ignores PYTHONUTF8, so on Windows stdout/stderr would be cp1252
     # and a BLOCKED message with a non-ASCII filename would come out garbled. Lines end in \n
@@ -1056,6 +1645,8 @@ def main(argv):
         "get": cmd_get, "set": cmd_set, "inc": cmd_inc, "finish": cmd_finish,
         "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
+        "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
+        "routeweights": cmd_routeweights, "routehint": cmd_routehint,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)

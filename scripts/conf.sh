@@ -50,6 +50,9 @@ idleflow_conf_valid() {
     MAX_IMPLEMENTERS|SIZE_M_IMPLEMENTERS) _idleflow_number_in "$2" 1 8 ;;
     DEBATE_ROUNDS) _idleflow_number_in "$2" 1 2 ;;
     MAX_RETRIES) _idleflow_number_in "$2" 0 3 ;;
+    ROUTING) case "$2" in on|off) ;; *) return 1;; esac ;;
+    ROUTE_RAISE_AFTER) _idleflow_number_in "$2" 1 10 ;;
+    ROUTE_LOWER_AFTER) _idleflow_number_in "$2" 2 50 ;;
     SLOW_GATE_SECONDS) _idleflow_number_in "$2" 1 86400 ;;
     SERVICES_START_SECONDS) _idleflow_number_in "$2" 1 300 ;;
     PORT_BASE) _idleflow_number_in "$2" 1024 62535 ;;
