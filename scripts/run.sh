@@ -60,8 +60,9 @@
 #                                            reviews: counts it (a retry for rebuild, exit 4 when none is left; a fix
 #                                            otherwise; exit 5 while a round is still fixing) and records the head it
 #                                            starts from; tasks.<id>.round.state is fixing
-#   run.sh round <task-id> --review        -> the round's fix is done: moves its rejecting reviews aside for the
-#                                            reviewers to run again; tasks.<id>.round.state is reviewing
+#   run.sh round <task-id> --review        -> the round's fix is done: moves aside every review that must run
+#                                            again (the rejecting ones; after an edit, those rereview says run;
+#                                            after a rebuild, all); tasks.<id>.round.state is reviewing
 #   run.sh rereview <task-id> --start     -> records the task's head before a fix round
 #   run.sh rereview <task-id>             -> after the fix round, one line per reviewer: `run <kind> — <why>` or `keep
 #                                            <kind> — ...` (its approval stands, recorded in tasks.<id>.kept_reviews)
@@ -355,6 +356,15 @@ rejecting_reviews() {
   done
   return 0
 }
+# The reviews `round --review` recorded in tasks.<id>.round.aside go aside, then the round is reviewing.
+# The list is written before any file moves, so a stop part way is finished from it, with no worktree.
+review_aside() {
+  local k
+  for k in $(idleflow_rt get "$ACTIVE/run.json" "tasks.$1.round.aside" 2>/dev/null || true); do
+    [ ! -f "$ACTIVE/review/$1-$k.md" ] || bash "$0" keep --move "review/$1-$k.md" >/dev/null
+  done
+  idleflow_rt set "$ACTIVE/run.json" "tasks.$1.round.state" '"reviewing"'
+}
 # Before a rebase rewrites a rejected task's commits: its gate result and approvals go, and the
 # rejections stay, since their findings are what the task's next round still answers.
 approvals_aside() { # approvals_aside <task-id> <rejecting_reviews output>
@@ -410,6 +420,8 @@ resume_task() {
   case "$base" in ""|null) return 0;; esac
   "${G[@]}" merge-base --is-ancestor "$base" "$br" 2>/dev/null || { echo "its branch no longer starts from its base"; return 0; }
   [ "$("${G[@]}" rev-list --count "$base..$br")" -gt 0 ] || return 0
+  # an interrupted `round --review` is finished first: the reviews it recorded go aside
+  [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != moving ] || review_aside "$tid"
   # a rejection is not the end of a build: step 7 answers it with a round on the same commits
   rej="$(rejecting_reviews "$tid")"
   head="$("${G[@]}" rev-parse HEAD)"
@@ -450,11 +462,15 @@ resume_task() {
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" null
   fi
   if [ -n "$rej" ]; then
-    # a round still fixing goes on as that round, counted once; a rejection found while no round is
-    # fixing waits for step 7 to choose its round
+    # a round still fixing goes on as that round, counted once; one whose reviewers were running again
+    # goes on with the reviewers that have not run, so step 7 judges every review of the fix together;
+    # a rejection found while no round is under way waits for step 7 to choose its round
     round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
-    if [ "$round" = fixing ]; then echo fix; else echo remedy; fi
-    return 0
+    case "$round" in
+      fixing) echo fix; return 0;;
+      reviewing) ;;
+      *) echo remedy; return 0;;
+    esac
   fi
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
@@ -2228,13 +2244,25 @@ JSON
     state="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     rej="$(rejecting_reviews "$tid")"
     if [ "$kind" = --review ]; then
-      # the files go first and the state after, so a stop between them is finished by running it again
-      [ "$state" = fixing ] || { echo "round --review: $tid has no round fixing" >&2; exit 1; }
-      for k in $rej; do bash "$0" keep --move "review/$tid-$k.md" >/dev/null; done
-      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round.state" '"reviewing"'
-      echo "round: $tid's fix is done; reviews moved aside:${rej:+ }${rej% }"; exit 0
+      [ "$state" = fixing ] || [ "$state" = moving ] || { echo "round --review: $tid has no round fixing" >&2; exit 1; }
+      if [ "$state" = fixing ]; then
+        # what runs again: the rejecting reviews; after an edit, every reviewer rereview says to run (all
+        # of them when it cannot tell); after a rebuild, every review, since none saw the rebuilt code
+        aside="$rej"
+        case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true)" in
+          rebuild) aside="correct conform design api security ux";;
+          edit)
+            if rr="$(bash "$0" rereview "$tid" 2>/dev/null)"; then
+              aside="$aside $(printf '%s\n' "$rr" | awk '$1 == "run" { printf "%s ", $2 }')"
+            else aside="correct conform design api security ux"; fi;;
+        esac
+        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round.aside" "$(json_str "$aside")"
+        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round.state" '"moving"'
+      fi
+      review_aside "$tid"
+      echo "round: $tid's fix is done; reviews moved aside: $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.aside" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"; exit 0
     fi
-    [ "$state" != fixing ] || { echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5; }
+    [ "$state" != fixing ] && [ "$state" != moving ] || { echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5; }
     [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
     p="$(wt_path "$tid")"
     [ -d "$p" ] || { echo "round: $tid has no worktree to fix in" >&2; exit 1; }
@@ -2242,12 +2270,15 @@ JSON
       n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
       case "$n" in ''|*[!0-9]*) n=0;; esac
       [ "$n" -lt "${MAX_RETRIES:-1}" ] || { echo "round: $tid has used its $n of MAX_RETRIES (${MAX_RETRIES:-1}) retries" >&2; exit 4; }
+    fi
+    # the round is recorded before it is counted: a stop between the two counts one round too few, never two
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\"}"
+    if [ "$kind" = rebuild ]; then
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.retries" 1; idleflow_rt inc "$ACTIVE/run.json" retries 1
     else
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.fixes" 1; idleflow_rt inc "$ACTIVE/run.json" fixes 1
     fi
-    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
-    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\"}"
     echo "round: $kind for $tid, answering: ${rej% }"
     ;;
   rereview)
