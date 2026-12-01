@@ -361,7 +361,9 @@ rejecting_reviews() {
 review_aside() {
   local k
   for k in $(idleflow_rt get "$ACTIVE/run.json" "tasks.$1.round.aside" 2>/dev/null || true); do
-    [ ! -f "$ACTIVE/review/$1-$k.md" ] || bash "$0" keep --move "review/$1-$k.md" >/dev/null
+    # a review that could not go aside would stand for code it never saw: stop, still moving
+    [ ! -f "$ACTIVE/review/$1-$k.md" ] || bash "$0" keep --move "review/$1-$k.md" >/dev/null ||
+      { echo "round --review: review/$1-$k.md could not be moved aside; run it again" >&2; exit 1; }
   done
   idleflow_rt set "$ACTIVE/run.json" "tasks.$1.round.state" '"reviewing"'
 }
@@ -468,10 +470,12 @@ resume_task() {
     round="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     case "$round" in
       fixing) echo fix; return 0;;
-      reviewing) ;;
+      reviewing) echo gate; return 0;;
       *) echo remedy; return 0;;
     esac
   fi
+  # a round whose reviewers were running again: its fix was done before --review, whatever the report says
+  [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != reviewing ] || { echo gate; return 0; }
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
   else
