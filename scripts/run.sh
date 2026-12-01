@@ -3640,6 +3640,8 @@ Task: $tid")
       learn)
         id="$(active_id)"
         [ "${ROUTING:-off}" = on ] || { echo "routing: off"; exit 0; }
+        # the folder is committed: a clone may hold it as a link to somewhere outside the repo
+        [ ! -L "$IDLE" ] || { echo "route learn: .idleflow is a link; nothing was written" >&2; exit 1; }
         idleflow_rt routelearn "$(native_path "$ROUTING_PLUGIN_MAP")" "$(native_path "$(routing_project_map)")" "$(native_path "$(routing_log)")" \
           "$(native_path "$ACTIVE/run.json")" "$id" "$(date '+%Y-%m-%d')" "${ROUTE_RAISE_AFTER:-2}" "${ROUTE_LOWER_AFTER:-5}"
         ;;

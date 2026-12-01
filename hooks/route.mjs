@@ -62,6 +62,7 @@ function newState() {
     routedModel: null, // the model the last routed turn ran on
     supported: null,
     toldOld: false,
+    commandNext: false, // a slash command ran: the next main turn is its own
   };
 }
 
@@ -126,7 +127,11 @@ export const register = (on) => {
         // the session's model moved without us: the human chose it
         if (st.sessionModel !== null && current !== st.sessionModel) st.humanPicked = true;
         st.sessionModel = current;
-        const route = text === undefined ? UNPLACED : await routeOf($, st, text);
+        // a slash command runs on the session's own model and effort: a command such as a feature
+        // run orchestrates and decides, and is never sent down on the last message's cheap route
+        const command = st.commandNext || (text !== undefined && text.trimStart().startsWith('/'));
+        st.commandNext = false;
+        const route = command ? null : text === undefined ? UNPLACED : await routeOf($, st, text);
         if (route === UNPLACED) {
           // a continuation, or a message the classifier cannot place: the turn goes on as the last
           // routed one did, so its cache is not dropped for a model the saving does not justify
@@ -169,6 +174,7 @@ export const register = (on) => {
       st.humanPicked = true;
       st.lastDecided = null;
     }
+    st.commandNext = true;
     return next(e);
   });
 
