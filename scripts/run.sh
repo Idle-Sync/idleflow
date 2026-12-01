@@ -1610,6 +1610,8 @@ vocab_check() { # vocab_check <vocabulary file> <file>...
 # matches inside a longer one.
 lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words in $LESSON_WORDS
   local fold=""; command -v cygpath >/dev/null 2>&1 && fold=1
+  # the typographic quotes in the program are characters it matches, not shell quoting
+  # shellcheck disable=SC1112
   awk -v mode="$1" -v words="${LESSON_WORDS:-}" -v all="${LESSON_ALL:-}" -v fold="$fold" -v pf="$3" '
     function rx(g,   r, i, c) {
       r = ""
