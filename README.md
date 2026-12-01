@@ -182,8 +182,8 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 `.idleflow/` (conventions, lessons, settings, declined suggestions), `progress.md` and the session notes
 are committed, so everyone who pulls plans with the same rules and lessons. What would otherwise collide:
 
-- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`
-  and `.idleflow/suggestions.md`, so two people's new lines merge instead of conflicting. The trade: when
+- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`,
+  `.idleflow/suggestions.md`, the time log and the learning log, so two people's new lines merge instead of conflicting. The trade: when
   both edit the same lines (two people ticking neighbouring milestone boxes), union keeps both versions;
   the doctor reports a milestone item listed twice so one line can be kept.
 - **Session notes.** Named `s_<YYYYMMDD-HHMM>-<author>.md` (`run.sh session-name`), never by a running

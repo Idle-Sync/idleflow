@@ -67,6 +67,7 @@ bash "$RUN" update-check             # one line when a newer idleflow is out, no
 bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current or offline
 bash "$RUN" conf                     # note every value; you pass them to agents
 ID=$(bash "$RUN" new "<short-slug-from-issue>")
+bash "$RUN" set learning '"<mode>"'  # only when $ARGUMENTS starts with a line learning: <mode>
 bash "$RUN" modes                    # add --asking <mode> and --care <mode> when the human named one for this run
 LESSONS=$(bash "$RUN" path lessons)  # .idleflow/lessons.md, or docs/lessons.md under lessons_in: docs
 ```
@@ -249,7 +250,7 @@ Under `asking: pair`, the run's last checkpoint comes once the verification pass
 
 `NOTE=$(bash "$RUN" session-name)` when `docs: yes`. First decide the release tag: if `CLAUDE.md` says `releases: github-tagged` and this run completes a milestone (every box under it in `progress.md` "Milestones" is ticked, or is one this run's merged tasks make true), propose `vX.Y.Z` by the rule in `CLAUDE.md` "Releases". Spawn `idleflow:retro` with the run folder path, the time log path, the plugin's `templates/time-log.md` path, the `$NOTE` path, the `$LESSONS` path, the progress and index paths and the sessions folder (`bash "$RUN" path progress|index|sessions`) and `index_rewrite` from conventions, the output of `bash "$RUN" conf`, the `docs:` value and that tag when there is one, `Vocabulary: <path>` as **Vocabulary** says, and `Unseen UI checks: <n>` when `bash "$RUN" unseen` prints n lines. When `docs: yes` it also writes the session note and updates `progress.md` and `index.md`, and commits them. **Plugin gaps**, before every `finish` in this run (`done`, `needs-human`, or any other status), after the retro has run when it runs: read `.idleflow/runs/active/gaps.md` if it exists, plus any gap you hit yourself. If there are lines, list them and ask once with AskUserQuestion: **Report them to Idle-Sync/idleflow** / **Not now**. On yes, read `${CLAUDE_PLUGIN_ROOT}/commands/plugin-feedback.md` and follow its batch mode with the lines and the run id; it opens the issues from the human's GitHub account and asks nothing further. Never open an issue without that answer.
 
-Under `learning: teach`, write and commit the learning note now (`procedures/learning.md`, "Teach").
+Under `learning: teach`, write and commit the learning note now (`procedures/learning.md`, "Teach"), then run the vocabulary check (**Vocabulary**) over the retro's and the note's commits.
 
 Then remove worktrees: `bash "$RUN" wt list` → `bash "$RUN" wt rm <id>` each. Collect the `unverified:` entries (step 7, "Reporting them"), what `bash "$RUN" get services_started` prints (step 0, "The services the tests need") and the entries of `after-merge.md` (step 8) for the final message now: `finish` moves `.idleflow/runs/active/` to `.idleflow/runs/<id>/`. Then `bash "$RUN" finish done`.
 
