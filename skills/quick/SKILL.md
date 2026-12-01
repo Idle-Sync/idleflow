@@ -62,4 +62,4 @@ As `procedures/quick.md` **Spike it** says. On **Build it**, go to step 6 with `
 
 ## 7. The trail
 
-As `procedures/quick.md` **The trail** says. Under `asking: autopilot`, first every choice made for the human (the `(autopilot)` lines of `decisions.md`). For a build: the branch and how to bring it in (`git switch <the branch the run started from> && git merge idleflow/<run id>/blitz`), one line saying correctness and structure come later, each debt entry in one line, and `/idleflow:feature <the ask>` as the command that gives the change the full pipeline.
+As `procedures/quick.md` **The trail** says. First every choice made for a human who was not there (`bash "$RUN" decided --list <run id>`, which reads the run wherever it is), each with its reason and the options it turned down. For a build: the branch and how to bring it in (`git switch <the branch the run started from> && git merge idleflow/<run id>/blitz`), one line saying correctness and structure come later, each debt entry in one line, and `/idleflow:feature <the ask>` as the command that gives the change the full pipeline.

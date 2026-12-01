@@ -25,7 +25,7 @@ The committed files are the team's shared record; `.idleflow/runs/` holds only t
 - **In progress.** `.idleflow/runs/active/run.json` in this clone (id, `by`, status, tasks not yet approved). Teammates' active runs are not visible from here; say so once when the log shows more than one author.
 - **Next.** The "Next" list of the newest note in `docs/sessions/` by name, and the latest "next" bullet in `progress.md`.
 - **Debt.** The `## ` entries of the debt file (`bash "$RUN" path debt`), what blitz runs skipped or let through: each heading and its `where:`.
-- **Waiting on a human.** Runs in `.idleflow/runs/log.jsonl` with status `needs-human` newer than the last `done`; the `fail`, `warn` and `suggest` lines of `bash "$RUN" doctor` (count them, name the `fail` ones); `bash "$RUN" behind` when it prints a number.
+- **Waiting on a human.** Runs in `.idleflow/runs/log.jsonl` with status `needs-human` newer than the last `done`; the decisions made for a human not present in the runs this report covers (`bash "$RUN" decided --list <their run ids>`); the `fail`, `warn` and `suggest` lines of `bash "$RUN" doctor` (count them, name the `fail` ones); `bash "$RUN" behind` when it prints a number.
 
 ## Report
 
@@ -36,6 +36,6 @@ In this order, short, paths and names rather than prose:
 3. **In progress**: the active run in this clone, or `none here`.
 4. **Next**: the first three items of the newest handoff, in its order.
 5. **Debt**: `<n> open entries` and one line each, `<heading> — <where>`, or `none`.
-6. **Waiting on a human**: needs-human runs with their reason and `/idleflow:feature resume <run id>` to go on with them, doctor problems, commits to pull.
+6. **Waiting on a human**: needs-human runs with their reason and `/idleflow:feature resume <run id>` to go on with them, each decision made for a human not present with its reason and what it turned down, doctor problems, commits to pull.
 
 When the focus names a milestone or a human, filter every section to it. End with one line: `Milestone <n>: <ticked>/<total>; <N> people active in <days> days.`

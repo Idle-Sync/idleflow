@@ -382,6 +382,13 @@ check "findings reads the security reviewer's findings" 'bash "$RUN" findings T1
 printf '### U1. The save button gives no sign it worked   severity: major\n' > .idleflow/runs/active/review/T1-2-ux.md
 check "findings reads the UX reviewer's findings" 'bash "$RUN" findings T1-2 | has -xF "T1-2: U1. The save button gives no sign it worked   severity: major (review/T1-2-ux.md)"'
 rm .idleflow/runs/active/review/T1-2-ux.md
+check "unseen is empty while every screen was seen" '[ -z "$(bash "$RUN" unseen)" ]'
+printf 'task: T7\nverdict: approve\nscreenshots: not taken (no approved preview)\nunverified:\n- lobby layout at 390 px — tool: no approved preview\n\n  - lobby sheet placement — tool: no approved preview\n- lobby save — environment: the API is down — connection refused\nchecks_run: none (read only)\n- not an entry — tool: x\n' > .idleflow/runs/active/review/T7-design.md
+printf 'unverified:\n- an older review — tool: no approved preview\n' > .idleflow/runs/active/review/T7-design.1.md
+printf 'unverified: - A3 — tool: no approved preview\n' > .idleflow/runs/active/review/merged-design.md
+us="$(bash "$RUN" unseen)"
+check "unseen lists the tool entries of current design reviews, one line each, and nothing else" '[ "$(echo "$us" | wc -l | tr -d " ")" = 3 ] && echo "$us" | has -xF "T7: lobby layout at 390 px — tool: no approved preview (review/T7-design.md)" && echo "$us" | has -xF "merged: A3 — tool: no approved preview (review/merged-design.md)" && ! echo "$us" | has "environment\|older\|not an entry"'
+rm .idleflow/runs/active/review/T7-design.md .idleflow/runs/active/review/T7-design.1.md .idleflow/runs/active/review/merged-design.md
 rm .idleflow/runs/active/review/T1-correct.md .idleflow/runs/active/review/T1-correct.1.md .idleflow/runs/active/review/T10-conform.md .idleflow/runs/active/review/T1-ui-conform.md .idleflow/runs/active/review/T1-2-design.md .idleflow/runs/active/review/T1-2-api.md .idleflow/runs/active/review/T1-2-security.md
 
 echo "--- merge, then a second group gates against its own base"
@@ -1111,6 +1118,55 @@ doc="$(bash "$RUN" doctor 2>/dev/null)"
 check "doctor shows hook advice without a fix it would apply" 'echo "$doc" | has "^suggest fit hooks: .*idleflow never edits hooks"'
 bash "$RUN" custom unset SLOW_GATE_SECONDS >/dev/null; rm -rf .husky; git checkout -q HEAD~1 -- src/keep.py 2>/dev/null || true
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+
+echo "--- the group's gate"
+cp .idleflow/conventions.md "$d-conv.bak"
+printf 'gate: if [ -f "$MAIN/gg-broken" ]; then echo "the machine is broken"; exit 1; fi; if [ -f ga.txt ] && [ -f gb.txt ]; then echo "ga and gb break each other"; exit 1; fi\n' >> .idleflow/conventions.md
+git add .idleflow/conventions.md && commit -q -m "group gate"; bash "$RUN" approve gate >/dev/null
+bash "$RUN" new group-gate >/dev/null 2>&1
+gg_task() { # gg_task <task-id> <file> <text>: a task that adds one file, committed and approved
+  ggw="$(bash "$RUN" wt add "$1" 2>/dev/null)"
+  ( cd "$ggw" && printf '%s\n' "$3" > "$2" && git add "$2" && git -c user.name=t -c user.email=t@t commit -qm "add $2" )
+  bash "$RUN" approved "$1" >/dev/null
+}
+gg_task T1 ga.txt a; gg_task T2 gb.txt b; gg_task T3 gc.txt c; gg_task T4 ga.txt other
+ggwt="$(dirname "$ggw")/_group-gate"; gghead="$(git rev-parse HEAD)"; ggst="$(git status --porcelain --untracked-files=no)"; gghooks="$(git rev-parse --git-path hooks)"
+mkdir -p "$gghooks"; for h in commit-msg pre-merge-commit pre-commit; do printf '#!/bin/sh\nexit 1\n' > "$gghooks/$h"; chmod +x "$gghooks/$h"; done
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?
+rm -f "$gghooks/commit-msg" "$gghooks/pre-merge-commit" "$gghooks/pre-commit"
+check "tasks that pass the gate together pass the group gate, past the commit hooks, and its worktree is removed" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: T1 T3 pass gate together" && [ ! -d "$ggwt" ] && [ "$(git rev-parse HEAD)" = "$gghead" ] && [ "$(git status --porcelain --untracked-files=no)" = "$ggst" ]'
+out="$(bash "$RUN" group-gate T1 T2 T3 2>/dev/null)"; rc=$?
+check "a group failing together names the first task whose merge breaks the gate, with its log" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T2 fails gate with the tasks before it" && echo "$out" | has "ga and gb break each other" && grep -q "ga and gb break each other" .idleflow/runs/active/repo-gate-group-T2.log && [ ! -d "$ggwt" ]'
+out="$(bash "$RUN" group-gate T3 T2 T1 2>/dev/null)"; rc=$?
+check "the task named is the one merged last of the two, in the order given" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate with the tasks before it"'
+err="$(bash "$RUN" group-gate T1 T4 2>&1 >/dev/null)"; rc=$?
+check "tasks that conflict exit 3 and name both, and the worktree is removed" '[ "$rc" = 3 ] && echo "$err" | has "^group-gate: CONFLICT: T4 does not merge with T1" && [ ! -d "$ggwt" ] && [ "$(git status --porcelain --untracked-files=no)" = "$ggst" ]'
+out="$(bash "$RUN" group-gate T1 2>/dev/null)"; rc=$?
+check "a group of one task is skipped" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the group has one task"'
+bash "$RUN" wt add T5 >/dev/null 2>&1
+err="$(bash "$RUN" group-gate T1 T5 2>&1 >/dev/null)"; rc=$?
+check "a task not approved at a commit is refused (exit 4)" '[ "$rc" = 4 ] && echo "$err" | has "^group-gate: T5 is not approved at a commit"'
+bash "$RUN" set baseline_red true
+out="$(bash "$RUN" group-gate T1 T2 2>/dev/null)"; rc=$?
+check "a base that already fails the gate skips the group gate" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the gate already fails on the base"'
+bash "$RUN" set baseline_red null; git config --local --unset idleflow.approved-gate
+bash "$RUN" group-gate T1 T2 >/dev/null 2>&1; rc=$?
+check "an unapproved gate never runs for a group (exit 7)" '[ "$rc" = 7 ]'
+bash "$RUN" approve gate >/dev/null; : > gg-broken
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?; rm -f gg-broken
+check "a first task failing alone on its own base is told apart from a task the group breaks" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate here on its own" && echo "$out" | has "the machine is broken"'
+printf 'b\n' > gb.txt; git add gb.txt && commit -q -m "main gets gb"
+out="$(bash "$RUN" group-gate T1 T3 2>/dev/null)"; rc=$?
+check "a first task broken by what merged since its base is named for a rebuild, not as the machine" '[ "$rc" = 1 ] && echo "$out" | has "^group-gate: T1 fails gate on the main checkout, which moved past its base" && [ ! -d "$ggwt" ]'
+git rm -q gb.txt && commit -q -m "main drops gb"
+for t in T1 T2 T3 T4 T5; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done; bash "$RUN" finish "done" >/dev/null
+printf 'gate_runs: once\n' >> .idleflow/conventions.md; git add .idleflow/conventions.md && commit -q -m "gate once"
+bash "$RUN" new group-gate-once >/dev/null 2>&1
+out="$(bash "$RUN" group-gate T1 T2 2>/dev/null)"; rc=$?
+check "under gate_runs: once the group gate runs gate_quick, and skips when there is none" '[ "$rc" = 0 ] && echo "$out" | has "^group-gate: skipped, the run has no gate_quick"'
+bash "$RUN" finish "done" >/dev/null
+cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+check "a group of two or more is gated together before it merges, and a task relying on a change of another goes to a later group" 'grep -q "bash \"\$RUN\" group-gate <task-id>\.\.\." "$HERE/../commands/feature.md" && grep -q "fails gate with the tasks before it" "$HERE/../commands/feature.md" && grep -q "^1b\. \*\*A task that relies on another task.s change goes to a later group\.\*\*" "$HERE/../agents/planner.md"'
 if [ "$py_ok" = yes ]; then
   cp .idleflow/conventions.md "$d-conv.bak"
   printf 'gate: python3 -I show_m.py\n' >> .idleflow/conventions.md
@@ -1820,6 +1876,16 @@ check "detect works before the first commit" '[ "$det_rc" = 0 ] && echo "$det" |
 check "doctor works before the first commit" '(cd "$f" && bash "$RUN" doctor >/dev/null 2>&1)'
 mkdir -p "$f/db/migrations"; det_m="$(cd "$f" && bash "$RUN" detect)"
 check "a repo with migrations is told its preview should start the worktree's whole stack" 'echo "$det_m" | has -F "and the repo has migrations" && echo "$det_m" | has -F "\$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB" && ! echo "$det" | has -F "and the repo has migrations"'
+fj="$(mktemp -d)"; ( cd "$fj" && git init -q && printf 'dev:\n\tvite\n' > justfile )
+det_j="$(cd "$fj" && bash "$RUN" detect)"; rm -rf "$fj"
+check "detect suggests a preview from a justfile dev recipe" 'echo "$det_j" | has "^suggest preview: just dev —"'
+fj="$(mktemp -d)"; ( cd "$fj" && git init -q && printf 'dev:\n\tvite\n' > justfile && printf '{"scripts":{"dev":"vite"}}' > package.json )
+det_j="$(cd "$fj" && bash "$RUN" detect)"; rm -rf "$fj"
+fj2="$(mktemp -d)"; ( cd "$fj2" && git init -q && printf 'dev:=1\nPORT ?= 1\n' > Makefile )
+det_j2="$(cd "$fj2" && bash "$RUN" detect)"; rm -rf "$fj2"
+check "a make assignment is not taken for a target" '! echo "$det_j2" | has "^suggest preview:"'
+check "detect suggests one preview when package.json and a justfile both have one" '[ "$(echo "$det_j" | grep -c "^suggest preview:")" = 1 ] && echo "$det_j" | has "^suggest preview: npm run dev —"'
+check "a UI run asks for a preview before it builds, and the run reports what nobody saw rendered" 'grep -q "^\*\*A preview for a UI run\*\*, before R6" "$HERE/../commands/feature.md" && grep -q "\*\*Build without seeing it\*\*" "$HERE/../commands/feature.md" && grep -q "UI checks were never seen rendered" "$HERE/../commands/feature.md" && grep -q "Unseen UI checks: <n>" "$HERE/../agents/retro.md" && grep -q "one entry per screen and item, so the run can count what nobody saw" "$HERE/../agents/review-design.md"'
 fv="$(mktemp -d)"; ( cd "$fv" && git init -q && printf '| use | means | never write |\n|---|---|---|\n| main checkout | the working tree of the repo | `main repo` |\n' > vocabulary.md && printf 'Open the main repo first, the main repo again.\n' > notes.md && git add vocabulary.md notes.md && git -c user.name=t -c user.email=t@example.invalid commit -q -m docs )
 docv="$(cd "$fv" && bash "$RUN" doctor 2>/dev/null)"
 check "the doctor reports docs that use a spelling the vocabulary file bans, and points to the backfill" 'echo "$docv" | has -F "warn vocab: 1 line(s) in the repo" && echo "$docv" | has -F "s Markdown use a spelling vocabulary.md bans | fix: /idleflow:vocab backfill"'
@@ -2180,6 +2246,26 @@ printf '# Claims\n' > "$lr/kit/claims.md"; rm -f "$lr/kit/video/font.woff2"
 (cd "$lr" && bash "$RUN" launch-check kit) > "$scratch/lc.out"; lrc=$?
 check "launch-check refuses a kit that lists no claims" '[ "$lrc" = 1 ] && has -xF "no claims: claims.md lists none" "$scratch/lc.out"'
 check "/idleflow:launch-video prepares a traced kit from the records and the running app, and publishes nothing" 'c="$HERE/../commands/launch-video.md"; w="$HERE/../agents/launch-writer.md"; pr="$HERE/../procedures/launch.md"; has -F "new --audit launch" "$c" && has -F "idleflow:launch-writer" "$c" && has -F "launch-check .idleflow/runs/active/launch" "$c" && has -F "Never post, publish, upload, push, tag or send anything" "$c" && has -F "preview main start" "$c" && has -F "**Showing something visual**" "$c" && has -F "Every claim is true of what shipped" "$pr" && has -F "Planned is never shipped" "$pr" && has -F "**Licences.**" "$pr" && has -F "the \`brag\` skill when the session lists it" "$pr" && has -F "X, LinkedIn, Hacker News, Product Hunt and Reddit" "$pr" && has -x "model: opus" "$w" && has -F "procedures/launch.md" "$w" && has -F "/idleflow:launch-video" "$HERE/../agents/tooling-advisor.md" && has -F "/idleflow:launch-video" "$HERE/../README.md"'
+
+# decisions made for a human who is not there: one tagged entry each, with the reason and what was turned down
+dr="$scratch/decidedfx"; mkdir -p "$dr" && git -C "$dr" init -q && git -C "$dr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+(cd "$dr" && bash "$RUN" new decided >/dev/null 2>&1)
+(cd "$dr" && bash "$RUN" decided "the design direction" "Quiet ledger" "the recommendation, and it fits the calm feel the brief asks" "Bold poster — louder than the brief" "Soft cards — the generic look") > "$scratch/dec.out"; drc=$?
+check "decided appends one tagged entry with its reason and every option turned down" '[ "$drc" = 0 ] && has -xF -- "- [AUTOMATED DECISIONS TAKEN BY AGENT] the design direction: Quiet ledger" "$dr/.idleflow/runs/active/decisions.md" && has -xF "  reason: the recommendation, and it fits the calm feel the brief asks" "$dr/.idleflow/runs/active/decisions.md" && has -xF "  skipped: Bold poster — louder than the brief; Soft cards — the generic look" "$dr/.idleflow/runs/active/decisions.md"'
+(cd "$dr" && bash "$RUN" decided "Q1" "default" "the plan assumption stands for a human not present") > /dev/null 2>&1; drc1=$?
+(cd "$dr" && bash "$RUN" decided "Q1" "default" "x" "no reason given") > /dev/null 2>&1; drc2=$?
+(cd "$dr" && bash "$RUN" decided "Q1" "" "x" "a typed answer — none was given") > /dev/null 2>&1; drc3=$?
+check "decided refuses an entry with no option turned down, an option without why, or no answer (exit 2)" '[ "$drc1" = 2 ] && [ "$drc2" = 2 ] && [ "$drc3" = 2 ] && [ "$(grep -c "AUTOMATED DECISIONS" "$dr/.idleflow/runs/active/decisions.md")" = 1 ]'
+(cd "$dr" && bash "$RUN" decided "Q2" "default" "two
+lines" "a typed answer — none was given" && bash "$RUN" decided --list active) > "$scratch/dec.out" 2>&1
+(cd "$dr" && bash "$RUN" decided --list ../x) > /dev/null 2>&1; drc4=$?
+(cd "$dr" && bash "$RUN" decided --list no-such-run) > /dev/null 2>&1; drc5=$?
+did="$(cd "$dr" && bash "$RUN" get id)"
+check "decided --list prints each entry of a run under its id with its reason and what it turned down, and refuses a path or an unknown run" '[ "$(grep -c "^$did: " "$scratch/dec.out")" = 2 ] && has -xF "$did: Q2: default" "$scratch/dec.out" && has -xF "  reason: two lines" "$scratch/dec.out" && [ "$drc4" = 2 ] && [ "$drc5" = 2 ]'
+printf 'Q9: default (human not present)\nthe tone: plain (autopilot)\n' >> "$dr/.idleflow/runs/active/decisions.md"
+(cd "$dr" && bash "$RUN" finish "done" >/dev/null 2>&1 && bash "$RUN" decided --list "$did") > "$scratch/dec.out" 2>&1
+check "after finish the run id still lists its decisions, and lines of the earlier format show as they are" '[ "$(grep -c "^$did: " "$scratch/dec.out")" = 4 ] && has -xF "$did: the tone: plain (autopilot)" "$scratch/dec.out" && has -xF "  reason: not recorded (an earlier format)" "$scratch/dec.out"'
+check "every decision made for a human not present is recorded one way, read back by the planner and shown at the end" 'has -F "**Deciding for a human who is not there.**" "$HERE/../procedures/talking.md" && has -F "**Deciding for a human who is not there** says" "$HERE/../procedures/modes.md" && ! grep -rqF "(autopilot)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && ! grep -rqF "(default, human not present)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && has -F "decided --list <run id>" "$HERE/../commands/feature.md" && has -F "decided --list <run id>" "$HERE/../skills/quick/SKILL.md" && has -F "[AUTOMATED DECISIONS TAKEN BY AGENT]" "$HERE/../agents/planner.md" && has -F "decided --list <their run ids>" "$HERE/../commands/endsession.md" && has -F "decided --list <their run ids>" "$HERE/../commands/progress.md"'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
