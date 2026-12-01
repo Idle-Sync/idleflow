@@ -21,6 +21,13 @@
 //   unowned <file> <task-id>                NUL-separated paths on stdin; prints those the task may not change
 //   outside <globs-json>                    NUL-separated paths on stdin; prints those no glob covers
 //   port-free <port>                        exit 0 when nothing on this machine listens on the TCP port, else 1
+//   routemap check <plugin-map> <project-map|->              validate the routing map in use; prints map: <path>, ok
+//   routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<model> <effort>[ pinned]"
+//   routelearn <plugin-map> <project-map> <log> <run.json> <run-id> <date> <raise-after> <lower-after>
+//                                           append the run's evidence to the routing log, move routes, print moves
+//   routereport <plugin-map> <project-map|-> <run.json>     per-kind spawns, routes, tokens; cost and saved %
+//   routeweights <plugin-map>               "<model> <weight>" per model, weakest first
+//   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -959,7 +966,588 @@ function cmdPortFree(port) {
     process.exit((await answers("127.0.0.1")) || (await answers("::1")) ? 1 : 0);
   })();
 }
-const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree };
+// --- routing -----------------------------------------------------------------
+// The routing map says which model and effort each kind of work runs at. A project's map replaces
+// the plugin's whole; weights (relative prices) come from the plugin's map only. Same in idleflow.py.
+
+const KINDS = ["chat", "search", "check", "mechanical", "research", "write", "build", "plan", "review"];
+const MODELS = ["haiku", "sonnet", "opus", "fable"];
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const ROUTE_LINE = "<kind> <model>/<effort> <risk model>/<risk effort> [pinned]";
+const ROUTE_KIND_LINE = /^([ \t]*[^ \t#]+[ \t]+)([^ \t#]+)([ \t]+)([^ \t#]+)([\s\S]*)$/;
+const EVIDENCE_LINE = /^- ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (pass|fail) spawns=/;
+const MOVED_LINE = /^- ([^ ]+) moved ([^ ]+) /;
+
+function routeTextLines(p) {
+  const lines = fs.readFileSync(p).toString("utf8").split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
+function routeWords(line) {
+  const content = line.split("#")[0].replace(/^[ \t]+|[ \t]+$/g, "");
+  if (content === "") return [];
+  return content.split(/[ \t]+/);
+}
+
+function isFilePath(p) {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// [model index, effort index], or the reason the word is not a route.
+function routeParseRoute(word) {
+  if (word.split("/").length !== 2) return `route '${word}' is not <model>/<effort>`;
+  const [model, effort] = word.split("/");
+  if (!MODELS.includes(model)) return `unknown model '${model}' (models: ${MODELS.join(" ")})`;
+  if (!EFFORTS.includes(effort)) return `unknown effort '${effort}' (efforts: ${EFFORTS.join(" ")})`;
+  return [MODELS.indexOf(model), EFFORTS.indexOf(effort)];
+}
+
+function routeName(route) {
+  return `${MODELS[route[0]]}/${EFFORTS[route[1]]}`;
+}
+
+// The reason a non-blank line is wrong, or null; records a good line in kinds or weights.
+// part is "plugin" (kind and weight lines), "map" (a project map: kind lines only) or "weights".
+function routeLineError(words, kinds, weights, part) {
+  if (words[0] === "weight") {
+    if (part === "map") return "weight lines belong in the plugin's map only";
+    if (words.length !== 3) return "expected weight <model> <whole number above 0>";
+    if (!MODELS.includes(words[1])) return `unknown model '${words[1]}' (models: ${MODELS.join(" ")})`;
+    if (!/^[1-9][0-9]*$/.test(words[2])) return `weight '${words[2]}' is not a whole number above 0`;
+    if (words[1] in weights) return `weight for ${words[1]} set twice`;
+    weights[words[1]] = parseInt(words[2], 10);
+    return null;
+  }
+  if (part === "weights") return null;
+  if (!KINDS.includes(words[0])) return `unknown kind '${words[0]}' (kinds: ${KINDS.join(" ")})`;
+  if (words.length !== 3 && words.length !== 4) return `expected ${ROUTE_LINE}`;
+  if (words.length === 4 && words[3] !== "pinned") return `unknown word '${words[3]}' after the routes (only pinned may follow them)`;
+  if (words[0] in kinds) return `kind ${words[0]} set twice (first on line ${kinds[words[0]].line})`;
+  const route = routeParseRoute(words[1]);
+  if (typeof route === "string") return route;
+  const risk = routeParseRoute(words[2]);
+  if (typeof risk === "string") return risk;
+  if (risk[0] < route[0] || risk[1] < route[1]) return `risk route ${words[2]} is below the route ${words[1]} in model or effort`;
+  kinds[words[0]] = { route, risk, pinned: words.length === 4, line: null };
+  return null;
+}
+
+// [lines or null when unreadable, kinds, weights, errors] of one map file.
+function routeParse(p, part) {
+  const kinds = {}, weights = {}, errors = [];
+  let lines;
+  try {
+    lines = routeTextLines(p);
+  } catch {
+    return [null, kinds, weights, [`routing map ${p}: cannot read it`]];
+  }
+  lines.forEach((line, i) => {
+    const words = routeWords(line);
+    if (!words.length) return;
+    const reason = routeLineError(words, kinds, weights, part);
+    if (reason !== null) errors.push(`routing map ${p} line ${i + 1}: ${reason}`);
+    else if (words[0] in kinds && kinds[words[0]].line === null) kinds[words[0]].line = i + 1;
+  });
+  return [lines, kinds, weights, errors];
+}
+
+// The map in use (the project's when it exists, else the plugin's), its weights from the
+// plugin's map, and every error found in either.
+function routeLoad(plugin, project) {
+  const p = project !== "-" && isFilePath(project) ? project : plugin;
+  let lines, kinds, weights, errors, pluginReadable, weightErrors;
+  if (p === plugin) {
+    [lines, kinds, weights, errors] = routeParse(plugin, "plugin");
+    pluginReadable = lines !== null;
+    weightErrors = [];
+  } else {
+    [lines, kinds, , errors] = routeParse(p, "map");
+    let pluginLines;
+    [pluginLines, , weights, weightErrors] = routeParse(plugin, "weights");
+    pluginReadable = pluginLines !== null;
+  }
+  if (lines !== null) {
+    // a kind whose line is wrong is reported on that line, not again as missing
+    const named = new Set(lines.map((line) => routeWords(line)[0]));
+    for (const kind of KINDS) if (!named.has(kind)) errors.push(`routing map ${p}: missing kind ${kind}`);
+  }
+  errors.push(...weightErrors);
+  if (pluginReadable) {
+    for (const model of MODELS) if (!(model in weights)) errors.push(`routing map ${plugin}: missing weight for ${model}`);
+  }
+  return { path: p, lines, kinds, weights, errors };
+}
+
+function routeRequire(plugin, project) {
+  const rmap = routeLoad(plugin, project);
+  if (rmap.errors.length) {
+    for (const error of rmap.errors) process.stderr.write(error + "\n");
+    process.exit(1);
+  }
+  return rmap;
+}
+
+function cmdRoutemap(...args) {
+  if (args.length === 3 && args[0] === "check") {
+    const rmap = routeRequire(args[1], args[2]);
+    console.log(`map: ${rmap.path}`);
+    console.log("ok");
+    return;
+  }
+  if (args.length !== 5 || args[0] !== "get") {
+    process.stderr.write("usage: routemap check <plugin-map> <project-map|-> | " +
+      "routemap get <plugin-map> <project-map|-> <kind> <low|high>\n");
+    process.exit(2);
+  }
+  const [, plugin, project, kind, risk] = args;
+  if (!KINDS.includes(kind)) {
+    process.stderr.write(`routing: unknown kind '${kind}' (kinds: ${KINDS.join(" ")})\n`);
+    process.exit(2);
+  }
+  if (risk !== "low" && risk !== "high") {
+    process.stderr.write(`routing: risk must be low or high, not '${risk}'\n`);
+    process.exit(2);
+  }
+  const entry = routeRequire(plugin, project).kinds[kind];
+  const route = risk === "high" ? entry.risk : entry.route;
+  console.log(`${MODELS[route[0]]} ${EFFORTS[route[1]]}${entry.pinned ? " pinned" : ""}`);
+}
+
+// Index of the model family a model name belongs to, or null.
+function routeTier(model) {
+  if (typeof model !== "string") return null;
+  const name = model.toLowerCase();
+  for (let i = 0; i < MODELS.length; i++) if (name.includes(MODELS[i])) return i;
+  return null;
+}
+
+function routeKnownTokens(value) {
+  return Number.isInteger(value) ? value : null;
+}
+
+function routeSpawnOrder(a, b) {
+  const na = /^[0-9]+$/.test(a), nb = /^[0-9]+$/.test(b);
+  if (na !== nb) return na ? -1 : 1;
+  if (na && Number(a) !== Number(b)) return Number(a) - Number(b);
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// {kind: {count, tokens, unknown, failed, reasons, spawns}} for the spawns a run.json records,
+// each kind's spawns in spawn order. Given the map's kinds, only spawns that ran at their kind's
+// plain route count: a high-risk spawn or one pinned to another model says nothing about it.
+function routeSpawnsByKind(runPath, plainKinds = null) {
+  let run;
+  try {
+    run = load(runPath);
+  } catch {
+    process.stderr.write(`routing: cannot read ${runPath} as JSON\n`);
+    process.exit(1);
+  }
+  const spawns = isObj(run) ? run.spawns : undefined;
+  if (spawns === undefined || spawns === null) return {};
+  if (!isObj(spawns)) {
+    process.stderr.write(`routing: spawns in ${runPath} is not an object\n`);
+    process.exit(1);
+  }
+  const byKind = {};
+  for (const key of Object.keys(spawns).sort(routeSpawnOrder)) {
+    const spawn = spawns[key];
+    const kind = isObj(spawn) ? spawn.kind : undefined;
+    if (!KINDS.includes(kind)) {
+      process.stderr.write(`routing: spawn ${key} in ${runPath} has no known kind\n`);
+      process.exit(1);
+    }
+    if (plainKinds !== null && (spawn.risk === "high" ||
+        `${spawn.model}/${spawn.effort}` !== routeName(plainKinds[kind].route))) continue;
+    if (!(kind in byKind)) byKind[kind] = { count: 0, tokens: 0, unknown: 0, failed: false, reasons: [], spawns: [] };
+    const group = byKind[kind];
+    group.count += 1;
+    const tokens = routeKnownTokens(spawn.tokens);
+    if (tokens === null) group.unknown += 1;
+    else group.tokens += tokens;
+    if (spawn.outcome === "fail") {
+      group.failed = true;
+      if (typeof spawn.reason === "string") {
+        const reason = spawn.reason.replace(/[\r\n]+/g, " ").replace(/^[ \t]+|[ \t]+$/g, "");
+        if (reason) group.reasons.push(reason);
+      }
+    }
+    const model = typeof spawn.model === "string" ? spawn.model : "unknown";
+    const effort = typeof spawn.effort === "string" ? spawn.effort : "unknown";
+    group.spawns.push([model, effort, tokens]);
+  }
+  return byKind;
+}
+
+function routeRaise([model, effort]) {
+  if (effort < EFFORTS.indexOf("high")) return [model, effort + 1];
+  if (model < MODELS.length - 1) return [model + 1, effort];
+  if (effort < EFFORTS.length - 1) return [model, effort + 1];
+  return null;
+}
+
+function routeLower([model, effort]) {
+  if (effort > 0) return [model, effort - 1];
+  if (model > 0) return [model - 1, effort];
+  return null;
+}
+
+// The kind line with its two routes replaced; the columns after them kept where the new
+// route fits in the old one's room.
+function routeRewrite(line, route, risk) {
+  const m = ROUTE_KIND_LINE.exec(line);
+  const newRoute = routeName(route), newRisk = routeName(risk);
+  let gap = m[3];
+  if (!gap.includes("\t")) gap = " ".repeat(Math.max(1, m[2].length + gap.length - newRoute.length));
+  return m[1] + newRoute + gap + newRisk + m[5];
+}
+
+const ROUTE_LOG_HEAD = "# Routing log\n\n" +
+  "Each run adds one evidence line per kind of work it routed, and a moved line records " +
+  "a change to .idleflow/routing.conf made from that kind's lines since its last move.\n\n";
+
+function routeAppend(p, text) {
+  fs.appendFileSync(p, text);
+}
+
+// {kind: [[run id, "pass"|"fail"], ...]} of evidence lines after each kind's last move.
+function routeWindows(log) {
+  const windows = Object.create(null);
+  for (const line of routeTextLines(log)) {
+    const moved = MOVED_LINE.exec(line);
+    if (moved) {
+      windows[moved[2]] = [];
+      continue;
+    }
+    const evidence = EVIDENCE_LINE.exec(line);
+    if (evidence) {
+      if (!(evidence[3] in windows)) windows[evidence[3]] = [];
+      windows[evidence[3]].push([evidence[2], evidence[5]]);
+    }
+  }
+  return windows;
+}
+
+function routeWholeNumber(name, value) {
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    process.stderr.write(`routing: ${name} must be a whole number above 0, not '${value}'\n`);
+    process.exit(2);
+  }
+  return parseInt(value, 10);
+}
+
+function cmdRoutelearn(plugin, project, log, runPath, runId, date, raiseAfter, lowerAfter) {
+  raiseAfter = routeWholeNumber("raise_after", raiseAfter);
+  lowerAfter = routeWholeNumber("lower_after", lowerAfter);
+  // both files are committed, so a clone may hold either as a link to a file outside the repo
+  for (const p of [project, log]) {
+    let st = null;
+    try { st = fs.lstatSync(p); } catch (e) { st = null; }
+    if (st && !st.isFile()) {
+      process.stderr.write(`routing: ${p} is not a regular file; nothing was written\n`);
+      process.exit(1);
+    }
+  }
+  const rmap = routeRequire(plugin, project);
+  const byKind = routeSpawnsByKind(runPath, rmap.kinds);
+  if (!Object.keys(byKind).length) return;
+  const evidence = [];
+  for (const kind of KINDS) {
+    if (!(kind in byKind)) continue;
+    const group = byKind[kind];
+    const tokens = group.unknown ? "unknown" : String(group.tokens);
+    let line = `- ${date} ${runId} ${kind} ${routeName(rmap.kinds[kind].route)} ` +
+      `${group.failed ? "fail" : "pass"} spawns=${group.count} tokens=${tokens}`;
+    if (group.reasons.length) line += " — " + group.reasons.join("; ");
+    evidence.push(line + "\n");
+  }
+  if (!isFilePath(log)) {
+    routeAppend(log, ROUTE_LOG_HEAD);
+  } else {
+    const old = fs.readFileSync(log);
+    if (old.length && old[old.length - 1] !== 0x0a) routeAppend(log, "\n");
+  }
+  routeAppend(log, evidence.join(""));
+
+  const windows = routeWindows(log);
+  const moves = [];
+  for (const kind of KINDS) {
+    const entry = rmap.kinds[kind];
+    if (entry.pinned) continue;
+    const window = windows[kind] || [];
+    const fails = window.filter(([, outcome]) => outcome === "fail").map(([run]) => run);
+    // the passes since the last move or the last fail, whichever is later
+    let passes = [];
+    for (const [run, outcome] of window) {
+      if (outcome === "fail") passes = [];
+      else passes.push(run);
+    }
+    let to, why;
+    if (fails.length >= raiseAfter) {
+      to = routeRaise(entry.route);
+      why = `${fails.length} of ${window.length} runs failed (${fails.join(", ")})`;
+    } else if (passes.length >= lowerAfter) {
+      to = routeLower(entry.route);
+      why = `${passes.length} passes in a row (${passes.join(", ")})`;
+    } else {
+      continue;
+    }
+    if (to === null) continue;
+    const risk = [Math.max(entry.risk[0], to[0]), Math.max(entry.risk[1], to[1])];
+    moves.push([kind, to, risk, `moved ${kind} ${routeName(entry.route)} -> ${routeName(to)}: ${why}`]);
+  }
+  if (!moves.length) return;
+
+  let lines;
+  if (rmap.path === plugin) {
+    // the first move: the project's copy of the plugin's map, without the weights only it sets
+    lines = rmap.lines.filter((line) => routeWords(line)[0] !== "weight");
+    while (lines.length && lines[lines.length - 1].replace(/^[ \t]+|[ \t]+$/g, "") === "") lines.pop();
+  } else {
+    lines = rmap.lines.slice();
+  }
+  for (const [kind, to, risk] of moves) {
+    const i = lines.findIndex((line) => routeWords(line)[0] === kind);
+    if (i >= 0) lines[i] = routeRewrite(lines[i], to, risk);
+  }
+  const folder = path.dirname(project);
+  if (folder) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(project, lines.join("\n") + "\n");
+  routeAppend(log, moves.map(([, , , text]) => `- ${date} ${text}\n`).join(""));
+  for (const [, , , text] of moves) console.log(text);
+}
+
+function cmdRoutereport(plugin, project, runPath) {
+  const rmap = routeRequire(plugin, project);
+  const byKind = routeSpawnsByKind(runPath);
+  if (!Object.keys(byKind).length) {
+    console.log("no routed spawns");
+    return;
+  }
+  // measured against the strongest model there is, so the number does not shift with the map
+  const strongest = MODELS[MODELS.length - 1];
+  const topWeight = rmap.weights[strongest];
+  let units = 0, baseline = 0, counted = 0;
+  for (const kind of KINDS) {
+    if (!(kind in byKind)) continue;
+    const group = byKind[kind];
+    const routes = [];
+    for (const [model, effort, tokens] of group.spawns) {
+      const name = `${model}/${effort}`;
+      if (!routes.includes(name)) routes.push(name);
+      const tier = routeTier(model);
+      if (tokens === null || tier === null) continue;
+      counted += 1;
+      units += tokens * rmap.weights[MODELS[tier]];
+      baseline += tokens * topWeight;
+    }
+    let tokens;
+    if (group.unknown === group.count) tokens = "tokens unknown";
+    else if (group.unknown) tokens = `${group.tokens} tokens, ${group.unknown} spawn${group.unknown === 1 ? "" : "s"} without a count`;
+    else tokens = `${group.tokens} tokens`;
+    console.log(`${kind}: ${group.count} spawn${group.count === 1 ? "" : "s"} at ${routes.join(", ")} — ${tokens}`);
+  }
+  if (counted === 0) {
+    console.log("saved: unknown (no token counts)");
+    return;
+  }
+  console.log(`cost: ${units} units against ${baseline} at ${strongest}`);
+  if (baseline === 0) {
+    console.log("saved: 0%");
+    return;
+  }
+  // rounded half up in whole numbers, so both runtimes print the same percent
+  console.log(`saved: ${Math.floor((200 * (baseline - units) + baseline) / (2 * baseline))}%`);
+}
+
+function cmdRouteweights(plugin) {
+  const [lines, , weights, errors] = routeParse(plugin, "weights");
+  if (lines !== null) {
+    for (const model of MODELS) if (!(model in weights)) errors.push(`routing map ${plugin}: missing weight for ${model}`);
+  }
+  if (errors.length) {
+    for (const error of errors) process.stderr.write(error + "\n");
+    process.exit(1);
+  }
+  for (const model of MODELS) console.log(`${model} ${weights[model]}`);
+}
+
+// --- route hint (UserPromptSubmit hook) ---------------------------------------
+// Reads the human's prompt, guesses its kind and risk with the word lists below, and prints that
+// kind's route as one JSON line for the mod that switches the session. Any error or unmet condition
+// ends silently: the hook must never block or break a prompt. The tables are identical in idleflow.py.
+// Prompt text is lower-cased and every character other than a-z and 0-9 becomes a space, so the
+// phrases are written that way ("people s data"); a phrase matches whole words only.
+
+const HINT_CHAT = [
+  "hi", "hello", "hey", "thanks", "thank you", "thx", "cheers", "good morning", "good evening",
+  "how are you", "status", "what s the status", "how is it going", "how s it going", "are you done",
+  "is it done", "where are we", "progress"
+];
+const HINT_CHAT_MAX_WORDS = 8;
+const HINT_RISK_ONLY_KIND = "build"; // a risk word with no kind word still reads as work
+const HINT_KINDS = [
+  ["search", [
+    "find", "where is", "where are", "where do", "locate", "search", "grep", "look for", "which file",
+    "which files", "list all", "show me where"
+  ]],
+  ["check", [
+    "check", "verify", "validate", "confirm", "lint", "typecheck", "run the tests", "run tests",
+    "does it work", "do the tests pass", "is it passing", "still pass"
+  ]],
+  ["mechanical", [
+    "rename", "reformat", "format", "bump", "typo", "typos", "move", "sort", "indent", "regenerate",
+    "replace all", "find and replace", "update the version"
+  ]],
+  ["research", [
+    "research", "compare", "investigate", "evaluate", "alternatives", "which library", "best way",
+    "pros and cons", "look into", "explore", "survey", "benchmark", "why does", "why is"
+  ]],
+  ["write", [
+    "write up", "document", "documentation", "docs", "readme", "changelog", "release notes", "explain",
+    "summary", "summarise", "summarize", "draft", "blog", "email", "announcement", "description"
+  ]],
+  ["build", [
+    "implement", "build", "add", "create", "fix", "bug", "feature", "refactor", "function", "endpoint",
+    "component", "support", "integrate", "handle", "write a", "make it"
+  ]],
+  ["plan", [
+    "plan", "design", "architecture", "architect", "approach", "strategy", "roadmap", "spec",
+    "break down", "how should we", "how should i", "trade off", "tradeoff", "tradeoffs", "decide"
+  ]],
+  ["review", [
+    "review", "audit", "critique", "look over", "feedback on", "code review", "pull request", "diff",
+    "sanity check"
+  ]],
+];
+const HINT_RISKS = [
+  ["money", [
+    "payment", "payments", "billing", "invoice", "invoices", "refund", "refunds", "pricing", "price",
+    "prices", "stripe", "paypal", "subscription", "subscriptions", "checkout", "payout", "payouts",
+    "money", "wallet", "bank", "transaction", "transactions", "tax", "ledger", "credit card",
+    "charge the", "charges"
+  ]],
+  ["security", [
+    "security", "auth", "authentication", "authorization", "login", "password", "passwords", "secret",
+    "secrets", "api key", "api keys", "access token", "refresh token", "credentials", "encryption",
+    "encrypt", "decrypt", "permission", "permissions", "oauth", "jwt", "csrf", "xss", "sql injection",
+    "vulnerability", "cve", "2fa", "mfa", "sso", "tls", "ssl", "certificate"
+  ]],
+  ["data loss", [
+    "drop table", "drop", "delete", "deleting", "destroy", "drop database", "drop column", "truncate", "migration", "migrations", "migrate",
+    "wipe", "purge", "backup", "backups", "restore", "data loss", "delete data", "delete the database",
+    "delete records", "delete rows", "delete users", "production data", "prod data", "rm rf"
+  ]],
+  ["other people's data", [
+    "personal data", "pii", "gdpr", "ccpa", "hipaa", "user data", "customer data", "customers data",
+    "people s data", "privacy", "email addresses", "phone numbers", "medical", "health records",
+    "patient", "patients"
+  ]],
+  ["irreversible", [
+    "irreversible", "production", "prod", "cannot be undone", "can t be undone", "permanent", "permanently", "force push",
+    "reset hard", "deploy", "deploy to production", "go live", "publish", "send emails", "send email",
+    "notify users", "mass email", "revoke", "rotate keys"
+  ]],
+];
+
+// The prompt lower-cased, with every run of characters other than a-z and 0-9 one space,
+// and a space at each end, so " <phrase> " finds whole words.
+function hintText(prompt) {
+  let out = "";
+  for (const ch of prompt.toLowerCase()) out += (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") ? ch : " ";
+  return " " + out.replace(/ +/g, " ").replace(/^ +| +$/g, "") + " ";
+}
+
+function hintHits(text, phrases) {
+  let count = 0;
+  for (const phrase of phrases) if (text.includes(" " + phrase + " ")) count += 1;
+  return count;
+}
+
+// [kind, risk class or null], or null when nothing in the prompt says what kind it is
+// and nothing in it carries a risk.
+function hintClassify(prompt) {
+  const text = hintText(prompt);
+  let risk = null;
+  for (const [name, phrases] of HINT_RISKS) {
+    if (hintHits(text, phrases)) {
+      risk = name;
+      break;
+    }
+  }
+  let best = null, bestHits = 0;
+  for (const [kind, phrases] of HINT_KINDS) {
+    const hits = hintHits(text, phrases);
+    if (hits > bestHits) {
+      best = kind;
+      bestHits = hits;
+    }
+  }
+  const trimmed = text.replace(/^ +| +$/g, "");
+  const words = trimmed ? trimmed.split(" ").length : 0;
+  if (best === null && words <= HINT_CHAT_MAX_WORDS && hintHits(text, HINT_CHAT)) best = "chat";
+  if (best === null && risk !== null) best = HINT_RISK_ONLY_KIND;
+  if (best === null) return null;
+  return [best, risk];
+}
+
+// KEY=VALUE pairs of an idleflow.conf, read as text and never run.
+function hintConf(p) {
+  const values = {};
+  for (let line of routeTextLines(p)) {
+    line = line.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const at = line.indexOf("=");
+    let key = line.slice(0, at).replace(/^[ \t]+|[ \t]+$/g, "");
+    if (key.startsWith("export ")) key = key.slice("export ".length).replace(/^[ \t]+|[ \t]+$/g, "");
+    let value = line.slice(at + 1).replace(/^[ \t]+|[ \t]+$/g, "");
+    if (value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === '"' || value[0] === "'")) {
+      value = value.slice(1, -1);
+    } else {
+      value = value.split(" #")[0].replace(/^[ \t]+|[ \t]+$/g, "");
+    }
+    values[key] = value;
+  }
+  return values;
+}
+
+// The route for this prompt as an object of fields in a fixed order; an empty object when routing
+// is on but the prompt fits no kind (the mod then keeps the last route); null when routing is off.
+function hintRoute(payload, pluginRoot) {
+  const prompt = payload.prompt;
+  if (typeof prompt !== "string") return null;
+  const cwd = payload.cwd || process.cwd();
+  if (typeof cwd !== "string") return null;
+  const root = repoRoot(winPath(cwd));
+  if (root === null) return null;
+  const conf = path.join(root, ".idleflow", "idleflow.conf");
+  if (!isFilePath(conf) || hintConf(conf).ROUTING !== "on") return null;
+  const rmap = routeLoad(path.join(pluginRoot, "config", "routing.conf"), path.join(root, ".idleflow", "routing.conf"));
+  if (rmap.errors.length) return null;
+  if (prompt.replace(/^[ \t\r\n]+/, "").startsWith("/")) return {};
+  const found = hintClassify(prompt);
+  if (found === null) return {};
+  const [kind, risk] = found;
+  const entry = rmap.kinds[kind];
+  const route = risk ? entry.risk : entry.route;
+  return { kind, risk: risk ? "high" : "low", class: risk || "", model: MODELS[route[0]], effort: EFFORTS[route[1]], pinned: entry.pinned };
+}
+
+function cmdRoutehint(pluginRoot) {
+  try {
+    const payload = JSON.parse(fs.readFileSync(0).toString("utf8"));
+    if (!isObj(payload)) return;
+    const route = hintRoute(payload, pluginRoot);
+    if (route === null) return;
+    process.stdout.write(JSON.stringify(route) + "\n");
+  } catch {}
+}
+const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree, routemap: cmdRoutemap, routelearn: cmdRoutelearn, routereport: cmdRoutereport, routeweights: cmdRouteweights, routehint: cmdRoutehint };
 const [cmd, ...args] = process.argv.slice(2);
 if (!cmd || !(cmd in table)) {
   process.stderr.write(`idleflow.js: unknown subcommand ${JSON.stringify(cmd)}\n`);

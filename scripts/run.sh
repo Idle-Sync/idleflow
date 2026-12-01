@@ -152,6 +152,11 @@
 #   run.sh commands                       -> the repo's commands (worktree_setup, gate, ..., services) as committed, approved or unapproved here
 #   run.sh approve <key>                  -> records this human's approval of that exact committed command (local git config)
 #   run.sh agent <name>                   -> how to spawn that agent here: agent, model, extra instructions, contract
+#   run.sh route check                    -> whether the routing map in use is valid (ROUTING=on routes every spawn)
+#   run.sh route <agent> [--task <id>]    -> the kind, risk, model and effort of that spawn; records it as spawn <n>
+#   run.sh route --kind <kind> [--task <id>] -> the same for work handed off by kind rather than by agent
+#   run.sh route tokens <n> <tokens> | route fail <n> <reason> -> what spawn <n> used, and that its work failed
+#   run.sh route report | route learn     -> what the run routed where and saved; the moves its evidence makes
 #   run.sh custom list                    -> this repo's customizations (.idleflow/idleflow.conf, agent instructions, replaced agents)
 #   run.sh custom set <KEY> <value>       -> validates and writes one setting to .idleflow/idleflow.conf
 #   run.sh custom unset <KEY>             -> removes it, so the plugin default applies again
@@ -519,6 +524,23 @@ report_preference() {
 }
 agent_key() { echo "$1" | tr 'a-z-' 'A-Z_'; }
 known_agent() { [ -n "$1" ] && [ -f "$HERE/../agents/$1.md" ] || { echo "unknown agent '$1'; one of: $(cd "$HERE/../agents" && ls -- *.md | sed 's/\.md$//' | tr '\n' ' ')" >&2; exit 1; }; }
+# Routing (ROUTING=on): each kind of work runs at the model and effort the map gives it.
+ROUTING_PLUGIN_MAP="$HERE/../config/routing.conf"
+routing_project_map() { echo "$IDLE/routing.conf"; }
+routing_log() { echo "$IDLE/routing-log.md"; }
+# The kind of work an agent does. Agents not listed here are refused, so a new agent gets a kind.
+agent_kind() {
+  case "$1" in
+    classifier) echo check;;
+    explorer) echo search;;
+    library-scout|market-researcher|stack-researcher) echo research;;
+    doc-keeper|api-docs|blueprinter|launch-writer|retro) echo write;;
+    implementer|implementer-hard) echo build;;
+    planner|designer|cost-critic|red-team|stack-advisor|tooling-advisor|test-designer) echo plan;;
+    review-*|diff-auditor|slop-auditor|lifecycle-hunter) echo review;;
+    *) return 1;;
+  esac
+}
 replacement_path() { echo "$REPO/.claude/agents/idleflow-$1.md"; }
 # The built-in prompt as a replacement starts from it: only the frontmatter name differs, so
 # a three-way merge sees the project's edits and nothing else.
@@ -3716,6 +3738,89 @@ Task: $tid")
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
     ;;
+  route)
+    # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
+    route_lock() { local i=0; until lock_dir "$ACTIVE/route.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "route: the spawn records stayed locked (route.lock in the run folder)" >&2; exit 1; }; sleep 0.05; done; }
+    pm="$(routing_project_map)"; pmn=-; if [ -f "$pm" ]; then pmn="$(native_path "$pm")"; fi
+    case "${1:-}" in
+      check)
+        idleflow_rt routemap check "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn"
+        echo "routing: ${ROUTING:-off}"
+        ;;
+      tokens|fail)
+        what="$1"; n="${2:?spawn number}"; active_id >/dev/null
+        case "$n" in ''|*[!0-9]*) echo "route $what: '$n' is not a spawn number" >&2; exit 1;; esac
+        case "$(idleflow_rt get "$ACTIVE/run.json" "spawns.$n.kind" 2>/dev/null || true)" in ""|null) echo "route $what: no spawn $n in this run" >&2; exit 1;; esac
+        route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
+        if [ "$what" = tokens ]; then
+          t="${3:?token count}"; case "$t" in ''|*[!0-9]*) echo "route tokens: '$t' is not a token count" >&2; exit 1;; esac
+          old="$(idleflow_rt get "$ACTIVE/run.json" "spawns.$n.tokens" 2>/dev/null || true)"
+          case "$old" in ""|null) old=0;; esac
+          idleflow_rt set "$ACTIVE/run.json" "spawns.$n.tokens" "$((old + t))"
+        else
+          r="${3:?reason}"
+          idleflow_rt set "$ACTIVE/run.json" "spawns.$n.outcome" '"fail"'
+          old="$(idleflow_rt get "$ACTIVE/run.json" "spawns.$n.reason" 2>/dev/null || true)"
+          case "$old" in ""|null) ;; *) r="$old; $r";; esac
+          idleflow_rt set "$ACTIVE/run.json" "spawns.$n.reason" "$(json_str "$r")"
+        fi
+        ;;
+      report)
+        active_id >/dev/null
+        idleflow_rt routereport "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$(native_path "$ACTIVE/run.json")"
+        ;;
+      learn)
+        id="$(active_id)"
+        [ "${ROUTING:-off}" = on ] || { echo "routing: off"; exit 0; }
+        # the folder is committed: a clone may hold it as a link to somewhere outside the repo
+        [ ! -L "$IDLE" ] || { echo "route learn: .idleflow is a link; nothing was written" >&2; exit 1; }
+        idleflow_rt routelearn "$(native_path "$ROUTING_PLUGIN_MAP")" "$(native_path "$(routing_project_map)")" "$(native_path "$(routing_log)")" \
+          "$(native_path "$ACTIVE/run.json")" "$id" "$(date '+%Y-%m-%d')" "${ROUTE_RAISE_AFTER:-2}" "${ROUTE_LOWER_AFTER:-5}"
+        ;;
+      "") echo "route: check, <agent>, --kind <kind>, tokens, fail, report or learn" >&2; exit 1;;
+      *)
+        a=""; kind=""; tid=""
+        if [ "$1" = --kind ]; then kind="${2:?--kind needs a kind}"; shift 2; else a="$1"; known_agent "$a"; shift; fi
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --task) tid="${2:?--task needs a task id}"; check_task_id "$tid"; shift 2;;
+            *) echo "route: unknown option $1" >&2; exit 1;;
+          esac
+        done
+        [ "${ROUTING:-off}" = on ] || { echo "routing: off"; exit 0; }
+        # with no run active (a command that starts none), the route is given and nothing is recorded
+        inrun=""; [ -f "$ACTIVE/run.json" ] && inrun=1
+        [ -n "$inrun" ] || [ -z "$tid" ] || { echo "route: --task $tid needs an active run" >&2; exit 1; }
+        if [ -n "$a" ]; then kind="$(agent_kind "$a")" || { echo "route: agent '$a' has no kind of work" >&2; exit 1; }; fi
+        risk=low; [ -z "$inrun" ] || risk="$(idleflow_rt get "$ACTIVE/run.json" risk 2>/dev/null || true)"
+        # a task only raises the run's risk: its own risk: or security: line can make it high, never low
+        if [ -n "$tid" ]; then
+          grep -q "^### $tid:" "$ACTIVE/plan.md" 2>/dev/null || { echo "route: the plan has no task $tid" >&2; exit 1; }
+          case "$(plan_field "$tid" risk)" in high*) risk=high;; esac
+          case "$(plan_field "$tid" security)" in true*) risk=high;; esac
+        fi
+        case "$risk" in high) ;; *) risk=low;; esac
+        route="$(idleflow_rt routemap get "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$kind" "$risk")" || exit 1
+        model="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
+        pin=""
+        if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then model="${!m}"; pin=" (pinned by $m)"; fi; fi
+        if [ -z "$inrun" ]; then
+          printf 'kind: %s\nrisk: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$model$pin" "$effort"
+          exit 0
+        fi
+        route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
+        n="$(idleflow_rt get "$ACTIVE/run.json" spawn_count 2>/dev/null || true)"; case "$n" in ""|null) n=0;; esac
+        n=$((n + 1))
+        idleflow_rt set "$ACTIVE/run.json" spawn_count "$n"
+        idleflow_rt set "$ACTIVE/run.json" "spawns.$n" "{\"agent\": $(json_str "${a:-}"), \"kind\": $(json_str "$kind"), \"risk\": \"$risk\", \"task\": $(json_str "$tid"), \"model\": \"$model\", \"effort\": \"$effort\", \"tokens\": null, \"outcome\": \"pass\"}"
+        echo "kind: $kind"
+        echo "risk: $risk"
+        echo "model: $model$pin"
+        echo "effort: $effort"
+        echo "spawn: $n"
+        ;;
+    esac
+    ;;
   agent)
     a="${1:-}"; known_agent "$a"
     if [ -f "$(replacement_path "$a")" ]; then
@@ -3823,6 +3928,16 @@ Task: $tid")
     old=()
     for f in .claude/conventions.md .claude/lessons.md .claude/runs; do [ -e "$REPO/$f" ] && old+=("$f"); done
     if [ "${#old[@]}" -gt 0 ]; then check_line fail layout "files from the old layout: ${old[*]}" "run.sh migrate"; else check_line ok layout "idleflow files are in .idleflow/"; fi
+
+    if [ "${ROUTING:-off}" = on ]; then
+      rpm="$(routing_project_map)"; rarg=-; [ -f "$rpm" ] && rarg="$(native_path "$rpm")"
+      if rerr="$(idleflow_rt routemap check "$(native_path "$ROUTING_PLUGIN_MAP")" "$rarg" 2>&1 >/dev/null)"; then check_line ok routing "on; the map is valid"
+      else check_line fail routing "on, but the map is not valid, so no spawn is routed: $(printf '%s' "$rerr" | head -1)" "fix .idleflow/routing.conf, or /idleflow:customize ROUTING off"; fi
+      ccv="$(claude --version 2>/dev/null | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)"
+      if [ -z "$ccv" ]; then check_line warn routing-messages "could not read the Claude Code version; your own messages are routed only on 2.1.332 or later"
+      elif [ "$(printf '%s\n%s\n' 2.1.332 "$ccv" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = 2.1.332 ]; then check_line ok routing-messages "Claude Code $ccv routes your own messages"
+      else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
+    fi
 
     if [ ! -f "$CONVENTIONS" ]; then
       check_line fail conventions ".idleflow/conventions.md is missing" "/idleflow:setup"

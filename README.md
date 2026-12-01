@@ -127,12 +127,14 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
 | Status lives in people's heads | Milestones as checkboxes in `progress.md`, `/idleflow:progress`, session handoffs, docs grounded against the code |
 | Settings differ from human to human | `/idleflow:customize` per repo, shared through git; `/idleflow:doctor` checks setup and updates |
+| Every request runs at one model and effort | With `ROUTING=on`, each agent and each of your messages runs at the model and effort its kind of work and its risk need, from a committed map that learns from the project's own evidence (Claude Code 2.1.332 or later for your messages) |
 
 ## Decisions baked in (and where to change them)
 
 | Decision | Value | Where |
 |---|---|---|
 | Plan context | Sonnet explores, Fable plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
+| Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
 | Sizing | Haiku reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
 | Fan-out | ≤4 implementers, partitioned by file globs, Sonnet default / Opus when plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
@@ -318,13 +320,16 @@ skills/session-start/SKILL.md   the start of a session: where the last ones left
 skills/reuse/SKILL.md           before building a capability: research already settled, a dependency the project has, then researched libraries
 skills/release/SKILL.md         the version, notes and commands for a completed milestone, proposed for the human to run
 agents/                         one file per role; frontmatter sets the model
-hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard
+hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard; the routing mod
+hooks/route.mjs                 the routing mod: under ROUTING=on, sends each of your turns at its route (Claude Code 2.1.332+)
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
-                                reword / findings / session-name / behind / team-install / custom / agent / vocab / ui (`bash scripts/run.sh` lists them)
+                                reword / findings / session-name / behind / team-install / custom / agent / route / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit, tag, release or pull request that credits an assistant
+scripts/route-classify.sh       the route of one message, for the routing mod (local classifier + routing map)
+scripts/route-mod-check.mjs     drives the routing mod through a stand-in for the mod API, for the selftest
 scripts/rt.sh                   picks Python or Node, whichever is installed
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
@@ -337,6 +342,7 @@ scripts/slop-page.js            the rendered tier: one expression a browser tool
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
 .github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings
 config/idleflow.conf            every number the workflow uses
+config/routing.conf             the default routing map: each kind of work's model and effort, plain and risky
 templates/                      plan.md, context.md, lessons.md, conventions.md, prd.md, progress.md, install-note.md,
                                 index.md, session.md, time-log.md, CLAUDE.md, vocabulary.md, design-system.md, blueprint.md
 setup.md                        global install, written for Claude Code to execute
