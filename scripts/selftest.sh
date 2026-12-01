@@ -675,7 +675,8 @@ bash "$RUN" component-add TA card >/dev/null 2>&1; crc1=$?
 git config --local idleflow.approved-component-add "$(printf '%s' 'echo added-<name> > comp.txt' | git hash-object --stdin)"
 bash "$RUN" component-add TA 'card; touch pwned' >/dev/null 2>&1; crc2=$?
 bash "$RUN" component-add TA @ui/date-picker >/dev/null 2>&1; crc3=$?
-check "component-add runs only the approved installer, with a plain component name filled in" '[ "$crc1" = 7 ] && [ "$crc2" = 2 ] && [ ! -e "$wa/pwned" ] && [ "$crc3" = 0 ] && [ "$(cat "$wa/comp.txt")" = "added-@ui/date-picker" ]'
+crc4=0; for bad in user/repo kit@1.2.0 @scope @a/b/c github:user/repo https://x.test/kit Card ../x -kit; do bash "$RUN" component-add TA "$bad" >/dev/null 2>&1; [ "$?" = 2 ] || crc4=1; done
+check "component-add runs only the approved installer, with a plain component name filled in" '[ "$crc1" = 7 ] && [ "$crc2" = 2 ] && [ ! -e "$wa/pwned" ] && [ "$crc3" = 0 ] && [ "$(cat "$wa/comp.txt")" = "added-@ui/date-picker" ] && [ "$crc4" = 0 ]'
 git config --local --unset idleflow.approved-component-add; rm -f "$wa/comp.txt"; bash "$RUN" set component_add '""'
 check "exec passes the command's exit code"    'bash "$RUN" exec TA -- sh -c "exit 3"; [ $? = 3 ]'
 inside="$(cd "$wa" && bash "$RUN" exec TA -- sh -c 'echo "$IDLEFLOW_PORT"')"
