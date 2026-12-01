@@ -2604,5 +2604,67 @@ if [ -L "$scratch/linklog.md" ]; then
   check "route learn refuses to write through a log or map that is a link" '[ "$slc" = 1 ] && [ ! -e "$scratch/outside.md" ]'
 else skip "route learn refuses to write through a link" "no symlinks here"; fi
 
+echo "--- context use: measured by a hook in idleflow repos only"
+cx="$(mktemp -d)"; cxh="$(mktemp -d)"
+mkdir -p "$cxh/.claude/plugins"
+# a transcript whose latest assistant turn used 1200 tokens (1000 input + 150 read + 50 written)
+cxt="$cxh/session.jsonl"
+printf '%s\n' '{"type":"user","message":{"content":"hi"}}' \
+  '{"type":"assistant","message":{"model":"claude-test-old","usage":{"input_tokens":10}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","usage":{"input_tokens":1000,"cache_read_input_tokens":150,"cache_creation_input_tokens":50}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","content":"no usage here"}}' \
+  '{"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}' > "$cxt"
+cxin() { printf '{"transcript_path":"%s","session_id":"%s","hook_event_name":"%s","cwd":"%s"}' "$cxt" "$1" "$2" "$cx"; }
+( cd "$cx" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init )
+cxno="$(cd "$cx" && bash "$RUN" context 2>&1)"; cxno_rc=$?
+check "context says the hook is not installed, and gives no number" '[ "$cxno_rc" = 1 ] && echo "$cxno" | has -F "the context hook is not installed in this repo"'
+mkdir -p "$cx/.idleflow" && printf 'window *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxbare="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxbare_rc=$?
+check "context install refuses a repo where idleflow is not set up" '[ "$cxbare_rc" = 1 ] && echo "$cxbare" | has -F "idleflow is not set up in this repo" && [ ! -e "$cx/.idleflow/hooks" ] && [ ! -e "$cx/.claude" ]'
+printf 'context_hook: unset\n' > "$cx/.idleflow/conventions.md"
+cxi1="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxi2="$(cd "$cx" && bash "$RUN" context install 2>&1)"
+check "context install registers the hook in the local settings once, keeps every file of it out of git, and says up to date the second time" 'echo "$cxi1" | has "^installed: context hook (local, " && echo "$cxi2" | has "^up to date: context hook (local, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json")" = 2 ] && [ ! -e "$cx/.claude/settings.json" ] && [ -z "$(git -C "$cx" status --porcelain -- .claude .idleflow/hooks)" ]'
+# the plugin found where Claude Code lists it installed (a JSON string path), not the folder it was installed from
+mkdir -p "$cxh/cache/idleflow"
+if ! ln -s "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9" 2>/dev/null; then cp -R "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9"; fi
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}\n' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '/no/such/plugin\n' > "$cx/.idleflow/hooks/plugin-root"
+cxin s1 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx1.out"
+check "the hook logs the latest answered turn's tokens against the model's window, past a turn Claude Code wrote itself, one log per session, and says nothing below warn" '[ ! -s "$scratch/cx1.out" ] && has "^[0-9T:-]* Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s1.log" && [ "$(cat "$cx/.idleflow/context/.gitignore")" = "*" ]'
+check "context reads this session's number" '(cd "$cx" && CLAUDE_CODE_SESSION_ID=s1 bash "$RUN" context) | has "^12% used (88% remaining), 1200 of 10000 tokens, model claude-test-7, measured [0-9T:-]*$" && [ "$(cd "$cx" && bash "$RUN" context pct s1)" = 12 ]'
+# with no listed install, the folder the hook was installed from; a pin to a long-context form is matched first
+printf '{"version":2,"plugins":{}}\n' > "$cxh/.claude/plugins/installed_plugins.json"
+(cd "$HERE/.." && pwd) > "$cx/.idleflow/hooks/plugin-root"
+idleflow_rt set "$cx/.claude/settings.local.json" model '"test-7[1m]"'
+printf 'warn 10\nwindow *[1m]* 8000\nwindow *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxin s2 UserPromptSubmit | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx2.out"
+check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log")" = 1 ]'
+# a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
+idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
+cxin s4 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxt" "$cxh/before-compact.jsonl"; printf '%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}' >> "$cxt"
+cxin s5 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxh/before-compact.jsonl" "$cxt"
+check "a pin to another model leaves the window to the session's model, and nothing is logged right after a compaction" 'has "Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s4.log" && [ ! -e "$cx/.idleflow/context/s5.log" ]'
+check "context with no session id reads the newest log and says it may be another session's" '(cd "$cx" && CLAUDE_CODE_SESSION_ID= bash "$RUN" context) | has -F "(the newest measurement in this repo: no session id, so it may be another session)"'
+# a repo where idleflow is not set up measures nothing, even with the hook command run there
+cxo="$(mktemp -d)"; ( cd "$cxo" && git init -q )
+printf '{"transcript_path":"%s","session_id":"s3","hook_event_name":"Stop"}' "$cxt" | (cd "$cxo" && CLAUDE_PROJECT_DIR="$cxo" bash "$HERE/context-hook.sh") > "$scratch/cx3.out"
+check "outside an idleflow repo the hook writes and says nothing" '[ ! -s "$scratch/cx3.out" ] && [ ! -e "$cxo/.idleflow" ]'
+cxr="$(cd "$cx" && bash "$RUN" context install repo 2>&1)"
+check "context install repo moves the hook to the shared settings, and its copy can be committed" 'echo "$cxr" | has "^installed: context hook (repo, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.json")" = 2 ] && ! has -F "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json" && has -F "\"model\"" "$cx/.claude/settings.local.json" && ! git -C "$cx" check-ignore -q --no-index .idleflow/hooks/context.sh'
+# a clone that never ran install gets the hook from the shared settings; its measurements stay out of git
+( cd "$cx" && git add .claude/settings.json .idleflow/hooks/context.sh .idleflow/conventions.md .idleflow/context.conf && commit -m "context hook" )
+cxc="$(mktemp -d)/clone"; git clone -q "$cx" "$cxc"
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '{"transcript_path":"%s","session_id":"c1","hook_event_name":"Stop"}' "$cxt" | (cd "$cxc" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cxc" bash "$cxc/.idleflow/hooks/context.sh") >/dev/null
+check "a teammate's clone measures with the shared hook and its measurements stay out of git" '[ -s "$cxc/.idleflow/context/c1.log" ] && [ -z "$(git -C "$cxc" status --porcelain)" ]'
+# another hook of the human's in the same group stays when the context hook goes
+idleflow_rt set "$cx/.claude/settings.json" hooks.Stop "[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo mine\"},{\"type\":\"command\",\"command\":\"bash \\\"\$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh\\\"\"}]}]"
+printf 'context_hook: local\n' > "$cx/.idleflow/conventions.md"
+check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
+cxrm="$(cd "$cx" && bash "$RUN" context remove)"
+check "context remove unregisters it everywhere, keeps the human's own hooks, and deletes its copy" '[ "$cxrm" = "removed: context hook" ] && ! has -F "context.sh" "$cx/.claude/settings.json" && has -F "echo mine" "$cx/.claude/settings.json" && [ ! -e "$cx/.idleflow/hooks/context.sh" ] && [ "$(cd "$cx" && bash "$RUN" context remove)" = "absent: context hook" ]'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

@@ -8,9 +8,9 @@ Every answer a section takes for a human who is not present, a default included,
 
 Pushback applies throughout: when the human's answer conflicts with something you can cite, say so once before acting, with the evidence and a better option with its cost; then do what they decide and record the decision and its reason. Nothing without evidence.
 
-## R1. Readability mode, ignore file and commit subjects — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:` or `commit_format:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
+## R1. Readability mode, ignore file, commit subjects and context hook — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:`, `commit_format:` or `context_hook:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
 
-Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section). Ask the unanswered questions in one AskUserQuestion call.
+Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section; if it has no `context_hook:` line, add the template's "Context hook" section). Ask the unanswered questions in one AskUserQuestion call.
 
 **Readability mode.** When the repo already has code (`bash "$RUN" loc` is above 0), offer this first:
 
@@ -37,6 +37,14 @@ Write `exclude` or `gitignore` into the `ignore_in:` line, then run `bash "$RUN"
 - **Plain sentences** — what changed, capitalised, no prefix; merges read `Merge <task title>`. Pros: matches a history written as sentences. Cons: nothing a changelog or CI check can parse.
 
 Either way the task and run ids go in the commit body (`Task:`, `Run:`), never the subject. Write `conventional` or `plain` into the `commit_format:` line (replacing a retired `idleflow`). If the human is not present, write what `commit-style` printed and say so.
+
+**Context hook.** A hook that measures how full a session's context window is, from the session's own transcript, so idleflow decides when to hand off on a measured number instead of a guess (`/idleflow:context-check`). It is set up in this repo only, never for other projects:
+
+- **In my local settings (Recommended)** — registered in `.claude/settings.local.json`; the hook's copy in `.idleflow/hooks/` stays out of git. Pros: nothing about it reaches the repo. Cons: each clone installs it on its own first run.
+- **In the shared settings** — registered in the committed `.claude/settings.json`, with the hook's copy committed. Pros: every teammate's session measures it. Cons: the repo carries idleflow's hook.
+- **Off** — nothing is measured.
+
+Write `local`, `repo` or `off` into the `context_hook:` line, then, unless it is `off`, run `bash "$RUN" context install`. The measurements themselves (`.idleflow/context/`) never leave this clone. If the human is not present, write `local`, install it and say so.
 
 ## R2. Project docs
 

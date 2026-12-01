@@ -28,6 +28,8 @@ Subcommands:
   routereport <plugin-map> <project-map|-> <run.json>     per-kind spawns, routes, tokens; cost and saved %
   routeweights <plugin-map>               "<model> <weight>" per model, weakest first
   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
+  contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
+  settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
 """
 import json
 import os
@@ -1661,6 +1663,227 @@ def cmd_routehint(plugin_root):
         sys.exit(0)
 
 
+# --- context use ------------------------------------------------------------------------------
+# The context hook (UserPromptSubmit and Stop) measures how full the session's context window is
+# from its own transcript: the latest assistant turn's input, cache-read and cache-written tokens,
+# against the window of the model the session runs. One line per firing goes to
+# <repo>/.idleflow/context/<session id>.log; from the warn share up it tells the session to hand off.
+
+def ctx_glob(pattern, text):
+    # only * is special, so a pattern can name a [1m] suffix as it is written
+    rx = "^" + ".*".join(re.escape(p) for p in pattern.lower().split("*")) + "$"
+    return re.match(rx, text.lower()) is not None
+
+
+def ctx_conf(paths):
+    """warn share and window lines: a later file's warn replaces, its window lines go first."""
+    warn, windows = 70, []
+    for path in paths:
+        try:
+            lines = attr_read(path).splitlines()
+        except Exception:
+            continue
+        mine = []
+        for line in lines:
+            f = line.split()
+            if not f or f[0].startswith("#"):
+                continue
+            if f[0] == "warn" and len(f) == 2 and f[1].isdigit():
+                warn = int(f[1])
+            elif f[0] == "window" and len(f) == 3 and f[2].isdigit():
+                mine.append((f[1], int(f[2])))
+        windows = mine + windows
+    return warn, windows
+
+
+def ctx_pinned(project):
+    """the model the session's settings pin, project settings before the user's."""
+    user = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    for p in (os.path.join(project, ".claude", "settings.local.json"), os.path.join(project, ".claude", "settings.json"),
+              os.path.join(win_path(user), "settings.json")):
+        try:
+            m = load(p).get("model")
+        except Exception:
+            continue
+        if isinstance(m, str) and m:
+            return m
+    return ""
+
+
+def ctx_last_turn(transcript):
+    """(tokens, model) of the latest assistant turn the model answered, read from the file's end; None
+    when there is none, or when the conversation was compacted after it (its size no longer holds).
+    A turn Claude Code wrote itself (model <synthetic>, an error or an interrupt) carries no usage."""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 4 * 1024 * 1024))
+            data = f.read().decode("utf-8", "replace")
+    except Exception:
+        return None
+    for line in reversed(data.splitlines()):
+        if '"compact_boundary"' in line:
+            try:
+                if json.loads(line).get("subtype") == "compact_boundary":
+                    return None
+            except Exception:
+                pass
+        if '"assistant"' not in line or '"usage"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        msg = row.get("message") if isinstance(row, dict) and row.get("type") == "assistant" else None
+        use = msg.get("usage") if isinstance(msg, dict) else None
+        if not isinstance(use, dict) or str(msg.get("model") or "") == "<synthetic>":
+            continue
+        n = 0
+        for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+            v = use.get(k)
+            n += v if isinstance(v, int) else 0
+        if n <= 0:
+            continue
+        return n, str(msg.get("model") or "")
+    return None
+
+
+def cmd_contexthook(plugin_conf):
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        if not isinstance(payload, dict):
+            sys.exit(0)
+        project = os.environ.get("CLAUDE_PROJECT_DIR") or repo_root(win_path(payload.get("cwd") or os.getcwd()))
+        if not project:
+            sys.exit(0)
+        project = win_path(project)
+        # only where idleflow is set up; the hook is registered nowhere else
+        if not os.path.isdir(os.path.join(project, ".idleflow")):
+            sys.exit(0)
+        tp = payload.get("transcript_path")
+        turn = ctx_last_turn(win_path(tp)) if isinstance(tp, str) and tp else None
+        if turn is None:
+            sys.exit(0)
+        used, model = turn
+        warn, windows = ctx_conf([plugin_conf, os.path.join(project, ".idleflow", "context.conf")])
+        window = 0
+        env = os.environ.get("CLAUDE_CONTEXT_WINDOW", "")
+        if env.isdigit() and int(env) > 0:
+            window = int(env)
+        else:
+            # the settings' pin first, so a long-context form is seen, but only when it names the model
+            # the session runs: a /model or --model choice since then wins
+            pin = ctx_pinned(project)
+            base = re.sub(r"\[[^\]]*\]$", "", pin).strip().lower()
+            if not base or (model and base not in model.lower()):
+                pin = ""
+            for cand in [m for m in (pin, model) if m]:
+                hit = next((n for p, n in windows if ctx_glob(p, cand)), 0)
+                if hit:
+                    window = hit
+                    break
+        if window <= 0:
+            sys.exit(0)
+        pct = used * 100 // window
+        event = str(payload.get("hook_event_name") or "?")
+        sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(payload.get("session_id") or "unknown"))
+        logdir = os.path.join(project, ".idleflow", "context")
+        os.makedirs(logdir, exist_ok=True)
+        # the folder keeps itself out of git in every clone, the ones that never ran install too
+        ign = os.path.join(logdir, ".gitignore")
+        if not os.path.exists(ign):
+            with open(ign, "w", encoding="utf-8", newline="\n") as f:
+                f.write("*\n")
+        stamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        with open(os.path.join(logdir, sid + ".log"), "a", encoding="utf-8", newline="\n") as f:
+            f.write("%s %s %d%% (%d tokens, window %d, %s)\n" % (stamp, event, pct, used, window, model or "unknown-model"))
+        # a week after its last line, a session's log goes
+        old = time.time() - 7 * 86400
+        for name in os.listdir(logdir):
+            p = os.path.join(logdir, name)
+            try:
+                if name.endswith(".log") and os.path.getmtime(p) < old:
+                    os.remove(p)
+            except Exception:
+                pass
+        if pct < warn:
+            sys.exit(0)
+        msg = ("Context at %d%% (%d of %d tokens). Finish the step you are on, write the handoff "
+               "(/idleflow:endsession), and go on in a fresh session." % (pct, used, window))
+        out = {"systemMessage": msg}
+        if event == "UserPromptSubmit":
+            out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": msg}
+        print(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    except SystemExit:
+        raise
+    except Exception:
+        sys.exit(0)
+
+
+def cmd_settingshook(path, action, command):
+    """add (exit 0, prints added|present), remove (prints removed|absent) or has (exit 0 or 1) the
+    command as a hook on UserPromptSubmit and Stop in a Claude Code settings file."""
+    try:
+        obj = load(path) if os.path.exists(path) and os.path.getsize(path) > 0 else {}
+    except Exception:
+        sys.stderr.write("settings: %s is not valid JSON\n" % path)
+        sys.exit(2)
+    if not isinstance(obj, dict):
+        sys.stderr.write("settings: %s is not a JSON object\n" % path)
+        sys.exit(2)
+    hooks = obj.get("hooks") if isinstance(obj.get("hooks"), dict) else {}
+
+    def holds(group):
+        return isinstance(group, dict) and any(isinstance(h, dict) and h.get("command") == command
+                                               for h in (group.get("hooks") or []))
+    events = ("UserPromptSubmit", "Stop")
+    present = [e for e in events if any(holds(g) for g in (hooks.get(e) or []) if isinstance(hooks.get(e), list))]
+    if action == "has":
+        sys.exit(0 if len(present) == len(events) else 1)
+    if action == "add":
+        if len(present) == len(events):
+            print("present")
+            return
+        for e in events:
+            if e in present:
+                continue
+            groups = hooks.get(e) if isinstance(hooks.get(e), list) else []
+            groups.append({"hooks": [{"type": "command", "command": command, "timeout": 10}]})
+            hooks[e] = groups
+        obj["hooks"] = hooks
+        print("added")
+    elif action == "remove":
+        if not present:
+            print("absent")
+            return
+        # only this command goes: other hooks in the same group stay, and a group or an event is
+        # dropped only when nothing is left in it
+        for e in events:
+            groups = []
+            for g in (hooks.get(e) or []):
+                if holds(g):
+                    g = dict(g)
+                    g["hooks"] = [h for h in g.get("hooks") or [] if not (isinstance(h, dict) and h.get("command") == command)]
+                    if not g["hooks"]:
+                        continue
+                groups.append(g)
+            if groups:
+                hooks[e] = groups
+            else:
+                hooks.pop(e, None)
+        if hooks:
+            obj["hooks"] = hooks
+        else:
+            obj.pop("hooks", None)
+        print("removed")
+    else:
+        sys.stderr.write("settings: unknown action %r\n" % action)
+        sys.exit(2)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    save(path, obj)
+
+
 def main(argv):
     # -I (isolated mode) ignores PYTHONUTF8, so on Windows stdout/stderr would be cp1252
     # and a BLOCKED message with a non-ASCII filename would come out garbled. Lines end in \n
@@ -1680,6 +1903,7 @@ def main(argv):
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
         "routeweights": cmd_routeweights, "routehint": cmd_routehint,
+        "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)
