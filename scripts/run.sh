@@ -478,7 +478,17 @@ set_project_conf() { # set_project_conf <KEY> [value]: no value removes the key
 # new progress entries at the top); git's built-in union driver keeps both sides instead of conflicting.
 # The debt file is shared but never merged by union: its entries are removed as well as added, and a
 # union of two removals next to each other would bring both entries back.
-union_merge_files() { { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
+# The learning mode in force: the run's own (run.json learning), else the conventions' line.
+run_learning() {
+  local l=""
+  [ ! -f "$ACTIVE/run.json" ] || l="$(idleflow_rt get "$ACTIVE/run.json" learning 2>/dev/null || true)"
+  case "$l" in ""|null) l="$(conventions_value learning)";; esac
+  echo "$l"
+}
+# The records runs only append to, so teammates' appends never conflict: the debt file is not one,
+# since a run also removes its entries.
+append_records() { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; learning_log_rel; }
+union_merge_files() { { append_records; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
 # Only files git tracks ever merge, so an ignored record (kept local) needs no rule.
 union_merge_targets() {
   local f
@@ -1668,9 +1678,13 @@ vocab_check() { # vocab_check <vocabulary file> <file>...
 
 # A lesson line: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope, up to the first `) `, is a
 # comma-separated list of path globs (an item holding `/`, `*`, `?` or `.`), matched as the ownership
-# guard matches them, and area words; a line with no scope applies everywhere.
+# guard matches them, and area words; a line with no scope applies everywhere. A word the lookup is
+# given matches an area word exactly, and the lesson's text only as a whole word, so a short word never
+# matches inside a longer one.
 lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words in $LESSON_WORDS
   local fold=""; command -v cygpath >/dev/null 2>&1 && fold=1
+  # the typographic quotes in the program are characters it matches, not shell quoting
+  # shellcheck disable=SC1112
   awk -v mode="$1" -v words="${LESSON_WORDS:-}" -v all="${LESSON_ALL:-}" -v fold="$fold" -v pf="$3" '
     function rx(g,   r, i, c) {
       r = ""
@@ -1685,6 +1699,15 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
         else r = r "[" c "]"
       }
       return "^" r "$"
+    }
+    function wordchar(c) { return c != "" && (c ~ /[a-z0-9]/ || c > "~") }
+    function wordin(t, w,   o, i, b) {
+      # every place w occurs in t, until one has no letter or digit right before and after it
+      for (o = 0; (i = index(substr(t, o + 1), w)) > 0; o += i) {
+        b = (o + i > 1) ? substr(t, o + i - 1, 1) : ""
+        if (!wordchar(b) && !wordchar(substr(t, o + i + length(w), 1))) return 1
+      }
+      return 0
     }
     function globhit(g, p,   b) {
       if (p ~ rx(g)) return 1
@@ -1724,7 +1747,11 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
           } else for (k = 1; k <= np; k++) if (globhit(it, paths[k])) hit = 1
         } else for (k = 1; k <= nw; k++) if (w[k] != "" && tolower(it) == w[k]) hit = 1
       }
-      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && index(tolower(text), w[k])) hit = 1
+      if (mode == "find" && !hit) {
+        # typographic quotes, dashes, ellipses and no-break spaces bound a word as ASCII punctuation does
+        lt = tolower(text); gsub(/“|”|‘|’|„|‚|‹|›|—|–|‑|…|«|»|·|•|¡|¿|「|」| /, " ", lt)
+        for (k = 1; k <= nw; k++) if (w[k] != "" && wordin(lt, w[k])) hit = 1
+      }
       if (mode == "find" && (hit || all != "")) printf "%d\t%d\t%s\n", seen, FNR, line
     }' "$3" "$2"
 }
@@ -1967,6 +1994,11 @@ JSON
       *) echo "[idleflow] asking: '$asking' is not pair, normal or autopilot; using normal" >&2; asking=normal;; esac
     case "$care" in ""|unset) care=normal;; blitz|normal|strict) ;;
       *) echo "[idleflow] care: '$care' is not blitz, normal or strict; using normal" >&2; care=normal;; esac
+    # shadow has the human build each task of a plan, one at a time; a blitz run has no plan and no task.
+    # An audit run builds nothing, so its care stays as it is.
+    if [ "$care" = blitz ] && [ "$(run_learning)" = shadow ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ]; then
+      echo "[idleflow] care: blitz has no tasks for learning: shadow to hand the human, so this run uses normal" >&2; care=normal
+    fi
     if [ -f "$ACTIVE/run.json" ]; then
       idleflow_rt set "$ACTIVE/run.json" asking "\"$asking\""
       idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
@@ -1978,6 +2010,7 @@ JSON
     # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
     # nothing it commits lands where the human works until they merge it.
     id="$(active_id)"
+    [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     br="idleflow/$id/blitz"
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
@@ -2236,10 +2269,17 @@ JSON
     cmd="$(idleflow_rt get "$ACTIVE/run.json" component_add 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "component-add: the run has no component_add" >&2; exit 1;; esac
     command_approved component_add "$cmd" || { echo "component_add is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
-    # ASCII only, whatever the locale: a range such as A-Z can take in other letters elsewhere
-    if [ -n "$(printf '%s' "$cname" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@./-')" ] \
-       || [[ "$cname" == [-./]* ]] || [[ "$cname" == *..* ]]; then
-      echo "component-add: not a component name: '$cname' (ASCII letters, digits, @ . / -)" >&2; exit 2
+    # One component's name, with an optional @scope/ before it and nothing else: an installer reads a
+    # slash or an @ anywhere else as a repository, an address or a version to fetch. Each part is
+    # checked byte by byte, whatever the locale, since a range such as a-z can take in other letters.
+    seg_ok() { [ -n "$1" ] && [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyz0123456789._-')" ] && case "$1" in [._-]*|*..*) false;; *) true;; esac; }
+    case "$cname" in
+      @*/*) cscope="${cname#@}"; cscope="${cscope%%/*}"; cbase="${cname#*/}";;
+      @*) cscope=""; cbase="";;
+      *) cscope="none"; cbase="$cname";;
+    esac
+    if ! seg_ok "$cbase" || ! seg_ok "$cscope"; then
+      echo "component-add: not a component name: '$cname' (lowercase letters, digits, . _ -, with an optional @scope/ before it)" >&2; exit 2
     fi
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
@@ -3745,7 +3785,7 @@ Task: $tid")
     # only files that exist yet: a log no run has written cannot conflict, and snapshot adds its rule anyway
     attrs="$(attributes_file)"
     while IFS= read -r f; do [ -e "$REPO/$f" ] || continue; grep -qxF "$f merge=union" "$attrs" 2>/dev/null || union_missing="$union_missing $f"; done < <(union_merge_targets)
-    if [ -n "$union_missing" ]; then check_line warn merges "no union merge for:$union_missing, so concurrent entries conflict" "run.sh snapshot"; else check_line ok merges "lessons, progress and suggestions merge without conflicts"; fi
+    if [ -n "$union_missing" ]; then check_line warn merges "no union merge for:$union_missing, so concurrent entries conflict" "run.sh snapshot"; else check_line ok merges "lessons, progress, suggestions, the time log and the learning log merge without conflicts"; fi
 
     while IFS= read -r line; do
       case "$line" in

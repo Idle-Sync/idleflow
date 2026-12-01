@@ -1,6 +1,6 @@
 # Learning modes
 
-Read by `/idleflow:feature` and `/idleflow:fix` when `learning:` under "Talking to the human" in `.idleflow/conventions.md` is `teach` or `shadow`. A missing line, `unset` or `off` means neither: the run builds and reports as it always has. A run's arguments may start with a line `learning: <off | teach | shadow>`: that mode holds for this run alone. Record it after `new` (`bash "$RUN" set learning '"<mode>"'`) and leave that line out of `issue.md`. `bash "$RUN" get learning`, when set, wins over conventions for the rest of the run, a resumed one included. An unknown mode is `off`, said in one line.
+Read by `/idleflow:feature` and `/idleflow:fix` when `learning:` under "Talking to the human" in `.idleflow/conventions.md` is `teach` or `shadow`. A missing line, `unset` or `off` means neither: the run builds and reports as it always has. A run's arguments may start with a line `learning: <off | teach | shadow>`: that mode holds for this run alone. Record it after `new` and before `modes` (`bash "$RUN" set learning '"<mode>"'`) and leave that line out of `issue.md`. `bash "$RUN" get learning`, when set, wins over conventions for the rest of the run, a resumed one included. An unknown mode is `off`, said in one line.
 
 Both modes are for a human who is learning to build, so both also talk as `explain: novice` (`procedures/talking.md`) whatever `explain:` says. Neither lowers a bar: the same plan, gate, diff limit, reviews and merge decide when the work is done.
 
@@ -17,13 +17,13 @@ idleflow builds as usual, and the human keeps what the run taught.
 
 No code longer than one line, no secrets, no internal ids on their own.
 
-**The learning log.** Append the note to the file `bash "$RUN" path learning` prints (`learning_log:` under "Records"; `learning.md` when unset), creating it with a `# Learning log` heading when it does not exist, under a heading `## <date> — <the issue's title> (run <id>)`. Commit that file alone on the run's branch: `docs: learning note for run <id>`, in the commit style the run uses. The final message shows the note and the log's path.
+**The learning log.** Append the note to the file `bash "$RUN" path learning` prints (`learning_log:` under "Records"; `learning.md` when unset), creating it with a `# Learning log` heading when it does not exist, under a heading `## <date> — <the issue's title> (run <id>)`. Commit that file alone on the run's branch: `docs: learning note for run <id>`, in the commit style the run uses. The vocabulary check after the retro covers it (`commands/feature.md` **Vocabulary**). The final message shows the note and the log's path.
 
 ## Shadow
 
 idleflow plans and explains; the human writes the code; idleflow checks and reviews it. Steps 0 to 4 run as usual, and the plan is explained to the human before any task starts: for each task, what it changes and why, the files it owns, its acceptance criteria and the tests that will prove them.
 
-Wherever the feature procedure spawns an implementer for a task (its build, a retry, an `edit` round, a vocabulary or API docs round, a resume), the human builds instead. In this mode the orchestrator commits the human's changes in the task's worktree on their yes and writes the task's `.idleflow-run/result.md`, as below, and changes nothing else there.
+Wherever the feature procedure spawns an implementer for a task (its build, a retry, an `edit` round, a vocabulary or API docs round, a resume), the human builds instead. A `care: blitz` run has no tasks to hand over, so under shadow `bash "$RUN" modes` runs it as `normal`, with a plan the human builds task by task. In this mode the orchestrator commits the human's changes in the task's worktree on their yes and writes the task's `.idleflow-run/result.md`, as below, and changes nothing else there.
 
 1. **The task's worktree** is made as step 5 says (`wt add`, `own`, the status). Tasks are built one at a time, in plan order: one human builds one task at a time, so a group's tasks run in sequence, never in parallel.
 2. **Brief the human**, in a message before the question:
