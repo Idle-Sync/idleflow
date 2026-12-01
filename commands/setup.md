@@ -30,7 +30,7 @@ Pushback applies throughout, as in `procedures/repo-setup.md`.
 
 `ID=$(bash "$RUN" new setup)`. When it refuses because a run left active may still be built by another session, show its message and stop; run `new --park` only when the human says that run is over. `LESSONS=$(bash "$RUN" path lessons)`. Tell the human: `Setting up idleflow in <repo name>. Mapping the code first.`
 
-## 1. Map the code (Sonnet)
+## 1. Map the code (standard tier)
 
 Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Map it for the project docs: what it does, its entry points, how to install, test and run it, its conventions.` plus `$ARGUMENTS` when given. Spawn `idleflow:explorer` with that issue path, the `$LESSONS` path, `Lessons: bash "<absolute path of run.sh>" lessons`, the output path `.idleflow/runs/active/context.md` and the template path. Wait.
 

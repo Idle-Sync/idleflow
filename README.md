@@ -3,12 +3,12 @@
 A Claude Code plugin that turns "fix this" or "build this" into a bounded pipeline:
 
 ```
-issue ─► explore (Sonnet) ─► classify size, risk, new dependency (Haiku) ─► plan (Fable)
-      ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (Opus×2) ─► plan revised (Fable)
-      ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (Sonnet / Opus)
-      ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (Sonnet)
-      ─► review: correctness (Opus) + conformance (Sonnet), per task
-      ─► merge in plan order, run suite ─► retro writes ≤1 lesson (Haiku)
+issue ─► explore (standard) ─► classify size, risk, new dependency (fast) ─► plan (planner)
+      ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (frontier ×2) ─► plan revised (planner)
+      ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (standard / frontier)
+      ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (standard)
+      ─► review: correctness (frontier) + conformance (standard), per task
+      ─► merge in plan order, run suite ─► retro writes ≤1 lesson (fast)
 ```
 
 For an empty folder, `/idleflow:init` runs the first session instead: a four-round brainstorm, a **market-research** agent (competitors, what their end users complain about, table stakes, a viability verdict, every claim with a URL) into `docs/market-research.md`, the repo's rules (readability mode, whether Claude is co-authored on commits, tagged GitHub releases or not, docs in git or not), stack and library research, a PRD written by the planner and approved by the human, the project docs, the first commit and optionally the GitHub repo. It hands off to `/idleflow:feature "Milestone 1"`. For a project that already has code, `/idleflow:setup` does the onboarding part: it maps the code, asks the repo's rules once, records the stack the project already uses rather than proposing a new one, offers tooling, and commits the setup for the team. `/idleflow:doctor` checks a repo's setup and whether a newer idleflow is out at any time.
@@ -121,7 +121,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 
 | Plain Claude Code | With idleflow |
 |---|---|
-| One session plans, codes and checks its own work | Sonnet explores, Fable plans, two Opus critics attack large or risky plans, implementers build, two independent reviewers gate each task |
+| One session plans, codes and checks its own work | The standard tier explores, the planner tier plans, two frontier-tier critics attack large or risky plans, implementers build, two independent reviewers gate each task |
 | One working tree; parallel work collides | One git worktree per task; a hook blocks edits outside the files a task owns |
 | Size of a change is unchecked | A diff gate sends oversized tasks to an auditor that accepts, splits or rejects |
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
@@ -133,14 +133,14 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 
 | Decision | Value | Where |
 |---|---|---|
-| Plan context | Sonnet explores, Fable plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
+| Plan context | The standard tier explores, the planner tier plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
 | Model tiers | idleflow asks for a tier (`fast`, `standard`, `frontier`, `planner`), never a model; each harness resolves it when idleflow runs, through its own alias for its newest model, the newest model its provider lists that matches a pattern, or the session's model, with a fixed id only as a last fallback; the older names haiku, sonnet, opus and fable still mean their tiers | `config/models.conf`, `.idleflow/models.conf`, `run.sh models` |
 | Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
-| Sizing | Haiku reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
-| Fan-out | ≤4 implementers, partitioned by file globs, Sonnet default / Opus when plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
+| Sizing | The fast tier reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
+| Fan-out | ≤4 implementers, partitioned by file globs, standard tier by default / frontier when the plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
 | Diff gate | 1500 code lines per task (+300 slack); `.md`, `.txt`, lockfiles, generated excluded | `DIFF_LIMIT`, `DIFF_SLACK`, `DIFF_EXCLUDE` |
-| Retry | one per task, on Opus, then stop and ask; a reject whose findings need only a reworded message, a report fix or a small edit takes a cheaper round instead (up to two per task), and a widened ownership map is never a retry | `MAX_RETRIES`, steps 5 and 7 of `commands/feature.md` |
+| Retry | one per task, on the frontier tier, then stop and ask; a reject whose findings need only a reworded message, a report fix or a small edit takes a cheaper round instead (up to two per task), and a widened ownership map is never a retry | `MAX_RETRIES`, steps 5 and 7 of `commands/feature.md` |
 | Findings on approved tasks | counted in `review_findings`, and listed in the run's final message so the human can fix them or file a follow-up | reviewers, `run.sh findings` |
 | Tests | `tests_first: true` forced wherever entry points have no tests | planner §3, conformance reviewer §4 |
 | Mutation sweep | implementers break their own change on purpose; a fault no test catches needs a test or a reason | `STEP_MUTATION`, plan `mutation:`, implementer, correctness reviewer |
@@ -161,7 +161,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | CI evidence | a task that needs what only a CI job shows (`blocked_until: ci <job>`) waits for it; a `verify: ci <job>` criterion is shown failing on the task's test alone (`ci_red:`) and passing on its head, and the reviewers get both logs. Once the human agrees, the run pushes the commit to `idleflow/<run id>/ci`, never the default branch, reads the job with `gh`, and deletes the branch at `finish` | `CI_EVIDENCE_MINUTES`, `CI_EVIDENCE_TRIES`, `run.sh ci`, steps 5 and 6 of `commands/feature.md` |
 | Lessons | per repo, `.idleflow/lessons.md` or `docs/lessons.md` (`lessons_in:`), ≤1 per run, each line scoped to the paths or areas it applies to; agents look up what applies to their files (`run.sh lessons`), so the file has no length cap; `/idleflow:lessons` finds, adds without near-duplicates and backfills scopes, and the doctor reports unscoped lines and paths that no longer exist | `agents/retro.md`, `skills/lessons/`, `run.sh lessons` |
 | Metrics | `.idleflow/runs/log.jsonl` per run; the time log (estimate against actual lines, minutes and reported tokens per task, with why) feeds the planner's estimates | `scripts/run.sh finish`, `time_log`, `agents/retro.md` |
-| Priority | quality > tokens > time | retry on Opus; `opus` allowed per task; critics on Opus |
+| Priority | quality > tokens > time | retry on the frontier tier; `frontier` allowed per task; critics on the frontier tier |
 | Readability mode | asked once per repo; `repo` on existing code and `balanced` on an empty repo when nobody answers | `.idleflow/conventions.md`, `commands/style.md` |
 | Ignore rules | idleflow's own paths go to `.git/info/exclude` or `.gitignore`, asked once; exclude until answered | `ignore_in:` in conventions.md, `run.sh ignore` |
 | Stack / library research | greenfield or a new dependency; ≥3 sources per candidate, URL on every claim | `agents/stack-advisor.md`, `agents/stack-researcher.md`, `agents/library-scout.md` |

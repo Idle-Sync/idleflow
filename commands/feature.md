@@ -101,7 +101,7 @@ Under `care: blitz`, write `issue.md` now and decide as **Blitz** in `procedures
 
 Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <path>` when the debt file exists (`bash "$RUN" path debt`), the output path `.idleflow/runs/active/context.md`, the template path. Wait.
 
-## 2. Classify (Haiku), then set the repo up
+## 2. Classify (fast tier), then set the repo up
 
 Spawn `idleflow:classifier` with the context.md path and the `SIZE_*` values. Parse its JSON line. `bash "$RUN" set size '"<S|M|L>"'`, `bash "$RUN" set greenfield <true|false>`, `bash "$RUN" set risk '"<low|high>"'`, `bash "$RUN" set new_dependency <true|false>` and `bash "$RUN" set ui <true|false>`. If the line has a `plugin_gap`, append (`>>`) `plugin_gap: classifier — <text>` to `.idleflow/runs/active/gaps.md`.
 
@@ -129,7 +129,7 @@ Spawn the designer (as **Spawning an agent** says) with: the issue path, the con
 
 **Rules from installed design skills.** When the designer's output lists "Rules from installed skills", ask once, one question per rule (four per call): **Add it to the design system** / **Leave it out**. An added rule is written into the design system's section it belongs to, with the skill it came from; a rule left out goes under **Looks this project avoids** only when it is a look, and is otherwise dropped. With no human present, nothing is added.
 
-## 3. Plan (Fable)
+## 3. Plan (planner tier)
 
 Spawn `idleflow:planner` with: the issue path (`.idleflow/runs/active/issue.md`), context.md path, the `$LESSONS` path, conventions path, plan template path, output path `.idleflow/runs/active/plan.md`, the size, `greenfield`, the implementer cap for this size, the diff limit for this run, `STEP_MUTATION` from `conf` (`on` under `care: strict`), `Care: strict` under that mode, `Debt: <path>` when the debt file exists, the time log path (`bash "$RUN" path time-log`), the `design.md` and `DESIGN_SYSTEM` paths when step 2c ran, `API docs: <folder>` when `api_docs:` in conventions names one, `${CLAUDE_PLUGIN_ROOT}/procedures/lifecycle-hunt.md`, whether R3 and R4 ran (when they did not, a plan that adds a dependency anyway lists it under "Open questions" for the human), and when `docs: yes` the paths of `prd.md` (with `template` when it is missing or its first line is still the template's `# <Project name> — product requirements`, else `written`; checked at this first call, whatever `greenfield` says, and the same value goes to every later planner call in the run), `progress.md`, `index.md` plus `templates/prd.md`. Every later planner call (a revision, a one-task revision) gets the issue path too, and comes right after `bash "$RUN" keep plan.md`, which keeps the plan it replaces as `plan.<n>.md`, so any revision can be undone exactly. Wait.
 

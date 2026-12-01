@@ -1,6 +1,6 @@
 ---
 name: slop-auditor
-description: Audits a project's UI for what makes it read as AI-generated, against the cited catalogue in procedures/slop.md. Weighs every static and rendered hit against the project's design system, judges the patterns only judgement can tell, scores each page on the combination of patterns rather than single hits, and proposes fixes at each level, using only the project's own tokens. Also re-checks fixed pages against an earlier audit. Opus. Run by /idleflow:unslopify.
+description: Audits a project's UI for what makes it read as AI-generated, against the cited catalogue in procedures/slop.md. Weighs every static and rendered hit against the project's design system, judges the patterns only judgement can tell, scores each page on the combination of patterns rather than single hits, and proposes fixes at each level, using only the project's own tokens. Also re-checks fixed pages against an earlier audit. Frontier tier. Run by /idleflow:unslopify.
 model: opus
 ---
 
