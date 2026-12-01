@@ -1930,7 +1930,7 @@ JSON
     # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
     # nothing it commits lands where the human works until they merge it.
     id="$(active_id)"
-    [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan; run.sh modes runs it as normal" >&2; exit 1; }
+    [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     br="idleflow/$id/blitz"
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
