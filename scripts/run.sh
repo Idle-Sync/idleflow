@@ -117,8 +117,8 @@
 #                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
 #   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
-#   run.sh path <name>                    -> where a record lives here: conventions, lessons, progress, index, sessions, time-log, design-system, runs, blueprints (the personal library)
-#   run.sh path --relative <name>         -> the same, relative to the repo root: progress, index, sessions, time-log, design-system
+#   run.sh path <name>                    -> where a record lives here: conventions, lessons, prd, progress, index, sessions, time-log, design-system, research, runs, blueprints (the personal library)
+#   run.sh path --relative <name>         -> the same, relative to the repo root: prd, progress, index, sessions, time-log, design-system, research
 #   run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
 #   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each
 #   run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
@@ -295,6 +295,9 @@ learning_log_rel() { record_path learning_log learning.md; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
 design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo docs/design-system.md; else echo .idleflow/design-system.md; fi; }
+# The product requirements, and the folder research files are written to.
+prd_rel() { echo prd.md; }
+research_rel() { echo docs/research; }
 # The tracked file that shows the repo has a UI (a screen, page, stylesheet, view or game scene) or
 # nothing: what decides whether it keeps a design system file. A UI framework's or game engine's project
 # file counts wherever it sits; it is looked for apart from DIFF_EXCLUDE, which drops some of their types.
@@ -539,7 +542,7 @@ agent_kind() {
   case "$1" in
     classifier) echo check;;
     explorer) echo search;;
-    library-scout|market-researcher|stack-researcher) echo research;;
+    library-scout|market-researcher|stack-researcher|edge-researcher) echo research;;
     doc-keeper|api-docs|blueprinter|launch-writer|retro) echo write;;
     implementer|implementer-hard) echo build;;
     planner|designer|cost-critic|red-team|stack-advisor|tooling-advisor|test-designer) echo plan;;
@@ -3072,14 +3075,16 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
+        prd) prd_rel;; progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;; research) research_rel;;
+        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning or research" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
+    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|research|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
+      prd) native_path "$REPO/$(prd_rel)";;
+      research) native_path "$REPO/$(research_rel)";;
       progress) native_path "$REPO/$(progress_rel)";;
       index) native_path "$REPO/$(index_rel)";;
       vocabulary) native_path "$REPO/$(vocabulary_rel)";;
