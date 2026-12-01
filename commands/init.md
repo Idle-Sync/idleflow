@@ -94,7 +94,7 @@ Only when the brainstorm says the project has screens people see: a website or w
 
 ## 6. Scaffold the docs and rules
 
-1. Run **R2** steps 1 and 2 (`progress.md`, `index.md`, the vocabulary file, `docs/sessions/TEMPLATE.md`, `CLAUDE.md`). Fill `co_author_claude:` and `releases:` in `CLAUDE.md` from step 3, `<Project name>` from the brainstorm. Leave the "Commands" block empty: it is generated, and `bash "$RUN" docs` fills it from the lockfile and scripts once the first feature run has created them (that run regenerates it after its merge).
+1. Run **R2** steps 1 and 2 (`progress.md`, `index.md`, the vocabulary file, `docs/sessions/TEMPLATE.md`, `CLAUDE.md`). Fill `co_author_claude:` and `releases:` in `CLAUDE.md` from step 3. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4 (`/init` as a second opinion). Leave the "Commands" block empty: it is generated, and `bash "$RUN" docs` fills it from the lockfile and scripts once the first feature run has created them (that run regenerates it after its merge).
 2. `index.md`: list what exists now (`prd.md`, `progress.md`, `CLAUDE.md`, the design system file when step 5b wrote it, `.idleflow/`, `docs/`), nothing imagined.
 3. `progress.md` (its "Milestones" section is already written): first "Log" entry: `## <date> — project initialised (run <ID>)` with: brainstorm done, market research verdict, N stack decisions, N library decisions, N tooling items, PRD approved, next: milestone 1 from `progress.md` "Milestones".
 4. The note at `$(bash "$RUN" session-name)` from the template: what this session decided, the files it created, next = milestone 1.
@@ -111,7 +111,7 @@ git commit -m "chore: start <project name>"   # add the Co-Authored-By trailer o
 
 `.idleflow/runs/` is ignored (in the file `ignore_in:` names), so `brainstorm.md` and the run files stay local; `docs/` is committed unless the human chose otherwise.
 
-If releases were chosen: confirm the repo name (default: the folder name) and owner with one AskUserQuestion (options: `<your login>/<name>`, `<each org gh lists>/<name>`), then `gh repo create <owner>/<name> --<public|private> --source . --push`. If `gh` is missing or not logged in, say so, print the exact command for later, and continue. Do not tag anything now; the first tag comes when milestone 1 completes (`CLAUDE.md` "Releases" says how).
+If releases were chosen: confirm the repo name (default: the folder name) and owner with one AskUserQuestion (options: `<your login>/<name>`, `<each org gh lists>/<name>`), then `gh repo create <owner>/<name> --<public|private> --source . --push`. If `gh` is missing or not logged in, say so, print the exact command for later, and continue. Do not tag anything now; the first tag comes when milestone 1 completes, proposed by `/idleflow:release`.
 
 **Plugin gaps** (before `finish`). Read `.idleflow/runs/active/gaps.md` if it exists, plus any gap you hit yourself. If there are lines, list them and ask once: **Report them to Idle-Sync/idleflow** / **Not now**. On yes, read `${CLAUDE_PLUGIN_ROOT}/commands/plugin-feedback.md` and follow its batch mode with the lines and the run id; it opens the issues from the human's GitHub account and asks nothing further. Never open an issue without that answer.
 

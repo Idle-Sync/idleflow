@@ -22,7 +22,7 @@ Around the pipeline, five things that keep a repo honest:
 - **No meta commentary, ever.** The generated `CLAUDE.md` and `.idleflow/conventions.md` ban process narration ("the user asked", "as requested", "I'll now") from every doc, commit, PR, comment and note in the repo, and record whether commits carry a `Co-Authored-By: Claude` trailer (`co_author_claude: yes|no`; footers never). The conformance reviewer rejects on both. <!-- vocab: allow -->
 - **The right tooling, not hand-rolled.** A tooling advisor inventories installed plugins and skills, checks the [Idle-Sync/skills](https://github.com/Idle-Sync/skills) catalogue against what is installed, and proposes the skills, marketplace plugins and workflows the project will use often; accepted items are installed, missing ones become `/idleflow:skills-feedback` requests. `/idleflow:plugin-feedback` reports idleflow's own bugs with the run's evidence attached, written to the same blueprint as every other issue ([ISSUES.md](ISSUES.md)).
 - **It reports its own gaps.** Any agent that finds the plugin lacks an input, step, tool or config knob it needed appends a `plugin_gap:` line to `.idleflow/runs/active/gaps.md` instead of working around it. At the end of a run the orchestrator lists them and asks once whether to open them as issues on Idle-Sync/idleflow from the human's GitHub account; nothing is filed without that yes. On greenfield runs the stack advisor always proposes quality tooling per language (ruff, mypy or pyright, pytest and pre-commit for Python; biome or eslint plus prettier, strict tsc and vitest for TypeScript; gofmt and golangci-lint for Go; rustfmt and clippy for Rust, and so on), grounded by the researcher like every other proposal.
-- **No doc goes stale.** With project docs on (automatic for greenfield), the repo gets `prd.md` (the product), `progress.md` (milestones as checkboxes the retro ticks, plus the log), `index.md`, `vocabulary.md` (one term per concept, which every run checks the docs it changes against), a `CLAUDE.md` block and `docs/sessions/`. A **doc-keeper** runs before every run, checks each claim in those docs against the code, fixes what is stale and commits. The retro writes a session note and updates progress and index after every run. The generated `CLAUDE.md` makes plain Claude Code sessions follow the same start-and-end protocol, and `/idleflow:endsession` closes a working session with a note whose "Next" lists, in order, what the next session does first: push, CI, release, restarts, open deviations.
+- **No doc goes stale.** With project docs on (automatic for greenfield), the repo gets `prd.md` (the product), `progress.md` (milestones as checkboxes the retro ticks, plus the log), `index.md`, `vocabulary.md` (one term per concept, which every run checks the docs it changes against), a `CLAUDE.md` block and `docs/sessions/`. A **doc-keeper** runs before every run, checks each claim in those docs against the code, fixes what is stale and commits. The retro writes a session note and updates progress and index after every run. The generated `CLAUDE.md` block holds only rules and commands, as Anthropic's guidance for it says: plain Claude Code sessions start with `/idleflow:session-start` (the same reading and grounding), reuse before building with `/idleflow:reuse`, propose releases with `/idleflow:release`, and a hook refuses a commit or pull request that credits an assistant under `co_author_claude: no`. Setup and init draft the whole file to that guidance and offer Claude Code's `/init` as a second opinion; the doctor audits every `CLAUDE.md` and, on a yes, moves procedures to skills, rules for one area to `.claude/rules/`, rules with no exception to hooks and lessons to the lessons file (`procedures/claude-md.md`); and `/idleflow:endsession` closes a working session with a note whose "Next" lists, in order, what the next session does first: push, CI, release, restarts, open deviations.
 
 ## Frontend design, built in
 
@@ -75,6 +75,12 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   `~/.idleflow/blueprints/` for any project, and in `docs/blueprints/` on a yes. `/idleflow:feature <blueprint>`
   builds it in another project, its test cases as the acceptance. The retro and `/idleflow:endsession` suggest
   one when a run or a session built something worth keeping.
+- **`/idleflow:launch-video`** prepares the launch of what shipped, from what idleflow recorded (**`idleflow:launch-writer`**,
+  `procedures/launch.md`): the human picks the angle and the tone, the app's real screens are captured through the preview,
+  and the kit holds a short launch video (rendered by the `brag` skill when installed, else with ffmpeg), a post for each
+  channel written to that channel's own rules, an Open Graph image, release notes, landing page copy, a store listing for
+  a mobile app and a launch plan. Every claim is traced to the progress file or a finished run and every outside asset to
+  its licence (`run.sh launch-check`); nothing is posted or published, the human does that.
 - **`/idleflow:unslopify`** audits any project's UI for what makes it read as AI-generated, against a cited
   catalogue (`procedures/slop.md`; the research is `docs/research/ui-slop.md`). `scripts/slop-scan.sh` finds the
   patterns in the source (a plain folder's files too, with no git), `scripts/slop-page.js` measures them in the
@@ -95,6 +101,15 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   design reviewer on `ui` tasks when the repo has an approved preview (`STEP_UX`), after the merge when the app
   runs only from the main checkout, and on its own as `/idleflow:ux`, which can fix the findings through a run
   and walk the journeys again.
+- **`/idleflow:design`** runs design passes on built screens without starting a feature: `critique` reviews
+  named screens against the handbook, the design system and the UX craft practices and fixes nothing;
+  `polish` proposes a final craft pass (spacing rhythm, alignment, type details, every state), and `type`,
+  `colour` and `motion` do the same for one concern. Each proposal is shown as a page of current against
+  proposed, then kept as an artifact or applied through a run. `live` changes one screen in a scratch copy,
+  shows it rendered and repeats on the human's words until they stop; nothing in the project changes until
+  they apply it. Every finding names its UX craft practice and knowledge base section. On a `ui` run the
+  polish pass is offered after the merged design check, and what it would change is reported as findings
+  after merge.
 - **`/idleflow:api-docs`** writes a project's API and service reference from its code in one step
   (**`idleflow:api-docs`**): every element callers use, its inputs, outputs, errors and authentication, and an
   example run against the service where one is served, in the repo's own docs format. A source list beside each
@@ -132,7 +147,9 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Security review | a security reviewer on `security` tasks: the repo's own controls first, a traced source and use for every finding, OWASP risk rating with CWE ids | plan `security:`, `agents/review-security.md`, `procedures/security-review.md` |
 | AI-looking UI | `/idleflow:unslopify`: a cited catalogue, static and rendered checks, chosen looks kept, pages scored on combinations of patterns, fixes at the level the human picks and checked again | `procedures/slop.md`, `agents/slop-auditor.md`, `scripts/slop-scan.sh`, `scripts/slop-page.js` |
 | UX review | a reviewer walks the app's journeys as an end user on `ui` tasks with a preview, and on its own; each place an end user gets stuck is a finding with its screenshot | `STEP_UX`, `agents/review-ux.md`, `procedures/ux-review.md`, `commands/ux.md` |
+| Design passes | `/idleflow:design`: critique, polish, type, colour, motion and live passes on built screens outside a run, shown current against proposed and kept or applied through a run; a polish pass after the merged design check on `ui` runs, on a yes | `commands/design.md`, `agents/review-design.md`, `procedures/design.md`, step 8 of `commands/feature.md` |
 | API docs | written from the code by one step, each element's source recorded; a task that changes a source updates its docs before review | `api_docs:` in conventions, `agents/api-docs.md`, `commands/api-docs.md`, `run.sh api-docs` |
+| Launch kit | `/idleflow:launch-video`: a launch video on the app's real screens, a post per channel, an Open Graph image, release notes, landing copy, a launch plan; every claim traced to what shipped, every outside asset licensed, nothing published | `commands/launch-video.md`, `agents/launch-writer.md`, `procedures/launch.md`, `run.sh launch-check` |
 | Blueprints | a reusable part saved as ideas with no code, in `~/.idleflow/blueprints/` and the repo on a yes; built from as an issue; suggested by the retro when worth keeping | `agents/blueprinter.md`, `commands/blueprint.md`, `templates/blueprint.md`, `run.sh blueprint-check` |
 | Placeholders | code that cannot do its job yet fails loudly; a plausible default is a blocking finding | implementer, correctness reviewer |
 | Checkable findings | each review finding says whether a deterministic check would have caught it; repeats become a lesson | reviewers, `agents/retro.md` |
@@ -151,7 +168,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Tooling | skills from Idle-Sync/skills, marketplace plugins, workflows; installed only when accepted by name | `agents/tooling-advisor.md`, "Tooling" in conventions.md |
 | Pushback | once, with evidence, then the human's call stands | `templates/CLAUDE.md`, planner, both orchestrators |
 | Release | `unreleased`: no compatibility work for end users or callers who do not exist yet, a change replaces the old thing outright; `live` (and unset): every rule that protects them applies; the doctor suggests `live` once a release tag appears | `release:` and `kept_data:` in conventions.md, planner, red team, conformance reviewer, `procedures/api-design.md` |
-| Asking | `pair` stops after the plan, each task's gate and review, and the verification for the human to steer; `normal` asks at the big decisions; `autopilot` takes its own recommendation and asks only before a risky or irreversible step, then lists its choices | `asking:` in conventions, `procedures/modes.md` |
+| Asking | `pair` stops after the plan, each task's gate and review, and the verification for the human to steer; `normal` asks at the big decisions; `autopilot` takes its own recommendation and asks only before a risky or irreversible step, then lists its choices. Every decision made for a human who is not there, in any mode, is one entry tagged `[AUTOMATED DECISIONS TAKEN BY AGENT]` with its reason and the options it turned down (`run.sh decided`), shown in the final message, `/idleflow:endsession` and `/idleflow:progress` | `asking:` in conventions, `procedures/modes.md` |
 | Care | `blitz`: prototyping mode; runs go the light way of `/idleflow:quick` (offered first when the conventions set it), which builds in one pass on a branch of its own with no plan or worktrees, one correctness check, and what it skipped in the debt file; `normal` is the pipeline; `strict`: tests committed first and seen failing, a test per rule, mutation sweeps, coverage of the changed lines, both reviewers at every size, half the diff limit | `care:` in conventions, `procedures/modes.md` |
 | Test design | after the first plan (size M and L, or high risk), an agent designs each task's test cases from the acceptance, the lessons, earlier runs' findings and researched failures of the same class of feature, cited in `docs/research/failures-*.md`; the planner writes them into the acceptance; with the repo's `coverage:` and `mutation:` commands, implementers measure the strength of their tests and the correctness reviewer checks it | `agents/test-designer.md`, `STEP_TEST_DESIGN`, `coverage:` and `mutation:` in conventions |
 | Debt | what a quick or blitz run skipped, one entry per item in `debt.md`; read by the explorer and the planner, removed by the run that fixes it, shown by progress, endsession and the doctor | `debt_file:` in conventions, `run.sh debt` |
@@ -160,6 +177,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Re-review | `touched`: after a fix round that changed code, the reviewers that rejected and those whose area the fix changed look again, unless the fix is large (`REREVIEW_ALL_LINES`) or reaches files no finding named; an approval that stands is recorded with the commit it saw. `all`: every reviewer again | `rereview:` in conventions, `run.sh rereview`, `/idleflow:feature` step 7 |
 | Code map | on a large repo, the stack advisor proposes code maps, semantic search with a local model among them; an accepted one is searched first by every agent that searches the repo, its hits confirmed by grep or a read | `code_map`, `code_map_query`, `code_map_status` in conventions.md, `LARGE_REPO_LOC`, `agents/stack-advisor.md` |
 | UI preview of a task's own work | each task gets three ports (`IDLEFLOW_PORT`, `IDLEFLOW_PORT_API`, `IDLEFLOW_PORT_DB`) and a database name (`IDLEFLOW_DB`), so `preview:` can start the worktree's whole stack; without a worktree preview, browser criteria wait for the check after merge | `preview:` in conventions.md, `run.sh preview`, planner §2 |
+| UI seen rendered | a run with `ui` tasks and no `preview:` asks for one before it builds (detect proposes it from the repo's scripts); building without one is allowed, and the final message, the session note and progress say how many UI checks nobody saw rendered (`run.sh unseen`) | `commands/feature.md` step 2, `agents/review-design.md` |
 | Light skills | `/idleflow:quick` (feature and fix), `/idleflow:design-quick` (one screen), `/idleflow:ux-quick` (one page or journey), `/idleflow:unslopify-quick` (one pass over a UI, current against proposed, in any project or on a site's address): each but the last, whose pass is a preview, asks first whether to preview, spike or build, shows a preview of the surface the change touches as an artifact before any code, offers the full command for a change too big or risky for it, and ends with what it skipped; a kept preview becomes the spec of a later build | `procedures/quick.md`, `skills/quick/`, `skills/design-quick/`, `skills/ux-quick/`, `skills/unslopify-quick/` |
 | Project docs | on for greenfield; doc-keeper before, retro after every run | `docs:` in conventions.md, `agents/doc-keeper.md`, `agents/retro.md`, `templates/CLAUDE.md` |
 
@@ -268,6 +286,7 @@ procedures/api-design.md        the API reviewer's principles; the cited researc
 procedures/security-review.md   the security reviewer's rules; the cited research is docs/research/security-review.md
 procedures/slop.md              the UI slop catalogue, scoring and fix rules; the cited research is docs/research/ui-slop.md
 procedures/ux-review.md         how the UX reviewer walks journeys: the four questions per step, the paths beyond the expected one, severities
+procedures/launch.md            what the launch kit holds and its rules: claims traced to what shipped, channels' own rules, licences, the video
 procedures/lifecycle-hunt.md    how lifecycles are mapped, played out over time and probed, and what a lifecycle bug report holds
 procedures/talking.md           how every command talks to the human: plain language, language, tone, explanation and report settings
 procedures/learning.md          the learning modes: teach (a learning note per run) and shadow (the human writes the code)
@@ -283,9 +302,11 @@ commands/progress.md            where the project stands: milestones ticked and 
 commands/customize.md           per-project settings, step toggles, agent models, extra instructions, agent replacement; reports each change
 commands/doctor.md              check the repo's idleflow setup and for a newer release; offers the safe fixes
 commands/lifecycle.md           hunt the bugs that appear over time; each comes back with a failing test, fixed on a yes
+commands/launch-video.md        prepare the launch of what shipped: video, channel posts, OG image, notes, plan; publishes nothing
 commands/blueprint.md           save a reusable part as a code-free blueprint, to build again later in any project
 commands/unslopify.md           audit a UI for what reads as AI-generated, then fix it at the level the human picks
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
+commands/design.md              design passes on built screens: critique, polish, type, colour, motion, live; kept or applied through a run
 commands/api-docs.md            write the API and service reference from the code; `check` reports docs that no longer match
 skills/vocab/SKILL.md           one term per concept: check, fix, backfill and add a term; /idleflow:vocab, used inside and outside a run
 skills/lessons/SKILL.md         the lessons that apply to the files at hand: find, add without near-duplicates, backfill scopes
@@ -293,13 +314,17 @@ skills/quick/SKILL.md           the light form of feature and fix: preview, spik
 skills/design-quick/SKILL.md    one screen as a rendered mock at both widths, then kept as an artifact or built
 skills/ux-quick/SKILL.md        one page or journey walked; the top findings with their fixes, kept as an artifact or built
 skills/unslopify-quick/SKILL.md one pass over a UI in any project: fixes built in a scratch copy, shown against the current pages, applied on a pick
+skills/session-start/SKILL.md   the start of a session: where the last ones left off, the docs grounded against the code, the conventions
+skills/reuse/SKILL.md           before building a capability: research already settled, a dependency the project has, then researched libraries
+skills/release/SKILL.md         the version, notes and commands for a completed milestone, proposed for the human to run
 agents/                         one file per role; frontmatter sets the model
-hooks/hooks.json                PreToolUse → ownership-guard
+hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
                                 reword / findings / session-name / behind / team-install / custom / agent / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
+scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit or pull request that credits an assistant
 scripts/rt.sh                   picks Python or Node, whichever is installed
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
@@ -307,6 +332,7 @@ scripts/idleflow.js             the same program in Node; keep the two in sync
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
 scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at each scene cut and one mid-scene, with their times
+scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
 .github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings

@@ -27,6 +27,8 @@
 #                                            services_start)
 #   run.sh unowned <task-id>              -> paths the task's commits change (base..HEAD, what merges) that its globs,
 #                                            .idleflow-run/** and shared_files do not cover; matched as the guard matches
+#   run.sh component-add <task-id> <name> -> adds one library component in the task's worktree through the approved
+#                                            component_add command, <name> filled in; 7 unapproved, 2 a bad name
 #   run.sh exec <task-id> [--limit <s>] -- <command...> -> runs a command in the task's worktree with its own port
 #                                            (IDLEFLOW_PORT) and its own temp folder (IDLEFLOW_TMP, TMPDIR), as a job; prints
 #                                            its output and exits with its code, or exits 75 while it still runs after
@@ -67,6 +69,11 @@
 #   run.sh reword <task-id> <sha> <file>... -> gives each named commit of the task the message in its file; from the oldest on,
 #                                            the task's commits are re-created on the same trees, so no file changes
 #   run.sh findings <task-id>...          -> every finding in those tasks' current review files, one line each
+#   run.sh decided <what> <taken> <reason> <skipped — why>... -> records a decision made for a human who is not there in
+#                                            decisions.md, tagged [AUTOMATED DECISIONS TAKEN BY AGENT], with its reason
+#                                            and each option turned down; decided --list [<run id>...] prints them
+#   run.sh unseen                         -> the UI checks no design or UX review could see rendered (their `tool:`
+#                                            unverified entries), one line each: `<task>: <entry> (review/<file>)`
 #   run.sh merge <task-id>                -> merges the task branch into the current branch (no-ff); exit 3 on conflict, 4 otherwise
 #   run.sh ignore <pattern>               -> adds the pattern to the ignore file `ignore_in:` names, prints that file
 #   run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...)
@@ -119,6 +126,9 @@
 #                                            --task or --since, only the sources changed since that base), stamp
 #                                            records named sources as they are now once their docs are up to date;
 #                                            reads the `<docs file>.sources` lists in the folder `api_docs:` names
+#   run.sh launch-check <launch folder>    -> a launch kit claims only what shipped and licenses its assets: lists each
+#                                            claim with no source, or whose run or progress line is not there, and each
+#                                            audio or font file licences.md does not name (exit 1)
 #   run.sh blueprint-check <file>          -> a blueprint holds ideas, not code: lists each line with code, a
 #                                            code fence, a file name or path, an identifier or a call (exit 1)
 #   run.sh vocab [--file <vocabulary>] [--all | --task <task-id> | --since <rev> | <file>...] -> one term per
@@ -167,6 +177,7 @@ idleflow_load_conf "$REPO"
 IDLE="$REPO/.idleflow"
 CONVENTIONS="$IDLE/conventions.md"
 RUNS="$IDLE/runs"
+DECIDED_TAG="[AUTOMATED DECISIONS TAKEN BY AGENT]"
 ACTIVE="$RUNS/active"
 SUFFIX="${WORKTREE_SUFFIX:-__wt}"
 G=(git -C "$REPO")
@@ -596,7 +607,7 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 gen_settings() {
   local k v
   for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
-           worktrees_in worktree_setup commit_format gate gate_quick gate_runs coverage mutation preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview; do
+           worktrees_in worktree_setup commit_format gate gate_quick gate_runs coverage mutation preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview component_add; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
   [ -f "$PROJECT_CONF" ] && bash "$0" custom list 2>/dev/null | grep -v '^instructions:\|^replaced:' | sed 's/^/- `/; s/=/`: /'
@@ -627,7 +638,7 @@ wt_path() {
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
-REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation"
+REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation component_add"
 repo_command() { # the committed value of a command key, empty when unset
   local v
   v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
@@ -2153,6 +2164,23 @@ JSON
   commit-style)
     commit_style
     ;;
+  component-add)
+    # One component of the repo's component library, added in a task's worktree through the approved
+    # component_add command with its <name> filled in. The approval is checked here, when it runs, as
+    # for every repo command; the name comes from the plan, so it is one plain package or component
+    # name, never shell text.
+    tid="${1:?task-id}"; cname="${2:?usage: run.sh component-add <task-id> <component name>}"; check_task_id "$tid"; active_id >/dev/null
+    cmd="$(idleflow_rt get "$ACTIVE/run.json" component_add 2>/dev/null || true)"
+    case "$cmd" in ""|null) echo "component-add: the run has no component_add" >&2; exit 1;; esac
+    command_approved component_add "$cmd" || { echo "component_add is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    # ASCII only, whatever the locale: a range such as A-Z can take in other letters elsewhere
+    if [ -n "$(printf '%s' "$cname" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@./-')" ] \
+       || [[ "$cname" == [-./]* ]] || [[ "$cname" == *..* ]]; then
+      echo "component-add: not a component name: '$cname' (ASCII letters, digits, @ . / -)" >&2; exit 2
+    fi
+    case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
+    exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
+    ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
     # always do; an approving one only when the fix touched its area, or when the fix is large or spread
@@ -2384,6 +2412,70 @@ Task: $tid")
       echo "merge of $tid failed before any conflict (dirty checkout? unknown branch $br?)" >&2
       exit 4
     fi
+    ;;
+  decided)
+    # A decision a step made for a human who was not there (procedures/talking.md, "Deciding for
+    # a human who is not there"): one entry with a fixed tag, so one search finds every such
+    # decision, with the reason and every option turned down, so the human can judge it later.
+    if [ "${1:-}" = --list ]; then
+      # the entries of the named runs (a run id, the active run's id, or `active`), else of every run;
+      # a run with no decisions prints nothing, an id that names no run exits 2
+      shift
+      dfiles=(); actid=""
+      [ ! -f "$ACTIVE/run.json" ] || actid="$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)"
+      if [ "$#" -gt 0 ]; then
+        for r in "$@"; do
+          [[ "$r" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "decided: not a run id: '$r'" >&2; exit 2; }
+          if [ -n "$actid" ] && [ "$r" = "$actid" ]; then r=active; fi
+          [ -d "$RUNS/$r" ] || { echo "decided: no run $r" >&2; exit 2; }
+          if [ -f "$RUNS/$r/decisions.md" ]; then dfiles+=("$RUNS/$r/decisions.md"); fi
+        done
+      else
+        for f in "$RUNS"/*/decisions.md; do if [ -f "$f" ]; then dfiles+=("$f"); fi; done
+      fi
+      [ "${#dfiles[@]}" -gt 0 ] || exit 0
+      for f in "${dfiles[@]}"; do
+        r="${f%/decisions.md}"; r="${r##*/}"; [ "$r" != active ] || [ -z "$actid" ] || r="$actid"
+        # earlier runs wrote one line with no reason: shown as they are, marked
+        tr -d '\r' < "$f" | R="$r" T="$DECIDED_TAG" awk '
+          index($0, "- " ENVIRON["T"] " ") == 1 { on = 1; print ENVIRON["R"] ": " substr($0, length(ENVIRON["T"]) + 4); next }
+          on && /^  (reason|skipped): / { print "  " substr($0, 3); next }
+          { on = 0 }
+          / \(autopilot\)[ \t]*$/ || /\(default, human not present\)/ || /: default \(human not present\)[ \t]*$/ { print ENVIRON["R"] ": " $0; print "  reason: not recorded (an earlier format)" }'
+      done
+      exit 0
+    fi
+    [ "$#" -ge 4 ] || { echo "usage: run.sh decided <what was decided> <the option taken> <reason> <option skipped — why not>... | decided --list [<run id>...]" >&2; exit 2; }
+    active_id >/dev/null
+    one_line() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+    what="$(one_line "$1")"; taken="$(one_line "$2")"; reason="$(one_line "$3")"; shift 3
+    if [ -z "$what" ] || [ -z "$taken" ] || [ -z "$reason" ]; then echo "decided: what was decided, the option taken and the reason are all needed" >&2; exit 2; fi
+    skipped=""
+    for o in "$@"; do
+      o="$(one_line "$o")"
+      case "$o" in *" — "?*) ;; *) echo "decided: each option skipped is '<option> — <why not>': '$o'" >&2; exit 2;; esac
+      skipped="${skipped:+$skipped; }$o"
+    done
+    printf -- '- %s %s: %s\n  reason: %s\n  skipped: %s\n' "$DECIDED_TAG" "$what" "$taken" "$reason" "$skipped" >> "$ACTIVE/decisions.md"
+    echo "decided: $what: $taken"
+    ;;
+  unseen)
+    # The checks of a UI that only a rendered screen can make, which a design or UX review could not
+    # make for want of a tool (no approved preview, no browser): the `tool:` entries under their
+    # `unverified:` lines. One line each, `<task>: <entry> (review/<file>)`; nothing when every
+    # screen was seen. Moved-aside reviews (<name>.<n>.md) are not current and are skipped.
+    active_id >/dev/null
+    for f in "$ACTIVE"/review/*-design.md "$ACTIVE"/review/*-ux.md; do
+      [ -f "$f" ] || continue
+      name="${f##*/}"; case "$name" in *.*.md) continue;; esac
+      t="${name%-design.md}"; t="${t%-ux.md}"
+      tr -d '\r' < "$f" | R="review/$name" T="$t" awk '
+        function out(e) { if (e ~ / — tool: /) print ENVIRON["T"] ": " e " (" ENVIRON["R"] ")" }
+        /^unverified:/ { on = 1; e = $0; sub(/^unverified:[ \t]*/, "", e); if (e ~ /^- /) out(substr(e, 3)); next }
+        on && /^[ \t]*$/ { next }
+        on && /^[ \t]*- / { e = $0; sub(/^[ \t]*- /, "", e); out(e); next }
+        on { on = 0 }'
+    done
     ;;
   ignore)
     pat="${1:?pattern}"
@@ -2915,9 +3007,21 @@ Task: $tid")
       [ -n "$env_cmd" ] && say worktree_setup "$env_cmd" "$why"
     fi
     if unset_key preview; then
+      pv=""
       for t in dev start preview; do
-        if grep -qE "\"$t\"[[:space:]]*:" "$REPO/package.json" 2>/dev/null; then if [ -n "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ]; then say preview "npm run $t" "package.json has a $t script and the repo has migrations; a preview that shows a task's own work needs the worktree's API and its own migrated database too, so the command should start that stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB (setup asks for its address)"; else say preview "npm run $t" "package.json has a $t script; the design reviewer can serve the app to take screenshots (setup asks for its address)"; fi; break; fi
+        if grep -qE "\"$t\"[[:space:]]*:" "$REPO/package.json" 2>/dev/null; then if [ -n "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ]; then say preview "npm run $t" "package.json has a $t script and the repo has migrations; a preview that shows a task's own work needs the worktree's API and its own migrated database too, so the command should start that stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB (setup asks for its address)"; else say preview "npm run $t" "package.json has a $t script; the design reviewer can serve the app to take screenshots (setup asks for its address)"; fi; pv=1; break; fi
       done
+      if [ -z "$pv" ]; then
+        stack=""
+        [ -z "$(find "$REPO" -maxdepth 3 -type d \( -name migrations -o -path '*/db/migrate' \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | sed -n 1p)" ] || stack="; the repo has migrations, so the command should start the worktree's whole stack with \$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB"
+        for t in dev serve start; do
+          for f in justfile Justfile .justfile GNUmakefile makefile Makefile; do
+            tool="make"; case "$f" in *ustfile) tool="just";; esac
+            # a recipe or target named $t, with parameters or prerequisites, never an assignment (dev:=1)
+            if grep -qE "^$t( [^:]*)?:([^=]|$)" "$REPO/$f" 2>/dev/null; then say preview "$tool $t" "the $f has a $t target; the design reviewer can serve the app to take screenshots (setup asks for its address)$stack"; pv=1; break 2; fi
+          done
+        done
+      fi
     fi
     if unset_key gate; then
       cands=()
@@ -3288,6 +3392,55 @@ Task: $tid")
       END { exit (n > 0) }
     '
     ;;
+  launch-check)
+    # A launch kit claims only what shipped and uses only assets whose licence it records
+    # (procedures/launch.md rules 1 and 7). One line per problem: exit 1 when there is any.
+    dir="${1:?usage: run.sh launch-check <launch folder>}"; dir="${dir%/}"
+    [ -d "$dir" ] || { echo "launch-check: no folder $dir" >&2; exit 2; }
+    prog="$REPO/$(progress_rel)"; bad=0; nclaims=0
+    if [ ! -f "$dir/claims.md" ]; then
+      echo "no claims: claims.md is missing"; bad=1
+    else
+      while IFS= read -r line; do
+        case "$line" in ""|"#"*) continue;; "- "*) ;; *) echo "not a claim line: $line"; bad=1; continue;; esac
+        nclaims=$((nclaims + 1))
+        src="${line##* — source: }"
+        if [ "$src" = "$line" ]; then echo "unsourced: ${line#- }"; bad=1; continue; fi
+        case "$src" in
+          "run "*)
+            # a run of this repo that finished done with at least one merged task: one folder name,
+            # never active, a path or anything after the id
+            rid="${src#run }"; rid="${rid%"${rid##*[![:space:]]}"}"; rtasks=""
+            if [[ "$rid" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ "$rid" != active ] && [ -f "$RUNS/$rid/run.json" ]; then
+              rtasks="$(idleflow_rt get "$RUNS/$rid/run.json" tasks 2>/dev/null || true)"
+            fi
+            # a merged task has a merge time; a run that finished otherwise, or merged nothing, built nothing
+            if [ -z "$rtasks" ] || [ "$(idleflow_rt get "$RUNS/$rid/run.json" status 2>/dev/null || true)" != "done" ] \
+               || ! grep -E '"t_merge": *[0-9]' <<< "$rtasks" >/dev/null; then
+              echo "not a run that merged: ${line#- }"; bad=1
+            fi;;
+          "progress: "*)
+            # the whole text of a ticked milestone box, after the box and before a trailing (run <id>)
+            q="${src#progress: }"; q="${q#\"}"; q="${q%\"}"
+            if [ -z "$q" ] || [ ! -f "$prog" ] || ! tr -d '\r' < "$prog" | Q="$q" awk '
+                /^[ \t]*[-*] \[[xX]\] / { t = $0; sub(/^[ \t]*[-*] \[[xX]\] /, "", t); sub(/[ \t]+\(run [^)]*\)[ \t]*$/, "", t); sub(/[ \t]+$/, "", t); if (t == ENVIRON["Q"]) f = 1 }
+                END { exit !f }'; then
+              echo "not a ticked box of the progress file: ${line#- }"; bad=1
+            fi;;
+          *) echo "unknown source: ${line#- }"; bad=1;;
+        esac
+      done < <(tr -d '\r' < "$dir/claims.md")
+      [ "$nclaims" -gt 0 ] || { echo "no claims: claims.md lists none"; bad=1; }
+    fi
+    while IFS= read -r -d '' a; do
+      rel="${a#"$dir"/}"
+      # its line names the file, a source, a licence and a URL, none of them empty
+      if ! tr -d '\r' < "$dir/licences.md" 2>/dev/null | F="- $rel — " awk 'index($0, ENVIRON["F"]) == 1 { n = split($0, p, / — /); if (n >= 4 && p[2] != "" && p[3] != "" && p[4] ~ /^https?:\/\/[^ ]+/) f = 1 } END { exit !f }'; then
+        echo "no licence: $rel"; bad=1
+      fi
+    done < <(find "$dir" \( -type f -o -type l \) \( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.oga' -o -iname '*.m4a' -o -iname '*.aac' -o -iname '*.flac' -o -iname '*.opus' -o -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' \) -print0)
+    exit "$bad"
+    ;;
   vocab)
     # the checkout it is run in, a task worktree included, never the main checkout behind it; with
     # --task, the task's own worktree, checked against the main checkout's vocabulary (no task owns
@@ -3602,6 +3755,22 @@ Task: $tid")
       grep -q '<!-- idleflow start -->' "$REPO/CLAUDE.md" 2>/dev/null || gone+=("CLAUDE.md block")
       if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
+
+    # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
+    # is checked here; procedures, rules for one area and rules that need a hook take judgement
+    cm_found=""; cm_warn=""
+    while IFS= read -r cm; do
+      if [ -z "$cm" ] || [ ! -f "$REPO/$cm" ]; then continue; fi
+      cm_found=1
+      n="$(wc -l < "$REPO/$cm" | tr -d ' ')"
+      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit CLAUDE.md"; }
+      caps="$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && /(^|[^A-Za-z])(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|DO NOT)([^A-Za-z]|$)/ { n++ } END { print n + 0 }' "$REPO/$cm")"
+      [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit CLAUDE.md"; }
+      if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then
+        cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the CLAUDE.md block"
+      fi
+    done <<< "$({ "${G[@]}" ls-files -- 'CLAUDE.md' '*/CLAUDE.md' 2>/dev/null; [ -f "$REPO/CLAUDE.md" ] && echo CLAUDE.md; } | awk '!seen[$0]++')"
+    [ -z "$cm_found" ] || [ -n "$cm_warn" ] || check_line ok claude-md "every CLAUDE.md is short, plain and in the current shape"
 
     # a large repo with no code map is told once; a declined suggestion stays quiet
     case "$(conventions_value code_map)" in ""|none|unset) cm_none=1;; *) cm_none="";; esac

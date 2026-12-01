@@ -4,7 +4,20 @@ The lasting record of how this product looks and behaves on screen. Every run th
 
 ## Direction
 
-The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below, or `Style: none`.
+The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then the platform it designs for (`procedures/design-data.md`, "Platforms other than the web": browser, native mobile, native desktop or cross-platform, and for cross-platform which components adapt per platform), and the product category it started from with each part of that category's starting system the direction changed and why. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below; `Style: <family> (written for this project)` when the direction chose a style family that file does not name; or `Style: none`.
+
+### Style family
+
+Only when `Style:` is not `none`; remove this section otherwise. It is the one record of the style's rules: the reason the direction chose it, then its rule set, one line each, taken from the `Style:` entry in `reference/styles.md` when the line names one and written for this project otherwise. Every screen follows it as it follows the tokens:
+
+- **Type:** <the faces, weights, cases and sizes the family uses, and what it never uses>
+- **Colour use:** <how much colour, where it goes, how surfaces and accents relate>
+- **Space:** <density, rhythm, alignment and grid>
+- **Shape:** <corners, borders, lines and how elements are bounded>
+- **Depth:** <the one depth technique the family uses, or flat>
+- **Motion:** <how much moves, how and at what speed>
+
+Source: `skills/ux-craft/reference/styles.md` <section> | written for this project. A screen that departs from a line here says why in its spec.
 
 ## Brief
 
@@ -31,11 +44,11 @@ Radius values and where each applies, borders, elevation levels.
 
 ## Motion
 
-Durations and easing, what moves and why, and the reduced-motion behaviour.
+Durations and easing, what moves and why, and the reduced-motion behaviour. Then the feedback and transition tokens (`procedures/design-data.md` "Motion"): the feedback token for a change on the element an action concerns, the transition token for a move between screens, and what each becomes under reduced motion.
 
 ## Components
 
-One line per component: its name, what it is for, the file that defines it.
+One line per component: its name, what it is for, the file that defines it. A component the human chose from side-by-side variants (`design-variants` in `procedures/design.md` §11) adds the version chosen and the human's reason.
 
 ## Libraries
 

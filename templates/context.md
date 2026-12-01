@@ -27,6 +27,7 @@
 - Tests: runner `<cmd>`; single test: `<cmd>`
 - Test shared state: <what the suite shares beyond one process (a database, a lock file, a fixed port)>, reset with `<cmd>` (see `path`) | none
 - Install: `<frozen-lockfile command; through corepack only for a pinned npm, pnpm or yarn>` (see `path`) <(PATH has <version>, the repo pins <version>) | (not checked: <why>), when so> | none
+- UI components: library config `<path>`; framework <framework>; installed: <components>; alias `<alias>`; icons <icon set>; theme <how and where it is defined>; installer `<command>` or `not found` | none
 
 ## 6. Prior art
 - `<commit or path>` — <a similar change; what to copy>

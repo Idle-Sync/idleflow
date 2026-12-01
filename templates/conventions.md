@@ -153,7 +153,7 @@ tone.
 ## Repo fit
 
 How idleflow fits a repo that already has its own rules. Unset or missing lines keep idleflow's
-defaults. A command here (`worktree_setup`, `gate`, `services`, `services_start`, `code_map_query`, `code_map_status`) runs only as committed, and only after each
+defaults. A command here (`worktree_setup`, `gate`, `services`, `services_start`, `code_map_query`, `code_map_status`, `component_add`) runs only as committed, and only after each
 human approved that exact text on their own clone (`run.sh approve <key>`, kept in local git
 config); a changed command is asked about again. `unset` means nobody has decided yet, so setup and
 the end of a run may propose one; `none` means the repo has decided to go without.
@@ -177,9 +177,13 @@ care: normal
 code_map: none
 code_map_query: unset
 code_map_status: unset
+component_add: unset
 api_docs: unset
 
 - `api_docs`: the folder that holds the API and service reference `/idleflow:api-docs` writes and keeps, with a source list beside each docs file (`<docs file>.sources`); every run then keeps those docs true to the code. `none`: the repo keeps no such reference.
+- `component_add`: the command that adds one component of the repo's component library through its own
+  installer, with `<name>` where the component's name goes; run in a task's worktree. Recorded from the
+  explorer's "UI components" line, and approved like the other repo commands.
 - `worktrees_in`: `sibling` puts task worktrees next to the repo (`<repo>__wt/<task>`); `inside` puts
   them in `.idleflow/worktrees/` (ignored), for projects that must not write outside their own folder.
   Tools that scan hidden folders may then see the worktrees.
