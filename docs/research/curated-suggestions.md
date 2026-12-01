@@ -2,7 +2,7 @@
 
 Read by `idleflow:library-scout` and `idleflow:stack-advisor`. Each entry is a tool idleflow puts in front of a project whenever the project needs the capability the entry names, beside the hand-written alternative and whatever else research finds. An entry is never recommended above the others and never installed or wired in without the human's yes. The scout and the stack researcher check every entry against its sources each time it is offered, and write what the sources say now when they differ from the entry.
 
-Fields of an entry:
+An entry's heading starts with the tool's own name, which no prompt of the plugin may hold. Fields of an entry:
 - `capability:` the generic job it does, as the library scout names capabilities.
 - `signals:` what in a project's code or description shows that the project needs that job.
 - `what:` what it is, in plain words.

@@ -59,7 +59,7 @@ Reply with only one JSON line: `{"gaps":N,"research_units":["..."],"large_repo":
 
 ## Mode `propose`
 
-Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md` and `Curated suggestions: <path>`. A proposal built on a curated entry carries `curated: yes` and every `check first:` line of that entry in a `check first:` field of its own, is never chosen over another candidate because it is curated, and has `default: decline`: it is adopted only on the human's yes.
+Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md` and `Curated suggestions: <path>`. A proposal built on a curated entry carries `curated: yes` and every `check first:` line of that entry in a `check first:` field of its own, each as `stack-research.md` found it now (the entry's own words only where the research says nothing of it), is never chosen over another candidate because it is curated, and has `default: decline`: it is adopted only on the human's yes.
 
 Write `.idleflow/runs/active/stack.md`:
 
