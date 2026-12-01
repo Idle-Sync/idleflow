@@ -544,6 +544,23 @@ git tag v0.1.0 >/dev/null 2>&1
 check "a release tag on unreleased software suggests switching to live" 'bash "$RUN" doctor | has -F "suggest release: conventions say release: unreleased, but the repo has a release tag (v0.1.0) | fix: set release: live in .idleflow/conventions.md once the software has end users or outside callers"'
 git tag backup-1 >/dev/null 2>&1; git tag -d v0.1.0 >/dev/null 2>&1
 check "a tag that is not a release tag suggests nothing" '! bash "$RUN" doctor | has "^suggest release:"'
+rs_try() { # rs_try <file> <content>: commits the file, prints the doctor's release line, removes the file
+  mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add -- "$1" && commit -q -m "sign $1"
+  bash "$RUN" doctor 2>/dev/null | grep "^suggest release:" || true
+  git rm -q -- "$1" && commit -q -m "no sign $1"
+}
+rs1="$(rs_try package.json '{"name": "kit", "version": "1.2.0", "main": "index.js", "files": ["dist"]}')"
+rs2="$(rs_try package.json '{"name": "app", "version": "0.1.0", "private": true, "files": ["dist"]}')"
+rs2b="$(rs_try package.json '{"name": "app", "version": "1.0.0", "main": "index.js"}')"
+rs3="$(rs_try .github/workflows/deploy.yml "$(printf 'jobs:\n  ship:\n    environment: production # the live site\n    steps:\n      - run: ./deploy.sh\n')")"
+rs4="$(rs_try .github/workflows/ci.yml "$(printf 'jobs:\n  test:\n    name: production-check\n    environment: staging\n    steps:\n      - run: npm ci --production\n      - run: npm publish --dry-run\n')")"
+rs5="$(rs_try docs/OpenAPI.yaml "$(printf 'openapi: 3.1.0\nservers:\n  - url: https://api.tablegames.app/v1\n')")"
+rs6="$(rs_try docs/openapi.yaml "$(printf 'openapi: 3.1.0\ninfo:\n  license:\n    url: https://opensource.org/licenses/MIT\nservers:\n  - url: http://localhost:3000\n  - url: https://api.example.com\n')")"
+rs7="$(rs_try .github/workflows/release.yml "$(printf 'jobs:\n  pub:\n    steps:\n      - run: npm publish\n')")"
+rs8="$(rs_try Cargo.toml "$(printf '[package]\nname = "kit"\nversion = "0.3.0"\ndescription = "a kit"\nlicense = "MIT"\n')")"
+rs8b="$(rs_try Cargo.toml "$(printf '[package]\nname = "app"\nversion = "0.1.0"\n')")"
+check "a published package, a production deploy, a publishing workflow or a production API server on unreleased software suggests switching to live" 'echo "$rs1" | has -F "but the repo has a package.json a registry publishes" && echo "$rs8" | has -F "but the repo has a Cargo.toml crates.io takes" && echo "$rs3" | has -F "but the repo has a workflow that deploys to production (.github/workflows/deploy.yml)" && echo "$rs5" | has -F "but the repo has a production server in its API contract (docs/OpenAPI.yaml: api.tablegames.app)" && echo "$rs7" | has -F "but the repo has a workflow that publishes a package (.github/workflows/release.yml)"'
+check "what a new project writes by default, a private package, a staging job, a dry run and local or example API addresses suggest nothing" '[ -z "$rs2" ] && [ -z "$rs2b" ] && [ -z "$rs8b" ] && [ -z "$rs4" ] && [ -z "$rs6" ]'
 git tag -d backup-1 >/dev/null 2>&1; git tag v0.2.0 >/dev/null 2>&1; [ -f .idleflow/suggestions.md ] && cp .idleflow/suggestions.md "$d-sugg-rel.bak"
 printf -- '- declined: release -> live (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
 check "a declined release suggestion stays quiet" '! bash "$RUN" doctor | has "^suggest release:"'
