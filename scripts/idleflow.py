@@ -1286,7 +1286,7 @@ def models_resolve(conf, harness, tier, cache_dir, today=None):
 
 def models_default_cache():
     """The cache run.sh keeps the provider lists and availability records in."""
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    base = win_path(os.environ.get("XDG_CACHE_HOME") or "") or os.path.join(os.path.expanduser("~"), ".cache")
     return os.path.join(base, "idleflow", "models")
 
 

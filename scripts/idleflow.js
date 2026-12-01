@@ -997,7 +997,11 @@ function codePointCompare(a, b) {
 
 // os.path.dirname and os.path.join as Python gives them, so a path in a message reads the same.
 function pythonDirname(p) {
-  const head = p.slice(0, p.lastIndexOf("/") + 1);
+  // os.path.dirname: on Windows a backslash separates folders too, as in the paths path.join builds there
+  const win = process.platform === "win32";
+  const cut = win ? Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) : p.lastIndexOf("/");
+  const head = p.slice(0, cut + 1);
+  if (win) return /^[\\/]*$/.test(head) || /^[A-Za-z]:[\\/]*$/.test(head) ? head : head.replace(/[\\/]+$/, "");
   return /^\/*$/.test(head) ? head : head.replace(/\/+$/, "");
 }
 
@@ -1253,8 +1257,9 @@ function modelsResolve(conf, harness, tier, cacheDir, today = todayDayNumber()) 
 
 // The cache run.sh keeps the provider lists and availability records in.
 function modelsDefaultCache() {
-  const home = "HOME" in process.env ? process.env.HOME : require("os").homedir();
-  const base = process.env.XDG_CACHE_HOME || path.join(home, ".cache");
+  // under Git Bash HOME and XDG_CACHE_HOME are /c/... paths, which node opens as \\c\\...
+  const home = winPath("HOME" in process.env ? process.env.HOME : require("os").homedir());
+  const base = process.env.XDG_CACHE_HOME ? winPath(process.env.XDG_CACHE_HOME) : path.join(home, ".cache");
   return path.join(base, "idleflow", "models");
 }
 
