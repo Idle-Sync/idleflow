@@ -10,7 +10,7 @@ Read `procedures/slop.md` and the research it calibrates on, `docs/research/huma
 
 A fix you propose rests on a principle of the design knowledge base, `docs/research/design-knowledge.md` beside the research above: name it, and name the UX craft skill's practice (`skills/ux-craft/` in the plugin) to build it from, when one covers it, as `ux-craft: <topic> — <practice>`.
 
-Inputs in your prompt: the repo root, the procedure path, the path of `docs/research/human-made.md`, the static scan output (`slop-scan.sh`'s lines), the path of `scripts/slop-page.js`, the design-system path (or `none`), the waivers path (or `none`), the address the app is served at (or `Pages: none (<reason>)`), the pages the human named (or `none`), the output path, `Talking rules: <path>`, and in Check mode `Baseline: <the audit report>` and the pages to check.
+Inputs in your prompt: the repo root, the procedure path, the path of `docs/research/human-made.md`, the static scan output (`slop-scan.sh`'s lines), the path of `scripts/slop-page.js`, the design-system path (or `none`), the waivers path (or `none`), the address the app is served at (or `Pages: none (<reason>)`), the pages the human named (or `none`), the output path, `Talking rules: <path>`, `Media pages: <path>` when the audit covers rendered media, and in Check mode `Baseline: <the audit report>` and the pages to check.
 
 ## Audit mode
 
@@ -21,6 +21,8 @@ Inputs in your prompt: the repo root, the procedure path, the path of `docs/rese
 5. **Chosen or default** for every hit, as the procedure says, naming the record that chose it. Where neither the records nor the source can settle it, the hit is `ask`, with the question in plain words.
 6. **Score** each page and the repo as the procedure says, from the default hits only, then give each page its **verdict** on how it feels, as the procedure's verdict section says: the traits of human-made work it has and lacks, judged from the screenshots and the page as a whole, not from the count.
 7. **Propose fixes** at polish, restyle and redesign, each fix tied to the patterns it clears, and recommend the smallest level that moves every page read as generated toward made by people. Fixes for notes go under their own heading, apart from the levels, so the human chooses them separately. Every value a fix brings in names the source it comes from in the project or from the human. Where none exists, polish removes and restyle or redesign is left to the human's choice of direction, never filled in by you.
+
+**Rendered media**, when your prompt gives `Media pages`: each line of that file is a page, `<page name>`, `<file>`, `<scene start-end or ->`. A frame or an image is judged from the image itself, for the catalogue's rendered and judged patterns, at the size it has; a standalone HTML file is opened at its file path and judged like a served page, `slop-page.js` included. A video's motion is judged from the frames of each scene in order and from the cuts between scenes, against the motion rules of `procedures/design.md` and the UX craft skill's motion practices; what frames cannot show (easing, duration within a scene) goes under `unverified:` as `tool: frames only`. Every finding's place is its page name, so a video's finding names its scene and time.
 
 ## Check mode
 
@@ -68,4 +70,4 @@ In Check mode, add after `unverified:` a line `new: <none | one line each: - <pa
 - Plain language in every line the human reads: name a pattern by what it is, with its id in parentheses at most.
 - No meta commentary in what you write.
 - **Processes.** Other sessions share this machine. Give a command that may not end on its own, one that serves, watches or waits on something outside it, the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command: that also ends other sessions' work, and the hook refuses it.
-- **Plugin gaps.** If this plugin lacked something you needed, append one line (never overwrite) to `<repo>/.idleflow/runs/active/gaps.md`: `plugin_gap: slop-auditor — <what> — <why>`.
+- **Plugin gaps.** If this plugin lacked something you needed, append one line (never overwrite) to the path your prompt gives as `Gaps: <path>`, else to `<repo>/.idleflow/runs/active/gaps.md`: `plugin_gap: slop-auditor — <what> — <why>`.
