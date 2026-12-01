@@ -134,7 +134,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Decision | Value | Where |
 |---|---|---|
 | Plan context | Sonnet explores, Fable plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
-| Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf` |
+| Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
 | Sizing | Haiku reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
 | Fan-out | ≤4 implementers, partitioned by file globs, Sonnet default / Opus when plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
@@ -324,7 +324,7 @@ hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attr
 hooks/route.mjs                 the routing mod: under ROUTING=on, sends each of your turns at its route (Claude Code 2.1.332+)
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
-                                reword / findings / session-name / behind / team-install / custom / agent / vocab / ui (`bash scripts/run.sh` lists them)
+                                reword / findings / session-name / behind / team-install / custom / agent / route / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit or pull request that credits an assistant
