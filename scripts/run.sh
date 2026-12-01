@@ -1792,6 +1792,9 @@ JSON
     add_ignore "$(ignore_file)" '.idleflow/runs/'
     # worktree marker dir: excluded locally (shared by all worktrees), never committed or merged
     add_ignore "$(exclude_file)" '.idleflow-run/'
+    # the folder a browser tool saves screenshots into when it may write nowhere else: excluded locally,
+    # since which tool a clone uses is its own
+    add_ignore "$(exclude_file)" '.playwright-mcp/'
     add_ignore "$(exclude_file)" '.idleflow/worktrees/'
     [ "$kind" != audit ] || mkdir -p "$ACTIVE/slop"
     echo "$id"
@@ -3747,6 +3750,7 @@ Task: $tid")
     done
 
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .idleflow/runs/x; then check_line warn ignore ".idleflow/runs/ is not ignored" "run.sh ignore .idleflow/runs/"; else check_line ok ignore ".idleflow/runs/ stays out of git"; fi
+    if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi
 
     worktrees="$("${G[@]}" worktree list | grep '\[idleflow/' || true)"
     if [ -f "$ACTIVE/run.json" ]; then
