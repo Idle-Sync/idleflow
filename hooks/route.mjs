@@ -85,6 +85,8 @@ async function routeOf($, st, text) {
   const line = ran.stdout.trim();
   if (ran.exitCode !== 0 || !line) return null;
   const route = JSON.parse(line);
+  // `{}`: routing is on, and the classifier could not place the message
+  if (route && typeof route === 'object' && Object.keys(route).length === 0) return UNPLACED;
   if (!familyOf(route.model) || typeof route.effort !== 'string') return null;
   if (!st.weights) {
     const w = await $.process.run(
@@ -100,6 +102,8 @@ async function routeOf($, st, text) {
   }
   return st.weights ? route : null;
 }
+
+const UNPLACED = Symbol('unplaced');
 
 export const register = (on) => {
   const st = newState();
@@ -122,17 +126,19 @@ export const register = (on) => {
         // the session's model moved without us: the human chose it
         if (st.sessionModel !== null && current !== st.sessionModel) st.humanPicked = true;
         st.sessionModel = current;
-        if (text === undefined) {
+        const route = text === undefined ? UNPLACED : await routeOf($, st, text);
+        if (route === UNPLACED) {
+          // a continuation, or a message the classifier cannot place: the turn goes on as the last
+          // routed one did, so its cache is not dropped for a model the saving does not justify
           decided = st.lastDecided;
-        } else {
-          const route = await routeOf($, st, text);
-          if (route && !(await isSupported($, st))) {
+        } else if (route) {
+          if (!(await isSupported($, st))) {
             if (!st.toldOld) {
               st.toldOld = true;
               const v = await $.session.version().catch(() => null);
               $.ui.toast(`idleflow routing needs Claude Code 2.1.332 or later (this is ${v?.version ?? 'unknown'}): your messages run on the model and effort you chose`);
             }
-          } else if (route) {
+          } else {
             const serving = familyOf(st.routedModel ?? e.model) ?? familyOf(e.model);
             let model = st.humanPicked ? familyOf(e.model) : serving;
             // a kind the human pinned runs where they pinned it, whatever the cache costs
@@ -145,7 +151,7 @@ export const register = (on) => {
         decided = null;
       }
       st.turns.set(e.turnId, decided);
-      if (text !== undefined) st.lastDecided = decided;
+      st.lastDecided = decided;
     }
     if (!decided) {
       st.routedModel = null; // this turn runs on the session's own model, and its cache follows it
@@ -155,6 +161,15 @@ export const register = (on) => {
     if (decided.model && decided.model !== familyOf(e.model)) request.model = decided.model;
     st.routedModel = decided.model;
     return yield* next(request);
+  });
+
+  // /model, typed by the human: whatever it picks (the model already shown included) is theirs
+  on('command.run', async ($, e, next) => {
+    if (e.command === 'model') {
+      st.humanPicked = true;
+      st.lastDecided = null;
+    }
+    return next(e);
   });
 
   on('turn.complete', async ($, e, next) => {

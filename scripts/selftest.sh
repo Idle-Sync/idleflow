@@ -2412,23 +2412,27 @@ mkdir -p "$rr/.idleflow/runs/active"
 printf '# Plan\n\n## Tasks\n\n### T1: pay\ngroup: 1\nrisk: high — money\nsecurity: false\n\n### T2: copy\ngroup: 1\nrisk: low\nsecurity: false\n\n### T3: auth\ngroup: 1\nrisk: low\nsecurity: true\n' > "$rr/.idleflow/runs/active/plan.md"
 (cd "$rr" && bash "$RUN" set risk '"low"' && bash "$RUN" route explorer && bash "$RUN" route implementer --task T1 && bash "$RUN" route implementer --task T2 && bash "$RUN" route review-correct --task T3 && bash "$RUN" route red-team && bash "$RUN" route --kind mechanical) > "$scratch/route.out" 2>&1; rrc=$?
 check "route gives each spawn its kind's route, the risk route for a risky task or a security task, a pinned agent's model, and numbers the spawns" '[ "$rrc" = 0 ] && [ "$(grep -c "^spawn: " "$scratch/route.out")" = 6 ] && has -xF "spawn: 6" "$scratch/route.out" && [ "$(sed -n 1,5p "$scratch/route.out" | tr "\n" "|")" = "kind: search|risk: low|model: haiku|effort: low|spawn: 1|" ] && [ "$(sed -n 6,10p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: high|model: opus|effort: high|spawn: 2|" ] && [ "$(sed -n 11,15p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: low|model: sonnet|effort: medium|spawn: 3|" ] && [ "$(sed -n 16,20p "$scratch/route.out" | tr "\n" "|")" = "kind: review|risk: high|model: opus|effort: xhigh|spawn: 4|" ] && has -xF "model: sonnet (pinned by MODEL_RED_TEAM)" "$scratch/route.out" && has -xF "kind: mechanical" "$scratch/route.out" && [ "$(cd "$rr" && bash "$RUN" get spawns.2.task)" = T1 ]'
-(cd "$rr" && bash "$RUN" route tokens 1 1000 && bash "$RUN" route tokens 1 500 && bash "$RUN" route tokens 2 2000 && bash "$RUN" route fail 2 "sent back by the correctness reviewer") > /dev/null 2>&1
+(cd "$rr" && bash "$RUN" route tokens 1 1000 && bash "$RUN" route tokens 1 500 && bash "$RUN" route tokens 2 2000 && bash "$RUN" route fail 3 "sent back by the correctness reviewer") > /dev/null 2>&1
 (cd "$rr" && bash "$RUN" route tokens 9 10) > /dev/null 2>&1; rtc=$?
-check "route tokens adds up a spawn's tokens, route fail records why, and both refuse a spawn the run never made" '[ "$(cd "$rr" && bash "$RUN" get spawns.1.tokens)" = 1500 ] && [ "$(cd "$rr" && bash "$RUN" get spawns.2.outcome)" = fail ] && [ "$(cd "$rr" && bash "$RUN" get spawns.2.reason)" = "sent back by the correctness reviewer" ] && [ "$rtc" = 1 ]'
+check "route tokens adds up a spawn's tokens, route fail records why, and both refuse a spawn the run never made" '[ "$(cd "$rr" && bash "$RUN" get spawns.1.tokens)" = 1500 ] && [ "$(cd "$rr" && bash "$RUN" get spawns.3.outcome)" = fail ] && [ "$(cd "$rr" && bash "$RUN" get spawns.3.reason)" = "sent back by the correctness reviewer" ] && [ "$rtc" = 1 ]'
 (cd "$rr" && bash "$RUN" route report) > "$scratch/rreport.out" 2>&1
-check "route report says what ran where and what it saved against the strongest model the map uses" 'has -F "search: 1 spawn at haiku/low" "$scratch/rreport.out" && has "^saved: [0-9][0-9]*%$" "$scratch/rreport.out" && has "^cost: " "$scratch/rreport.out"'
+check "route report says what ran where and what it saved against running everything on fable" 'has -F "search: 1 spawn at haiku/low" "$scratch/rreport.out" && has "^saved: [0-9][0-9]*%$" "$scratch/rreport.out" && has " at fable$" "$scratch/rreport.out"'
+(cd "$rr" && bash "$RUN" set risk '"high"' && bash "$RUN" route implementer --task T2) > "$scratch/route2.out" 2>&1
+(cd "$rr" && bash "$RUN" route implementer --task T9) > /dev/null 2>&1; rnc=$?
+check "a task only raises the run's risk, and route refuses a task the plan does not have" 'has -xF "risk: high" "$scratch/route2.out" && [ "$rnc" = 1 ] && [ "$(cd "$rr" && bash "$RUN" get spawn_count)" = 7 ]'
+(cd "$rr" && bash "$RUN" set risk '"low"') > /dev/null 2>&1
 (cd "$rr" && bash "$RUN" route learn) > "$scratch/rlearn.out" 2>&1
-check "route learn writes one evidence line per kind of the run to the routing log, the failed kind with its reason" '[ "$(grep -c " build " "$rr/.idleflow/routing-log.md")" = 1 ] && has -F "build sonnet/medium fail spawns=2" "$rr/.idleflow/routing-log.md" && has -F "sent back by the correctness reviewer" "$rr/.idleflow/routing-log.md" && has -F "search haiku/low pass spawns=1 tokens=1500" "$rr/.idleflow/routing-log.md" && [ ! -f "$rr/.idleflow/routing.conf" ]'
+check "route learn writes one evidence line per kind of the run to the routing log from the spawns at the plain route, the failed kind with its reason" '[ "$(grep -c " build " "$rr/.idleflow/routing-log.md")" = 1 ] && has -F "build sonnet/medium fail spawns=1" "$rr/.idleflow/routing-log.md" && has -F "sent back by the correctness reviewer" "$rr/.idleflow/routing-log.md" && has -F "search haiku/low pass spawns=1 tokens=1500" "$rr/.idleflow/routing-log.md" && [ ! -f "$rr/.idleflow/routing.conf" ]'
 
 # learning: a second failed run raises the kind one step; five passes in a row lower it; a pinned kind never moves
-lrn() { printf '{"spawns": {"1": {"agent": "implementer", "kind": "build", "risk": "low", "task": "T1", "model": "sonnet", "effort": "medium", "tokens": 10, "outcome": "%s"}}}\n' "$1" > "$scratch/lrun.json"; idleflow_rt routelearn "$PMAP" "$scratch/lmap.conf" "$scratch/llog.md" "$scratch/lrun.json" "$2" 2026-12-01 2 5; }
+lrn() { printf '{"spawns": {"1": {"agent": "implementer", "kind": "build", "risk": "low", "task": "T1", "model": "sonnet", "effort": "%s", "tokens": 10, "outcome": "%s"}}}\n' "${3:-medium}" "$1" > "$scratch/lrun.json"; idleflow_rt routelearn "$PMAP" "$scratch/lmap.conf" "$scratch/llog.md" "$scratch/lrun.json" "$2" 2026-12-01 2 5; }
 rm -f "$scratch/lmap.conf" "$scratch/llog.md"
 lrn fail r1 > "$scratch/l1.out"; lrn fail r2 > "$scratch/l2.out"
 check "two failed runs raise build one step, write the project map and log the move with its evidence" '[ ! -s "$scratch/l1.out" ] && has -F "moved build sonnet/medium -> sonnet/high" "$scratch/l2.out" && has -F "moved build sonnet/medium -> sonnet/high: 2 of 2 runs failed (r1, r2)" "$scratch/llog.md" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet high" ] && ! has "^weight " "$scratch/lmap.conf" && idleflow_rt routemap check "$PMAP" "$scratch/lmap.conf" >/dev/null'
-for i in 1 2 3 4; do lrn pass "p$i" > "$scratch/lp.out"; done
-check "four passes after the move do not lower it yet" '[ ! -s "$scratch/lp.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet high" ]'
-lrn pass p5 > "$scratch/lp.out"
-check "the fifth pass in a row lowers it one step" 'has -F "moved build sonnet/high -> sonnet/medium: 5 passes in a row" "$scratch/lp.out" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet medium" ]'
+lrn fail f3 > /dev/null; for i in 1 2 3 4; do lrn pass "p$i" high > "$scratch/lp.out"; done
+check "a failure and four passes after the move do not move it" '[ ! -s "$scratch/lp.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet high" ]'
+lrn pass p5 high > "$scratch/lp.out"
+check "the fifth pass in a row since the last failure lowers it one step" 'has -F "moved build sonnet/high -> sonnet/medium: 5 passes in a row" "$scratch/lp.out" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet medium" ]'
 sed -i.bak "s#^build .*#build sonnet/medium opus/high pinned#" "$scratch/lmap.conf"
 lrn fail q1 > /dev/null; lrn fail q2 > "$scratch/lq.out"
 check "a pinned kind never moves, whatever the evidence" '[ ! -s "$scratch/lq.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet medium pinned" ]'
@@ -2437,12 +2441,15 @@ check "a pinned kind never moves, whatever the evidence" '[ ! -s "$scratch/lq.ou
 rh() { printf '{"prompt":%s,"cwd":%s}' "$(jstr "$1")" "$(jstr "$2")" | bash "$HERE/route-classify.sh"; }
 check "with routing off, or outside a repo, the classifier prints nothing" '[ -z "$(rh "fix the payment refund code" "$scratch")" ] && { r0="$scratch/routeoff"; mkdir -p "$r0" && git -C "$r0" init -q; [ -z "$(rh "hello" "$r0")" ]; }'
 check "with routing on, the classifier names a kind and its route, and the risk route for money or deletion" 'o="$(rh "thanks, that is all" "$rr")"; printf "%s" "$o" | has -F "\"kind\":\"chat\"" && printf "%s" "$o" | has -F "\"model\":\"haiku\"" && o="$(rh "change the code that charges customers for refunds" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\"" && o="$(rh "drop the old users table in production" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\""'
+rn="$scratch/routenorun"; mkdir -p "$rn/.idleflow" && git -C "$rn" init -q && printf 'ROUTING=on\n' > "$rn/.idleflow/idleflow.conf"
+(cd "$rn" && bash "$RUN" route explorer) > "$scratch/route3.out" 2>&1; rnr=$?
+check "with no run active, route gives the route and records nothing" '[ "$rnr" = 0 ] && has -xF "model: haiku" "$scratch/route3.out" && has -xF "spawn: none" "$scratch/route3.out" && [ ! -d "$rn/.idleflow/runs/active" ]'
+check "a message the classifier cannot place prints {} under routing, so the mod keeps the last route" '[ "$(rh "yes" "$rn")" = "{}" ]'
 if command -v node >/dev/null 2>&1; then
   check "the routing mod moves to a stronger model at once, to a cheaper one only when the saving repays the cache write" 'node --input-type=module -e "import { worthSwitching as w } from \"file://$(native "$HERE/../hooks/route.mjs")\"; const W = { haiku: 1, sonnet: 20, opus: 40, fable: 80 }; const ok = w(\"sonnet\", \"opus\", W, 40) && w(\"opus\", \"haiku\", W, 40) && !w(\"opus\", \"sonnet\", W, 40) && w(\"opus\", \"sonnet\", W, 2) && !w(\"opus\", \"opus\", W, 40); process.exit(ok ? 0 : 1)"'
 fi
 check "the routing mod is registered and every spawn is routed from the same map" 'has -F "./route.mjs" "$HERE/../hooks/hooks.json" && has -F "route-classify.sh" "$HERE/../hooks/route.mjs" && has -F "2, 1, 332" "$HERE/../hooks/route.mjs" && has -F "bash \"\$RUN\" route <name>" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" route learn" "$HERE/../commands/feature.md" && has -F "**Risk marking.**" "$HERE/../agents/planner.md" && has -F "risk: low | high" "$HERE/../templates/plan.md" && has -F "ROUTING" "$HERE/../commands/customize.md"'
 check "every agent has a kind of work, so routing never meets one it cannot route" '( for f in "$HERE"/../agents/*.md; do a="$(basename "$f" .md)"; ( source /dev/stdin <<< "$(sed -n "/^agent_kind() {/,/^}/p" "$RUN")"; agent_kind "$a" >/dev/null ) || { echo "no kind: $a"; exit 1; }; done )'
-
 ln -s "$scratch/outside.md" "$scratch/linklog.md" 2>/dev/null
 if [ -L "$scratch/linklog.md" ]; then
   lrn fail s1 > /dev/null 2>&1
@@ -2450,5 +2457,6 @@ if [ -L "$scratch/linklog.md" ]; then
   idleflow_rt routelearn "$PMAP" "$scratch/lmap.conf" "$scratch/linklog.md" "$scratch/lrun.json" s2 2026-12-01 2 5 > /dev/null 2>&1; slc=$?
   check "route learn refuses to write through a log or map that is a link" '[ "$slc" = 1 ] && [ ! -e "$scratch/outside.md" ]'
 else skip "route learn refuses to write through a link" "no symlinks here"; fi
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

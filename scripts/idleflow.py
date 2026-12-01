@@ -1232,9 +1232,10 @@ def route_spawn_order(key):
     return (1, 0, key)
 
 
-def route_spawns_by_kind(run_path):
-    """{kind: {count, tokens, unknown, failed, reasons, routes}} for the spawns a run.json records,
-    each kind's spawns in spawn order."""
+def route_spawns_by_kind(run_path, plain_kinds=None):
+    """{kind: {count, tokens, unknown, failed, reasons, spawns}} for the spawns a run.json records,
+    each kind's spawns in spawn order. Given the map's kinds, only spawns that ran at their kind's
+    plain route count: a high-risk spawn or one pinned to another model says nothing about it."""
     try:
         run = load(run_path)
     except (OSError, ValueError):
@@ -1253,6 +1254,10 @@ def route_spawns_by_kind(run_path):
         if kind not in KINDS:
             sys.stderr.write("routing: spawn %s in %s has no known kind\n" % (key, run_path))
             sys.exit(1)
+        if plain_kinds is not None and (
+                spawn.get("risk") == "high"
+                or "%s/%s" % (spawn.get("model"), spawn.get("effort")) != route_name(plain_kinds[kind]["route"])):
+            continue
         group = by_kind.setdefault(kind, {"count": 0, "tokens": 0, "unknown": 0, "failed": False,
                                           "reasons": [], "spawns": []})
         group["count"] += 1
@@ -1345,7 +1350,7 @@ def cmd_routelearn(plugin, project, log, run_path, run_id, date, raise_after, lo
             sys.stderr.write("routing: %s is not a regular file; nothing was written\n" % path)
             sys.exit(1)
     rmap = route_require(plugin, project)
-    by_kind = route_spawns_by_kind(run_path)
+    by_kind = route_spawns_by_kind(run_path, rmap["kinds"])
     if not by_kind:
         return
     evidence = []
@@ -1377,12 +1382,19 @@ def cmd_routelearn(plugin, project, log, run_path, run_id, date, raise_after, lo
             continue
         window = windows.get(kind, [])
         fails = [run for run, outcome in window if outcome == "fail"]
+        # the passes since the last move or the last fail, whichever is later
+        passes = []
+        for run, outcome in window:
+            if outcome == "fail":
+                passes = []
+            else:
+                passes.append(run)
         if len(fails) >= raise_after:
             to = route_raise(entry["route"])
             why = "%d of %d runs failed (%s)" % (len(fails), len(window), ", ".join(fails))
-        elif len(window) >= lower_after and not fails:
+        elif len(passes) >= lower_after:
             to = route_lower(entry["route"])
-            why = "%d passes in a row (%s)" % (len(window), ", ".join(run for run, _ in window))
+            why = "%d passes in a row (%s)" % (len(passes), ", ".join(passes))
         else:
             continue
         if to is None:
@@ -1421,10 +1433,9 @@ def cmd_routereport(plugin, project, run_path):
     if not by_kind:
         print("no routed spawns")
         return
-    strongest = 0
-    for entry in rmap["kinds"].values():
-        strongest = max(strongest, entry["route"][0], entry["risk"][0])
-    top_weight = rmap["weights"][MODELS[strongest]]
+    # measured against the strongest model there is, so the number does not shift with the map
+    strongest = MODELS[-1]
+    top_weight = rmap["weights"][strongest]
     units, baseline, counted = 0, 0, 0
     for kind in KINDS:
         if kind not in by_kind:
@@ -1453,7 +1464,7 @@ def cmd_routereport(plugin, project, run_path):
     if counted == 0:
         print("saved: unknown (no token counts)")
         return
-    print("cost: %d units against %d at %s" % (units, baseline, MODELS[strongest]))
+    print("cost: %d units against %d at %s" % (units, baseline, strongest))
     if baseline == 0:
         print("saved: 0%")
         return
@@ -1593,9 +1604,10 @@ def hint_conf(path):
 
 
 def hint_route(payload, plugin_root):
-    """The route for this prompt as an ordered dict of fields, or None."""
+    """The route for this prompt as an ordered dict of fields; an empty dict when routing is on
+    but the prompt fits no kind (the mod then keeps the last route); None when routing is off."""
     prompt = payload.get("prompt")
-    if not isinstance(prompt, str) or prompt.lstrip(" \t\r\n").startswith("/"):
+    if not isinstance(prompt, str):
         return None
     cwd = payload.get("cwd") or os.getcwd()
     if not isinstance(cwd, str):
@@ -1610,9 +1622,11 @@ def hint_route(payload, plugin_root):
                       os.path.join(root, ".idleflow", "routing.conf"))
     if rmap["errors"]:
         return None
+    if prompt.lstrip(" \t\r\n").startswith("/"):
+        return {}
     found = hint_classify(prompt)
     if found is None:
-        return None
+        return {}
     kind, risk = found
     entry = rmap["kinds"][kind]
     route = entry["risk"] if risk else entry["route"]

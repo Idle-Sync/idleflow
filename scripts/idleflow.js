@@ -1123,8 +1123,9 @@ function routeSpawnOrder(a, b) {
 }
 
 // {kind: {count, tokens, unknown, failed, reasons, spawns}} for the spawns a run.json records,
-// each kind's spawns in spawn order.
-function routeSpawnsByKind(runPath) {
+// each kind's spawns in spawn order. Given the map's kinds, only spawns that ran at their kind's
+// plain route count: a high-risk spawn or one pinned to another model says nothing about it.
+function routeSpawnsByKind(runPath, plainKinds = null) {
   let run;
   try {
     run = load(runPath);
@@ -1146,6 +1147,8 @@ function routeSpawnsByKind(runPath) {
       process.stderr.write(`routing: spawn ${key} in ${runPath} has no known kind\n`);
       process.exit(1);
     }
+    if (plainKinds !== null && (spawn.risk === "high" ||
+        `${spawn.model}/${spawn.effort}` !== routeName(plainKinds[kind].route))) continue;
     if (!(kind in byKind)) byKind[kind] = { count: 0, tokens: 0, unknown: 0, failed: false, reasons: [], spawns: [] };
     const group = byKind[kind];
     group.count += 1;
@@ -1236,7 +1239,7 @@ function cmdRoutelearn(plugin, project, log, runPath, runId, date, raiseAfter, l
     }
   }
   const rmap = routeRequire(plugin, project);
-  const byKind = routeSpawnsByKind(runPath);
+  const byKind = routeSpawnsByKind(runPath, rmap.kinds);
   if (!Object.keys(byKind).length) return;
   const evidence = [];
   for (const kind of KINDS) {
@@ -1263,13 +1266,19 @@ function cmdRoutelearn(plugin, project, log, runPath, runId, date, raiseAfter, l
     if (entry.pinned) continue;
     const window = windows[kind] || [];
     const fails = window.filter(([, outcome]) => outcome === "fail").map(([run]) => run);
+    // the passes since the last move or the last fail, whichever is later
+    let passes = [];
+    for (const [run, outcome] of window) {
+      if (outcome === "fail") passes = [];
+      else passes.push(run);
+    }
     let to, why;
     if (fails.length >= raiseAfter) {
       to = routeRaise(entry.route);
       why = `${fails.length} of ${window.length} runs failed (${fails.join(", ")})`;
-    } else if (window.length >= lowerAfter && !fails.length) {
+    } else if (passes.length >= lowerAfter) {
       to = routeLower(entry.route);
-      why = `${window.length} passes in a row (${window.map(([run]) => run).join(", ")})`;
+      why = `${passes.length} passes in a row (${passes.join(", ")})`;
     } else {
       continue;
     }
@@ -1305,9 +1314,9 @@ function cmdRoutereport(plugin, project, runPath) {
     console.log("no routed spawns");
     return;
   }
-  let strongest = 0;
-  for (const entry of Object.values(rmap.kinds)) strongest = Math.max(strongest, entry.route[0], entry.risk[0]);
-  const topWeight = rmap.weights[MODELS[strongest]];
+  // measured against the strongest model there is, so the number does not shift with the map
+  const strongest = MODELS[MODELS.length - 1];
+  const topWeight = rmap.weights[strongest];
   let units = 0, baseline = 0, counted = 0;
   for (const kind of KINDS) {
     if (!(kind in byKind)) continue;
@@ -1332,7 +1341,7 @@ function cmdRoutereport(plugin, project, runPath) {
     console.log("saved: unknown (no token counts)");
     return;
   }
-  console.log(`cost: ${units} units against ${baseline} at ${MODELS[strongest]}`);
+  console.log(`cost: ${units} units against ${baseline} at ${strongest}`);
   if (baseline === 0) {
     console.log("saved: 0%");
     return;
@@ -1492,10 +1501,11 @@ function hintConf(p) {
   return values;
 }
 
-// The route for this prompt as an object of fields in a fixed order, or null.
+// The route for this prompt as an object of fields in a fixed order; an empty object when routing
+// is on but the prompt fits no kind (the mod then keeps the last route); null when routing is off.
 function hintRoute(payload, pluginRoot) {
   const prompt = payload.prompt;
-  if (typeof prompt !== "string" || prompt.replace(/^[ \t\r\n]+/, "").startsWith("/")) return null;
+  if (typeof prompt !== "string") return null;
   const cwd = payload.cwd || process.cwd();
   if (typeof cwd !== "string") return null;
   const root = repoRoot(winPath(cwd));
@@ -1504,8 +1514,9 @@ function hintRoute(payload, pluginRoot) {
   if (!isFilePath(conf) || hintConf(conf).ROUTING !== "on") return null;
   const rmap = routeLoad(path.join(pluginRoot, "config", "routing.conf"), path.join(root, ".idleflow", "routing.conf"));
   if (rmap.errors.length) return null;
+  if (prompt.replace(/^[ \t\r\n]+/, "").startsWith("/")) return {};
   const found = hintClassify(prompt);
-  if (found === null) return null;
+  if (found === null) return {};
   const [kind, risk] = found;
   const entry = rmap.kinds[kind];
   const route = risk ? entry.risk : entry.route;

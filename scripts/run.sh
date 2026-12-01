@@ -3607,6 +3607,8 @@ Task: $tid")
     echo "approved $key: $cmd"
     ;;
   route)
+    # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
+    route_lock() { local i=0; until lock_dir "$ACTIVE/route.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "route: the spawn records stayed locked (route.lock in the run folder)" >&2; exit 1; }; sleep 0.05; done; }
     pm="$(routing_project_map)"; pmn=-; if [ -f "$pm" ]; then pmn="$(native_path "$pm")"; fi
     case "${1:-}" in
       check)
@@ -3617,6 +3619,7 @@ Task: $tid")
         what="$1"; n="${2:?spawn number}"; active_id >/dev/null
         case "$n" in ''|*[!0-9]*) echo "route $what: '$n' is not a spawn number" >&2; exit 1;; esac
         case "$(idleflow_rt get "$ACTIVE/run.json" "spawns.$n.kind" 2>/dev/null || true)" in ""|null) echo "route $what: no spawn $n in this run" >&2; exit 1;; esac
+        route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
         if [ "$what" = tokens ]; then
           t="${3:?token count}"; case "$t" in ''|*[!0-9]*) echo "route tokens: '$t' is not a token count" >&2; exit 1;; esac
           old="$(idleflow_rt get "$ACTIVE/run.json" "spawns.$n.tokens" 2>/dev/null || true)"
@@ -3651,19 +3654,27 @@ Task: $tid")
           esac
         done
         [ "${ROUTING:-off}" = on ] || { echo "routing: off"; exit 0; }
-        active_id >/dev/null
+        # with no run active (a command that starts none), the route is given and nothing is recorded
+        inrun=""; [ -f "$ACTIVE/run.json" ] && inrun=1
+        [ -n "$inrun" ] || [ -z "$tid" ] || { echo "route: --task $tid needs an active run" >&2; exit 1; }
         if [ -n "$a" ]; then kind="$(agent_kind "$a")" || { echo "route: agent '$a' has no kind of work" >&2; exit 1; }; fi
-        risk="$(idleflow_rt get "$ACTIVE/run.json" risk 2>/dev/null || true)"
+        risk=low; [ -z "$inrun" ] || risk="$(idleflow_rt get "$ACTIVE/run.json" risk 2>/dev/null || true)"
+        # a task only raises the run's risk: its own risk: or security: line can make it high, never low
         if [ -n "$tid" ]; then
-          tr_="$(plan_field "$tid" risk)"; sec="$(plan_field "$tid" security)"
-          case "$tr_" in high*) risk=high;; *) risk=low;; esac
-          case "$sec" in true*) risk=high;; esac
+          grep -q "^### $tid:" "$ACTIVE/plan.md" 2>/dev/null || { echo "route: the plan has no task $tid" >&2; exit 1; }
+          case "$(plan_field "$tid" risk)" in high*) risk=high;; esac
+          case "$(plan_field "$tid" security)" in true*) risk=high;; esac
         fi
         case "$risk" in high) ;; *) risk=low;; esac
         route="$(idleflow_rt routemap get "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$kind" "$risk")" || exit 1
         model="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
         pin=""
         if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then model="${!m}"; pin=" (pinned by $m)"; fi; fi
+        if [ -z "$inrun" ]; then
+          printf 'kind: %s\nrisk: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$model$pin" "$effort"
+          exit 0
+        fi
+        route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
         n="$(idleflow_rt get "$ACTIVE/run.json" spawn_count 2>/dev/null || true)"; case "$n" in ""|null) n=0;; esac
         n=$((n + 1))
         idleflow_rt set "$ACTIVE/run.json" spawn_count "$n"
