@@ -127,6 +127,80 @@ function oklch_violet(line,    s, inner, p, k) {
   }
   return 0
 }
+# a hard offset shadow (no blur, an offset of 2px or more, mostly opaque, not inset), layer by layer, in
+# CSS, a Tailwind arbitrary value, a shadow token or a boxShadow entry of a Tailwind config, and each use of
+# such a token; END counts the uses of each offset, since the pattern is one value on many boxes, never
+# one hard shadow
+function hardshadow(line, where,    s, v, n) {
+  s = tolower(line)
+  if (FNR == 1) inbox = 0
+  if (FILENAME ~ /tailwind\.config\.[cm]?[jt]s$/ && s ~ /boxshadow[ ]*:[ ]*\{/) { inbox = 1; return }
+  if (inbox) {
+    if (s ~ /^[ ]*\}/) { inbox = 0; return }
+    if (match(s, "^[ ]*[\"" q "]?[a-z0-9-]+[\"" q "]?[ ]*:[ ]*[\"" q "`]")) {
+      n = substr(s, RSTART, RLENGTH); v = substr(s, RSTART + RLENGTH)
+      gsub("[\"" q "` ]", "", n); sub(/:.*/, "", n); sub("[\"" q "`].*", "", v)
+      if (hardvalue(v)) defs["--shadow-" n] = hk
+    }
+    return
+  }
+  if (match(s, /--shadow[a-z0-9-]*[ ]*:[^;}]*/)) {
+    n = substr(s, RSTART, RLENGTH); v = n; sub(/[ ]*:.*/, "", n); sub(/^[^:]*:[ ]*/, "", v)
+    if (hardvalue(v)) { defs[n] = hk; return }
+  }
+  if (match(s, /box-shadow[ ]*:[^;}]*/)) {
+    v = substr(s, RSTART, RLENGTH); sub(/^box-shadow[ ]*:[ ]*/, "", v)
+    if (hardvalue(v)) use(hk, where, line)
+  }
+  if (match(s, "boxshadow[ ]*:[ ]*[\"" q "`][^\"" q "`]*")) {
+    v = substr(s, RSTART, RLENGTH); sub("^boxshadow[ ]*:[ ]*[\"" q "`]", "", v)
+    if (hardvalue(v)) use(hk, where, line)
+  }
+  while (match(s, /shadow-\[[^]]*\]/)) {
+    v = substr(s, RSTART + 8, RLENGTH - 9); s = substr(s, RSTART + RLENGTH); gsub(/_/, " ", v)
+    if (hardvalue(v)) use(hk, where, line)
+  }
+  s = tolower(line)
+  while (match(s, /var\(--shadow[a-z0-9-]*\)/)) { use("var:" substr(s, RSTART + 4, RLENGTH - 5), where, line); s = substr(s, RSTART + RLENGTH) }
+  s = " " tolower(line)
+  while (match(s, "[ \"" q "`:]shadow-[a-z][a-z0-9-]*")) {
+    v = substr(s, RSTART + 1, RLENGTH - 1); s = substr(s, RSTART + RLENGTH)
+    use("var:--" v, where, line)
+  }
+}
+# a shadow value, split at its top-level commas: 1 when a layer is hard, its offset key in hk
+function hardvalue(v,    i, c, d, cur) {
+  d = 0; cur = ""
+  for (i = 1; i <= length(v); i++) {
+    c = substr(v, i, 1)
+    if (c == "(") d++
+    if (c == ")") d--
+    if (c == "," && d == 0) { if (hardlayer(cur)) return 1; cur = "" } else cur = cur c
+  }
+  return hardlayer(cur)
+}
+function hardlayer(l,    a, t, k, i, num, x, y) {
+  if (l ~ /inset/) return 0
+  # a faint shadow is not the kit: rgba()/hsla() fourth value, or a `/ alpha`, at 0.5 or under
+  if (match(l, /(rgba|hsla)\([^)]*\)/)) { a = substr(l, RSTART, RLENGTH); gsub(/[^0-9.,]/, "", a); k = split(a, t, ","); if (k >= 4 && t[4] + 0 <= 0.5) return 0 }
+  if (match(l, /\/[ ]*[0-9.]+%?[ ]*\)/)) { a = substr(l, RSTART + 1, RLENGTH - 2); if (a ~ /%/) { sub(/%/, "", a); a = a / 100 }; if (a + 0 <= 0.5) return 0 }
+  if (match(l, /#[0-9a-f]+/)) { a = substr(l, RSTART + 1, RLENGTH - 1); if (length(a) == 8 && hexval(substr(a, 7, 1)) * 16 + hexval(substr(a, 8, 1)) <= 127) return 0; if (length(a) == 4 && hexval(substr(a, 4, 1)) <= 7) return 0 }
+  while (match(l, /var\(--[a-z0-9-]+\)/)) l = substr(l, 1, RSTART - 1) " @" substr(l, RSTART + 6, RLENGTH - 7) " " substr(l, RSTART + RLENGTH)
+  gsub(/[a-z]+\([^)]*\)|#[0-9a-f]+/, " ", l)
+  k = split(l, t, /[ ]+/); i = 0
+  for (j = 1; j <= k; j++) {
+    if (t[j] ~ /^@/) { num[++i] = "v" substr(t[j], 2); continue }
+    if (t[j] !~ /^-?[0-9.]+(px|rem|em)?$/) continue
+    a = t[j]; if (a ~ /r?em$/) { sub(/r?em$/, "", a); a = a * 16 } else sub(/px$/, "", a)
+    num[++i] = a + 0
+  }
+  if (i < 2 || (i >= 3 && num[3] != 0) || (i >= 4 && num[4] !~ /^v/ && num[4] < 0)) return 0
+  x = num[1]; y = num[2]
+  if (x !~ /^v/ && y !~ /^v/ && (x < 0 ? -x : x) < 2 && (y < 0 ? -y : y) < 2) return 0
+  hk = x "," y
+  return 1
+}
+function use(k, where, line) { nu++; uk[nu] = k; uw[nu] = where; ut[nu] = line }
 function props(seg) {
   if (seg ~ /text-transform:[ ]*uppercase/) up = 1
   if (seg ~ /letter-spacing:[ ]*[0-9.]*[1-9]/) ls = 1
@@ -164,6 +238,15 @@ FNR == 1 {
   if (line ~ /box-shadow:[ ]*0(px)?[ ]+0(px)?[ ]+[0-9][0-9]+px/ || line ~ /shadow-[a-z]+-[0-9]+\/[0-9]+/ || line ~ /drop-shadow-\[0_0_/) hit("neon-glow", where, line)
   if (line ~ /blur-(2xl|3xl)/ || line ~ /filter:[ ]*blur\(([4-9][0-9]|[1-9][0-9][0-9])px\)/) hit("blur-orbs", where, line)
   if (line ~ /backdrop-blur|backdrop-filter:[ ]*blur/) hit("glass-cards", where, line)
+  if (!comment) hardshadow(line, where)
+  # the faces generators reach for once the default sans is ruled out: the four distinctive names wherever
+  # code names them, and the two short ones only where a face is set
+  lf = tolower(line)
+  if (!comment) {
+    if (lf ~ /fraunces|instrument[ _+-]?serif/) hit("fallback-serif", where, line)
+    if (lf ~ /space[ _+-]?grotesk|instrument[ _+-]?sans/) hit("fallback-sans", where, line)
+    else if (lf ~ /(^|[^a-z])(syne|sora)([^a-z]|$)/ && (lf ~ /font-family|fontfamily|family=|fontsource|next\/font|font-\[|(^|[^a-z.])(syne|sora)\(\{/ || (lf ~ "--font[a-z-]*[\"" q "]?[ ]*:" && lf !~ /--font-(size|weight|style|stretch|feature|variation|optical)/))) hit("fallback-sans", where, line)
+  }
   if (line ~ /font-family:[^;]*(Inter|Geist|Roboto)/ || line ~ /(^|[^A-Za-z])(Inter|Geist|Roboto)\(/ || line ~ /fontFamily.*(Inter|Geist|Roboto)/) hit("stock-display-face", where, line)
   if (line ~ /uppercase/ && line ~ /tracking-(wide|wider|widest|\[)/) hit("eyebrow-label", where, line)
   if (line ~ /<h[12][ >]/ && line ~ /<(em|i)[ >]|<span[^>]*(text-[a-z]+-[0-9]|font-serif|italic)/) hit("accent-word", where, line)
@@ -209,6 +292,12 @@ FNR == 1 {
 
 }
 END {
+  for (i = 1; i <= nu; i++) {
+    k = uk[i]
+    if (k ~ /^var:/) { k = substr(k, 5); if (!(k in defs)) continue; k = defs[k] }
+    rk[i] = k; kits[k]++
+  }
+  for (i = 1; i <= nu; i++) if ((i in rk) && kits[rk[i]] >= 6 && !(uw[i] in kitseen)) { kitseen[uw[i]] = 1; hit("hard-shadow-kit", uw[i], ut[i]) }
   for (f in dash) if (dash[f] >= 3) hit("em-dash", f ":0", dash[f] " em dashes in its text")
   if (anim && !reduced && reduced_seen != 1) hit("no-reduced-motion", "-", "animation (first at " anim ") and no reduced-motion rule anywhere")
 }

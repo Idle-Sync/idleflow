@@ -881,3 +881,223 @@ HN quotes are linked to the comment. Reddit quotes come via the dataset's quote 
 [S48p]: https://news.ycombinator.com/item?id=49330562
 [S48q]: https://news.ycombinator.com/item?id=48932661
 [S48r]: https://news.ycombinator.com/item?id=47668467
+
+# Part 3
+
+## The hard-shadow kit and the fallback faces (2026-12-01)
+
+Added to the catalogue as `hard-shadow-kit`, `fallback-serif` and `fallback-sans`. It builds on the "Claude look" row and the "second-wave fonts" row above; only new evidence follows.
+---
+
+### Pattern 1: the hard-shadow kit
+
+Thick dark keylines plus one hard offset `box-shadow` with zero blur on every surface (buttons, chips, cards, bands): neo-brutalism applied by default rather than chosen.
+
+#### 1a. Evidence that people read it as a generated default
+
+| Source | Date | What it says |
+|---|---|---|
+| HN, wps, on the Show HN for neobrutalism.dev | 2026-09-14 | "Really unfortunate how much I immediately associate this with vibe coded sites. So many models trend to this exact neobrutalist style when any semblance of Swiss design or minimalism is mentioned in the prompt." https://news.ycombinator.com/item?id=49700511 |
+| HN, columk, same thread | 2026-09-15 | "It was fresh a few years ago when examples started popping up (Figma) but now Gemini churns it out and there are tons of templates and libraries that use the most common styling … this stuff is formulaic garbage." https://news.ycombinator.com/item?id=49706923 |
+| HN, jumploops, same thread | 2026-09-14 | Calls "the LLM default interpretation of the style … very much 'in your face'". https://news.ycombinator.com/item?id=49702178 |
+| HN, jd7h, on "Tells of a Slop UI" (386 points) | 2026-09-27 | "I'm really pissed off that my favorite web design style Brutalism is now an AI slop smell." https://news.ycombinator.com/item?id=49867681 |
+| HN, Anon1096, same thread | 2026-09-27 | "Things like drop shadows on boxes are the opposite of the 'fingernail' boxes and you very rarely saw them pre-AI." https://news.ycombinator.com/item?id=49867692 |
+| HN, quirino, same thread | 2026-09-27 | "I find this style of 'heavy dark borders/shadows' one of the ugliest recent trends on the web. It's rarely done well." https://news.ycombinator.com/item?id=49867689 |
+| HN, voxelghost, same thread | 2026-09-28 | On an AI-built site: "how it selected this heavy dark shadows brutalist style, which is a sort of stylized skeuomorphism". https://news.ycombinator.com/item?id=49886255 |
+| HN, adlpz | 2026-04-20 | "this aesthetic is a good clue that the site was designed by AI. These models seem to love this brutalist high contrast look." https://news.ycombinator.com/item?id=47832164 |
+| Pranav Desai, "10 tells of a slop ui" (the article that HN thread discussed) | 2026-09-27 | The generator "doesn't go for any other design language (except brutalism, and for brutalism all of them look the EXACT same)". It also concedes: "I can let the brutalist slide. It looks kinda cool till it gets overused". https://godobject.dev/blog/10-tells-of-slop (HN: https://news.ycombinator.com/item?id=49867038) |
+| Impeccable craft floor (Paul Bakaus's anti-slop skill), listed under "the category's defaults" | current main, 2026-12 | "Hard offset shadows (`box-shadow: 4px 4px 0`) outside a world that is actually neobrutalist. The zero-blur block shadow is a costume, not a depth system; a world that did not choose it never earns it as a default." https://github.com/pbakaus/impeccable/blob/main/skill/reference/craft-floor.md |
+| Simon Sterne, WebdesignerDepot | 2025-11-05 | "AI-generated brutalism often looks like a parody because it doesn't understand why the rules are being broken." https://webdesignerdepot.com/brutalism-in-the-ai-era-why-ugly-might-be-the-only-honest-aesthetic-left/ |
+| Roman Kamushken, Setproduct | 2026-06-05 | "Anyone can slap a hard border and a pixel font on a weak interface and call it brutalist." https://www.setproduct.com/blog/retro-brutalist-ui-design-2026 |
+
+How the default arose:
+
+- Anthropic's first frontend-design skill (2025-11-12) told the model to "Pick an extreme", with "brutalist/raw" in the menu, and to use "dramatic shadows, decorative borders". https://github.com/anthropics/claude-code/blob/62c3cbc47147ddbf666b210be13a91133e7d449e/plugins/frontend-design/skills/frontend-design/SKILL.md
+- Copies of that menu spread through community skills. A GitHub code search for `brutalist` in `SKILL.md` files returns dozens of design skills, several of them dedicated neo-brutalism skills (for example https://github.com/madebymustafa/design-taste and https://www.typeui.sh/design-skills/neobrutalism).
+- Some of these skills package the whole kit for any SaaS page. One prescribes "hard zero-blur shadows, 2 to 4px black borders" for dashboards, e-commerce sites and landing pages: https://claudemarketplaces.com/skills/erichowens/some_claude_skills/neobrutalist-web-designer
+- So the escape from the 2024 look became a default of its own, which is the same path the paper look took.
+- shadcn-style kits make the look one install away:
+  - neobrutalism.dev: 5,678 stars (https://github.com/ekmas/neobrutalism-components). Its tokens set `--box-shadow-x:4px` and apply `shadow-shadow` with `border-2 border-border` (https://www.neobrutalism.dev/).
+  - retroui.dev: its home page carries 132 instances of `shadow-[2px_2px_0_0_var(--background)]` (https://www.retroui.dev/).
+
+#### 1b. Evidence that it is chosen and defended
+
+| Source | Date | What it says |
+|---|---|---|
+| NN/g, Hayat Sheikh, "Neobrutalism: Definition and Best Practices" | 2025-04-11 | It treats the style as a legitimate direction with "solid, single-color shadows (e.g., a black drop shadow offset by 4px)" and "thick borders". It names Figma and Gumroad as examples, and warns that without balance it "can overwhelm users and hinder accessibility". https://www.nngroup.com/articles/neobrutalism/ | <!-- vocab: allow -->
+| Gleam Studio, Waris Hussain | 2026-10-26 | It dates the wave to "Gumroad: where the wave started" (2021) and gives the recipe: "The signature shadow is 4px 4px 0 #000", with 2–4px black borders. It notes that "Figma's Config site has no hard shadows or thick borders at all" now. https://www.gleamstudio.design/blog-post/neo-brutalism |
+| Gumroad's design system post | (Gumroad blog) | Its own account of the redesign. https://gumroad.com/blog/behind-gumroads-new-design-system |
+| HN, alfirous | 2026-09-27 | "Even before AI, brutalist style is not that popular … Two popular website that use brutalist that I remember is Gumroad and Figma." https://news.ycombinator.com/item?id=49868994 |
+| HN, czhu12 (the site's builder) | 2026-09-27 | "Yeah brutalist is exactly right, that is basically what I prompted for." In other words, it was chosen. https://news.ycombinator.com/item?id=49868804 |
+| HN, martythemaniak | 2026-09-14 | "a move away from flat, low contrast Material-type UIs and also away from the 'gradients and curves' AI-era designs". https://news.ycombinator.com/item?id=49700833 |
+| HN, Timexo | 2026-02-06 | "I went with a neo-brutalist aesthetic to move away from the generic SaaS look we see everywhere in 2026." https://news.ycombinator.com/item?id=46910837 |
+| HN, phoghed | 2026-09-18 | "I appreciate a nice brutalist aesthetic like this tbh." https://news.ycombinator.com/item?id=49752543 |
+| HN, jdlshore | 2026-09-27 | "Drop shadows on boxes were a common TUI element in the Norton Commander days." In other words, the look has a pre-AI lineage. https://news.ycombinator.com/item?id=49868108 |
+| New Head Design (Substack) | 2026-10-13 | Frames brutalism as a response to AI slop, while noting that "Neubrutalism can still try too hard". https://newhead.substack.com/p/brutalism-design-as-a-response-to |
+| Setproduct | 2026-06-05 | "Treat retro as a positioning decision, a deliberate signal". https://www.setproduct.com/blog/retro-brutalist-ui-design-2026 |
+
+Who does **not** list it as a tell:
+
+- **Anthropic.** Its current frontend-design skill lists five clusters that "AI-generated design right now clusters around": cream and terracotta, near-black with an acid accent, the broadsheet layout, the SaaS-card kit with "the same soft grey shadow (rgba(0,0,0,.1))", and template chrome. A hard offset shadow is not among them. https://github.com/anthropics/claude-code/blob/dbdd79cebfae5891f5b0fab6f7773ea520d289a7/plugins/frontend-design/skills/frontend-design/SKILL.md
+- **Krebs's 16 checks over 1,590 Show HN pages.** The only shadow check is "Large colored glows and colored box-shadows". https://www.adriankrebs.ch/blog/design-slop/
+- **Impeccable's own detector.** It added `hard-offset-shadow` on 2026-10-22, but filed it as category `quality` with advisory severity, worded as "this is a review prompt, not evidence of AI authorship or a request to remove it automatically". The PR's own text says: "The check cannot infer intent or AI authorship."
+  - PR: https://github.com/pbakaus/impeccable/pull/998
+  - Issue: https://github.com/pbakaus/impeccable/issues/929
+  - Registry: https://github.com/pbakaus/impeccable/blob/main/crates/live/assets/antipatterns.json
+- **Other anti-slop lists.** JCarterJohnson's unslop-ui, avoid-ai-design, Tundra's Anti-AI UI Guide and Uncodixfy do not name hard offset shadows. Uncodixfy and Tundra target soft, dramatic or glowing shadows. Two of them list brutalist as a direction to pick:
+  - JCarterJohnson: https://github.com/JCarterJohnson/vibecoded-design-tells/blob/main/skill/SKILL.md
+  - avoid-ai-design: https://github.com/funboy322/avoid-ai-design/blob/main/references/aesthetic-directions.md
+  - Tundra: https://tundraailabs.com/ui-guide
+  - Uncodixfy: https://github.com/cyxzdev/Uncodixfy/blob/main/Uncodixfy.md
+- **idleflow itself** ships Neo-Brutalism as a named Style with `--shadow-card: 6px 6px 0 0 var(--border)` and `--border-width: 2px`, citing NN/g. A project whose Direction names that Style therefore chooses the look (`skills/ux-craft/reference/styles.md`, "Neo-Brutalism" entry).
+
+**Weight read:**
+- About 8 distinct HN commenters, one blog article and one skill (Impeccable's craft floor) read the look as a generated default, all from 2026.
+- Against that:
+  - an authority (NN/g) and named brands (Gumroad, Figma) choose it;
+  - several builders say they chose it;
+  - the two most-cited measurement efforts (Anthropic's cluster list, Krebs) omit it;
+  - the one detector that checks for it explicitly disclaims it as evidence of AI.
+- That is **contested**.
+- What the critics object to is specific: the style applied uniformly ("for brutalism all of them look the EXACT same"; the "LLM default interpretation", heavy on every component). The shadow alone is not the target. So the pattern should be the *kit on every surface*, not any hard shadow.
+
+#### 1c. How a script detects it
+
+**Static (CSS, Tailwind, tokens).**
+
+- CSS `box-shadow` with an offset and zero or omitted blur. Use the regex `box-shadow:\s*(-?\d*\.?\d+(px|rem|em)?)\s+(-?\d*\.?\d+(px|rem|em)?)\s+(0(px)?\s+)?(0(px)?\s+)?(#|rgb|hsl|oklch|black|var\(|currentColor)`, then parse the tokens:
+  - flag when blur is 0 or absent;
+  - flag when spread is 0 or more;
+  - flag when the larger of |x| and |y| is 2px or more;
+  - skip inset shadows.
+- Impeccable's rule uses the same geometry but a 4px floor: "zero blur, nonnegative spread, effective alpha above 0.1, and at least 4 CSS pixels of offset on either axis" (https://github.com/pbakaus/impeccable/pull/998). A 4px floor misses common kits: retroui.dev uses 2px and 3px offsets (https://www.retroui.dev/). So use 2px.
+- Tailwind arbitrary values: `shadow-\[-?\d+(\.\d+)?(px)?_-?\d+(\.\d+)?(px)?_0(px)?(_0(px)?)?_[^\]]+\]`, for example `shadow-[4px_4px_0_0_#000]` or `shadow-[2px_2px_0_0_var(--border)]`.
+- Tailwind theme and CSS custom properties: `--shadow[-\w]*:\s*-?\d+px\s+-?\d+px\s+0` (neobrutalism.dev composes it from `--box-shadow-x: 4px`, so also flag `--box-shadow-x`/`-y` tokens). A utility named in the theme (for example `shadow-shadow`, `shadow-brutal`, `shadow-hard`) then counts at each use.
+- Keylines:
+  - `border-(2|3|4|\[\dpx\])` together with `border-(black|foreground|border|zinc-950|neutral-950)`;
+  - `border:\s*[2-4]px solid (#000|#111|black|var\(--(border|foreground|ink)\))`.
+- Count the uses across component files. The kit signal is the *same* shadow value or utility on 6 or more elements across at least 3 component kinds (button, badge/chip/tag, card/panel/section). A single hard-shadowed button is not the pattern.
+- Press affordance: `active:translate-x-\[\d+px\] active:translate-y-\[\d+px\] active:shadow-none` or `hover:shadow-none` alongside the above confirms the neo-brutalist button. The Gumroad tokens collapse the shadow on press (see the search notes summarised by Gleam Studio, https://www.gleamstudio.design/blog-post/neo-brutalism).
+
+**Rendered (computed styles).**
+
+For each visible element larger than 0×0, read `getComputedStyle(el).boxShadow`. Split it into layers (watch out for commas inside colour functions) and keep the outer layers where:
+
+- blur is 0;
+- spread is 0 or more;
+- colour alpha is above 0.5;
+- the larger of |x| and |y| is 2px or more.
+
+Key each one as `x,y,colour`. Then:
+
+- `kitShare` = elements carrying the most common hard-shadow key, divided by visible elements that carry any border of 1px or more, or any shadow.
+- `roles` = distinct roles among them:
+  - control: `button`, `a`, `input`, `[role=button]`;
+  - chip: inline or inline-flex, under 40px tall;
+  - container: 200px wide or more;
+  - band: 90% of viewport width or more.
+- `keylineShare` = elements with `borderTopWidth` of 2px or more whose border colour has relative luminance below 0.05 or equals the computed text colour, divided by the same base.
+
+Flag `hard-shadow-kit` when:
+
+- the most common key covers 6 or more elements, **and**
+- it spans at least 3 roles, **and**
+- either `kitShare` is 0.5 or more, or `keylineShare` is 0.5 or more.
+
+These thresholds are a starting point, not calibrated. As the Impeccable PR notes, "a scan at rest does not discover hover-only shadows" (https://github.com/pbakaus/impeccable/pull/998), so a shadow that appears only on hover is out of scope at rest.
+
+**Judged.** Whether the kit is the direction's chosen signature (a recorded `Style: Neo-Brutalism`, Gumroad-like brand assets) or whether it "drowned the direction's own signature", as in the #311 audit. The second case is the `quilt` or `idle-decoration` judgement.
+
+---
+
+### Pattern 2: fallback faces
+
+The faces a generator reaches for when told to avoid Inter, Roboto or the default sans.
+
+#### 2a. What Anthropic itself says
+
+- **Anthropic blog post** (2025-11-12), prompt text: "You still tend to converge on common choices (Space Grotesk, for example) across generations." https://claude.com/resources/articles/improving-frontend-design-through-skills
+- **The same prompt recommends** a replacement list: "Code aesthetic: JetBrains Mono, Fira Code, Space Grotesk", "Editorial: Playfair Display, Crimson Pro", "Technical: IBM Plex family, Source Sans 3", "Distinctive: Bricolage Grotesque, Newsreader". So the recommended escapes are the faces that later show up as the second wave (same URL).
+- **The first Claude Code frontend-design skill** (2025-11-12): "NEVER converge on common choices (Space Grotesk, for example) across generations." https://github.com/anthropics/claude-code/blob/62c3cbc47147ddbf666b210be13a91133e7d449e/plugins/frontend-design/skills/frontend-design/SKILL.md
+  - HN commenters quoted this line twice: https://news.ycombinator.com/item?id=46484944 (alwillis, 2026-01-04) and https://news.ycombinator.com/item?id=47807706 (htrp, 2026-04-17).
+- **Later versions** (2026-06-18, 2026-09-02) drop every named face. They say only to pair faces "not the same families you would reach for on any other project". https://github.com/anthropics/claude-code/blob/423563cfe38c90fdf3b428cff0ee7f51cfec3ca7/plugins/frontend-design/skills/frontend-design/SKILL.md
+- **Paul Bakaus** (Impeccable author) on X, 2026-05-03, 340 likes and about 52k views: "ironically, in part introduced by anthrophic's frontend-design skill, which replaced one set of model defaults...with another (fraunces for editorial anyone? warm brown italics?)". He links his slop gallery at https://impeccable.style/slop/. Quoted in https://x.com/PovilasKorop/status/2050929501656268871 (Povilas Korop: "I see A LOT of them in new startups built in 2026"). Read through api.fxtwitter.com.
+- **Visio Design** (Eerik Anttila, 2026-10-07): "Space Grotesk … Where Claude lands when Inter is banned." It also says Fraunces, Bricolage Grotesque and Newsreader "spread once people started banning Inter … The same Anthropic guide gives them as examples of fonts Claude can use instead of Inter, and now they're everywhere." https://visiodesign.fi/en/blog/typografia-vaihtoehdot-inter-fontille
+
+#### 2b. Which faces sources name (new sources beyond ui-slop.md's S1/S13/S22/S23)
+
+| Source | Date | Faces named as the AI second choice |
+|---|---|---|
+| Impeccable detector `OVERUSED_FONTS`, under the comment "Newer monoculture (the Anthropic-skill / Vercel / GitHub default wave)" | main, 2026-12 | Fraunces, Instrument Sans, Instrument Serif, Geist (Sans/Mono), Mona Sans, Plus Jakarta Sans, Space Grotesk, Recoleta. https://github.com/pbakaus/impeccable/blob/main/crates/foundation/src/constants.rs. Registry text: "Each new wave of AI-generated UIs converges on the same handful of faces." https://github.com/pbakaus/impeccable/blob/main/crates/live/assets/antipatterns.json |
+| Impeccable skill, "training-data defaults mean you stopped looking" | main, 2026-12 | Fraunces, Playfair Display, Cormorant, Lora, Crimson, Newsreader, Syne, Space Grotesk, Space Mono, IBM Plex, Inter-as-display, DM Sans, DM Serif, Outfit, Plus Jakarta Sans, Instrument Sans. https://github.com/pbakaus/impeccable/blob/main/skill/reference/new-work.md |
+| JCarterJohnson unslop-ui `tells.md`, built from a Reddit corpus | 2026-06 | "There are two default fonts now, not one. Inter/Geist is the 'I didn't pick a font' default. Instrument Serif/Fraunces is the 'I tried to pick a tasteful font' default." It quotes Reddit: "Instrument Serif is a top-5 vibecoded title font." It also admits its own first version "recommended … Fraunces, which is exactly the look people now recognize as AI-tasteful". https://github.com/JCarterJohnson/vibecoded-design-tells/blob/main/skill/references/tells.md, https://github.com/JCarterJohnson/vibecoded-design-tells/blob/main/skill/references/choosing-a-look.md |
+| avoid-ai-design, T2 "The 'tasteful free font' cluster" | 2026 (repo created 2026-05-30, 180 stars) | Space Grotesk, Geist, Syne, Sora, Instrument Serif, Fraunces, Cal Sans: "The non-generic choice became generic". It claims "~15.8% of analyzed sites" and credits Krebs, but neither the live Krebs post nor its 2026-04-22 archived copy contains that figure, so treat the number as unverified. https://github.com/funboy322/avoid-ai-design/blob/main/references/ai-tells-catalog.md |
+| Visio Design | 2026-10-07 | Inter, Geist, Space Grotesk, Sora, Instrument Serif, Fraunces, Bricolage Grotesque, Newsreader. https://visiodesign.fi/en/blog/typografia-vaihtoehdot-inter-fontille |
+| Honello "AI slop checker" | 2026-10-14 | Flags 11 faces: Inter, Poppins, Manrope, Plus Jakarta Sans, DM Sans, Space Grotesk, Sora, Outfit, Urbanist, General Sans, Satoshi. It says Satoshi and General Sans went from distinctive picks to defaults. The evidence is a review of five AI-built sites, with no prevalence data. https://honello.com/blog/fonts-that-dont-look-ai-generated |
+| Tundra, Anti-AI UI Guide | 2026 | "Inter, Geist, and Space Grotesk are the overused generated font trio". It also flags "dropping an italic Instrument Serif word into a sans-serif headline". https://tundraailabs.com/ui-guide |
+| pauline (@pauline_makes) on X | 2026-08-10 | "more and more fonts are becoming ai slop coded for me... first instrument serif + sans ... now space mono + space grotesk... most recently bricolage grotesque". 27 likes. https://x.com/pauline_makes/status/2086855015243600090 |
+| HN, lanewinfield | 2026-11-10 | Lists the "giveaways" of a vibe-coded site, first "Instrument Sans (your logo)". https://news.ycombinator.com/item?id=50436607 |
+| HN, dannypovolotski | 2026-06-24 | "the website with its' Instrument Serif font Claudism is kind of a turn off". https://news.ycombinator.com/item?id=48665055 |
+| HN, flexagoon, quoting the first version of Krebs's post | 2026-04-22 | "Slop fonts: Space Grotesk, Instrument Serif, Geist, Syne, Fraunces". https://news.ycombinator.com/item?id=47865795. The live post (2026-04-20) keeps "Space Grotesk, Instrument Serif and Geist": https://www.adriankrebs.ch/blog/design-slop/ |
+| Developers Digest (restates Krebs; not independent) | 2026-04-22 | "Space Grotesk, Instrument Serif, and Geist". https://www.developersdigest.tech/blog/ai-design-slop-and-how-to-spot-it |
+| Composio (reports the Anthropic ban; not independent) | 2026-05-05 | "Bans overused fonts (Inter, Roboto, Arial, Space Grotesk)". https://composio.dev/content/top-design-skills |
+| Threads, @mktpavlenko (unverified claim about Claude Design's prompt) | 2026 | Says the prompt lists "Inter. Roboto. Arial. Fraunces. System." as AI slop. https://www.threads.com/@mktpavlenko/post/DXZiv1QjC_m/the-prompt-has-a-list-of-fonts-that-claude-design-considers-ai-slop-inter |
+
+**Count of independent sources naming each face as an AI second choice.** Anthropic counts once. Impeccable and Bakaus count once. Derivative restatements and the unverified Threads post are left out. Inter, Roboto and Geist are already covered by `stock-display-face`.
+
+| Face | Independent sources | Which |
+|---|---|---|
+| Space Grotesk | 8 | Anthropic, Krebs, Impeccable, avoid-ai-design, Visio, Honello, Tundra, pauline |
+| Instrument Serif | 8 | Krebs, Impeccable, JCJ, avoid-ai-design, Visio, Tundra, pauline, HN dannypovolotski |
+| Fraunces | 5 | Krebs v1, Impeccable/Bakaus, JCJ, avoid-ai-design, Visio |
+| Instrument Sans | 3 | Impeccable, pauline, HN lanewinfield |
+| Syne | 3 | Krebs v1, Impeccable, avoid-ai-design |
+| Sora | 3 | avoid-ai-design, Visio, Honello |
+| Bricolage Grotesque | 2 | Visio, pauline. Anthropic's own prompt recommended it as "Distinctive" |
+| Plus Jakarta Sans | 2 | Impeccable, Honello |
+| DM Sans | 2 | Impeccable, Honello |
+| Outfit | 2 | Impeccable, Honello |
+| Newsreader | 2 | Impeccable, Visio. Anthropic recommended it |
+| Space Mono | 2 | Impeccable, pauline |
+| Playfair Display | 2 | Impeccable, JCJ. Already in the Claude-look row |
+| Manrope | 1 | Honello |
+
+No source gives a measured share of sites per face. The only number (15.8%) does not trace back to its claimed source.
+
+#### 2c. Defence
+
+- **HN, flexagoon** (in ui-slop.md S30): "they are popular for a reason". **HN, bstsb**: "lots of these are used by AI because they're good".
+- **JCJ:** "They are not banned, they are overexposed, so use them only as a real decision" (https://github.com/JCarterJohnson/vibecoded-design-tells/blob/main/skill/references/choosing-a-look.md). The same file argues that any recommended list "becomes the next default and the next tell".
+- **avoid-ai-design:** "Keep the face only if the brief earns it, and pair it … Do not replace one list with another." (https://github.com/funboy322/avoid-ai-design/blob/main/references/ai-tells-catalog.md)
+- **Guides that still recommend the same faces** as the deliberate escape:
+  - Koomook's Claude frontend skills ("Display: Space Grotesk 900"): https://github.com/Koomook/claude-frontend-skills
+  - AIDesigner (a Bricolage/Fraunces pairing): https://www.aidesigner.ai/blog/claude-code-frontend-design
+  - The anti-slop field cannot agree on the list.
+- **The list moves within months.** Honello reports that Satoshi and General Sans became defaults. Visio notes the faces it recommends are safe only because "AI hasn't learned them as defaults" yet. This matches the catalogue's own warning that patterns move within about a year (`procedures/slop.md`).
+
+**Weight read:** the evidence is broad (8 sources each for Space Grotesk and Instrument Serif, including Anthropic's own admission and two shipped detectors), there is a documented mechanism (Anthropic's recommended replacements), and the defence is weak. That supports **medium** for the core faces. It falls short of strong because there is no prevalence data, the set churns, and a face is one token that people choose on purpose. The faces named by only one or two sources are a watch list (**note**).
+
+#### 2d. Detection
+
+- **Static.** Find the faces in:
+  - `font-family` declarations;
+  - `@font-face` `font-family`;
+  - Google Fonts `<link>`/`@import` `family=` parameters;
+  - `next/font/google` imports (`import { Space_Grotesk, Fraunces, Instrument_Serif, Instrument_Sans, Syne, Sora } from 'next/font/google'`);
+  - `@fontsource/<name>` packages;
+  - Tailwind `fontFamily` theme entries and `--font-*` tokens.
+
+  Match without regard to spaces, hyphens and underscores, as Impeccable's `overused_font_name` does (https://github.com/pbakaus/impeccable/blob/main/crates/foundation/src/constants.rs).
+- **Rendered.** `getComputedStyle` on `h1`–`h3`, the body text and buttons, resolved to the first family actually loaded (`document.fonts.check`). Record the role (display or text) of each hit.
+- **Judged / chosen.** A face named in the project's design system or brand assets is chosen. For the serif members, also check whether they sit on a cream page, which joins them to the paper look.
+
+---
+
+### Recommendation
+
+| id | pattern (one line) | tier | weight | look | reasons |
+|---|---|---|---|---|---|
+| `hard-shadow-kit` | One zero-blur offset shadow, usually with thick dark keylines, repeated on controls, chips and containers alike: neo-brutalism by default | static, rendered | contested | template | About 8 HN commenters, one article and Impeccable's craft floor read it as a generated default. NN/g, Gumroad, Figma and builders who say they prompted for it defend it. Anthropic's cluster list and Krebs omit it, and Impeccable's detector disclaims it as evidence of AI. What critics name is uniformity, so detect the kit across 3 or more roles, not one hard shadow. Look **template**: it is `stock-shadow` in its later form, the same "one shadow on every box" with the value swapped, and it co-occurs with `box-everything`, so it counts only beside a strong or medium template hit. A new "brutal" look was considered and rejected: it would have one contested pattern, so it could never count or be named. A recorded `Style: Neo-Brutalism` (ux-craft styles.md) makes it chosen. |
+| `fallback-faces` | A display or text face from the generators' second-choice set (Space Grotesk, Instrument Serif, Instrument Sans, Fraunces, Syne, Sora) that no project record chose | static, rendered | medium (core six); note (watch list: Bricolage Grotesque, Plus Jakarta Sans, DM Sans, Outfit, Newsreader, Space Mono, Manrope) | `-` (see the split option) | 3 to 8 independent sources per core face, including Anthropic's own "converge on … Space Grotesk" and two shipped detectors (Impeccable `OVERUSED_FONTS`, avoid-ai-design T2), plus a documented mechanism (Anthropic's prompt recommended Bricolage, Newsreader, Space Grotesk and Playfair as escapes). Defence is thin (2 HN commenters, "overexposed, not banned"). There is no prevalence data and the list churns within months, so medium rather than strong, and the low-count faces stay notes. Look `-` because the set spans the paper serifs and grotesques that belong to no cluster. **Alternative (combination):** split it into `fallback-serif` (Fraunces, Instrument Serif, as the display face, look **paper**) and `fallback-sans` (Space Grotesk, Instrument Sans, Syne, Sora, look `-`), both medium. This gives the paper look its type signal back, which `cream-paper` and `terracotta-accent` cannot supply because they are notes. Recommended if the catalogue wants the paper look to be nameable from type plus layout. |
+
+The catalogue takes the split: `fallback-serif` (look paper) and `fallback-sans` (look `-`), both medium, for the six core faces; the watch-list faces are not scanned until more sources name them.

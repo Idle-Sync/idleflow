@@ -1,6 +1,6 @@
 # UI slop: the catalogue and how it is used
 
-Read by `idleflow:slop-auditor` and `/idleflow:unslopify`, by the designer while it designs and by the design reviewer (`procedures/design.md` §9). The evidence for every pattern, with its sources, is in `docs/research/ui-slop.md`. Last reviewed: 2026-11-25. The patterns that mark a UI as generated move within about a year; when this date is more than six months old, the audit says so in its report and the catalogue is due a refresh from new research.
+Read by `idleflow:slop-auditor` and `/idleflow:unslopify`, by the designer while it designs and by the design reviewer (`procedures/design.md` §9). The evidence for every pattern, with its sources, is in `docs/research/ui-slop.md`. Last reviewed: 2026-12-01. The patterns that mark a UI as generated move within about a year; when this date is more than six months old, the audit says so in its report and the catalogue is due a refresh from new research.
 
 ## What a pattern is
 
@@ -28,6 +28,7 @@ Weight is how strong the evidence is that people read the pattern as generated: 
 | gradient-text | headline text filled with a gradient | static | medium | 2024 |
 | gradient-surface | gradients on backgrounds, buttons or borders that nothing in the direction or the subject calls for | static | contested | 2024 |
 | stock-shadow | one soft shadow on every card and panel | judged | medium | template |
+| hard-shadow-kit | one hard offset shadow with no blur, often with thick dark keylines, on controls, chips and containers alike | static, rendered | contested | template |
 | neon-glow | a coloured glow with no offset, mostly on a dark page | static | medium | 2024 |
 | blur-orbs | large blurred shapes or halos behind content | static | contested | 2024 |
 | glass-cards | frosted translucent panels as the default surface | static | contested | 2024 |
@@ -43,6 +44,8 @@ Weight is how strong the evidence is that people read the pattern as generated: 
 | id | pattern | tier | weight | look |
 |---|---|---|---|---|
 | stock-display-face | a framework's default sans as the display face | static | contested | 2024 |
+| fallback-serif | a display serif from the short set generators pick once the default sans is ruled out | static | medium | paper |
+| fallback-sans | a sans from the short set generators pick once the default sans is ruled out | static | medium | - |
 | stock-icons | a framework's default icon set used everywhere with no adjustment | judged | contested | 2024 |
 | icon-for-words | icons standing in for words the end user needs to read | judged | medium | - |
 | eyebrow-label | a tracked all-caps small label above headings | static | strong | paper |
