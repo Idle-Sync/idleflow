@@ -606,6 +606,7 @@ export function BlockCard() {
 - `cream-paper`: a warm off-white page is the usual ground.
 - `chip-overload`: bordered tags and stickers tend to pile up on items.
 - `stat-banner`: big bordered numbers with small labels are a common block.
+- `hard-shadow-kit`: one hard offset shadow and thick keylines on every box is the style itself.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 
@@ -1429,6 +1430,7 @@ export function QuestCard({ onStart }: { onStart: () => void }) {
 - `mono-costume`: pixel display faces are monospaced and often spread onto text that is not code.
 - `tiny-text`: bitmap faces tempt small sizes to look authentic.
 - `audience-mismatch`: the playful look on products with adult stakes.
+- `hard-shadow-kit`: solid outlines and hard offset shadows on every box are part of the style.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 
@@ -1615,6 +1617,7 @@ export function ScrapbookCard() {
 - `idle-decoration`: tape, stickers and doodles easily stop serving the content.
 - `quilt`: grain, tape, tilt, stamps and photos can compete with no single memorable thing.
 - `fake-mock`: a hand-drawn product mock fits the look and can stand in for the real product.
+- `hard-shadow-kit`: a short hard shadow on each card is how the style sets cards on the page.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 
@@ -2741,6 +2744,7 @@ export function PlainCard() {
 - `no-images`: a minimal page often carries no real picture of the product.
 - `same-rhythm`: generous, uniform spacing can give every section the same height.
 - `greyscale-collapse`: hierarchy on a single hue rests on small shade steps that blur together.
+- `fallback-sans`: the style's heading face is one of the sans faces generators fall back on.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 
@@ -2918,6 +2922,7 @@ export function MaximalCard() {
 - `shimmer-bounce`: springy overshoot and bouncing elements as decoration.
 - `accent-word`: one headline word in another face or colour is a common move.
 - `gradient-surface`: stripes and colour blocks behind content.
+- `hard-shadow-kit`: outlines and hard offset shadows on most boxes are a common treatment.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 
@@ -3243,6 +3248,7 @@ export function BohemianCard() {
 - `terracotta-accent`: the action colour is a warm orange-brown.
 - `pill-everything`: rounded pills and arches on most controls.
 - `idle-decoration`: leaves, suns and macramé motifs added without a subject.
+- `fallback-serif`: the style's heading face is one of the serifs generators fall back on.
 
 Chosen through the brief or the design system's Direction, these are recorded as chosen and not flagged; picked by default, they are reported.
 

@@ -157,6 +157,40 @@
     if (mean > 0 && sd / mean < 0.15) flag('same-rhythm', `${heights.length} sections within 15% of one height (${Math.round(mean)}px)`);
   }
 
+  // one hard offset shadow (no blur, 2px or more of offset, mostly opaque) on boxes of three kinds or more
+  const hardKey = (sh) => {
+    if (!sh || sh === 'none') return null;
+    for (const layer of sh.split(/,(?![^(]*\))/)) {
+      if (/inset/.test(layer)) continue;
+      const col = (layer.match(/(rgba?|oklch|oklab|lab|color)\([^)]*\)|#[0-9a-f]+/i) || [''])[0];
+      const n = layer.replace(col, '').trim().split(/\s+/).map(parseFloat);
+      if (n.length < 3 || n[2] !== 0 || (n[3] || 0) < 0 || Math.max(Math.abs(n[0]), Math.abs(n[1])) < 2) continue;
+      const c = rgba(col); if (c && c.a <= 0.5) continue;
+      return `${n[0]},${n[1]},${col}`;
+    }
+    return null;
+  };
+  const roleOf = (el, r) => {
+    if (el.matches('button, a, input, select, [role=button]')) return 'control';
+    if (r.width >= W * 0.9) return 'band';
+    if (/inline/.test(css(el).display) && r.height < 40) return 'chip';
+    if (r.width >= 200) return 'container';
+    return 'other';
+  };
+  const kit = new Map(); let framed = 0;
+  for (const el of document.body.querySelectorAll('*')) {
+    if (!visible(el)) continue;
+    const s = css(el), key = hardKey(s.boxShadow);
+    if (key || parseFloat(s.borderTopWidth) >= 1 || s.boxShadow !== 'none') framed++;
+    if (!key) continue;
+    const k = kit.get(key) || { n: 0, roles: new Set() };
+    k.n++; k.roles.add(roleOf(el, el.getBoundingClientRect())); kit.set(key, k);
+  }
+  const [topKey, top] = [...kit.entries()].sort((a, b) => b[1].n - a[1].n)[0] || [];
+  if (top && top.n >= 6 && [...top.roles].filter((r) => r !== 'other').length >= 3 && framed && top.n / framed >= 0.5) {
+    flag('hard-shadow-kit', `one hard shadow (${topKey}) on ${top.n} of ${framed} framed elements, as ${[...top.roles].join(', ')}`);
+  }
+
   const fontOf = (sel) => { const el = [...document.querySelectorAll(sel)].find(visible); return el ? css(el).fontFamily : null; };
   return {
     url: location.href, width: W, height: VH,

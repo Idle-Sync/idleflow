@@ -2162,6 +2162,16 @@ check "slop-scan takes violet from hue and chroma, and reads no colour in a comm
 check "slop-scan sees a rule opened on the line that closes another, and leaves script code and tests alone" 'has -F "eyebrow-label${T}src/c.css:7" "$scratch/slop2.tsv" && ! has -F "lib.ts" "$scratch/slop2.tsv" && ! has -F "__tests__" "$scratch/slop2.tsv"'
 check "slop-scan finds the reduced-motion rule in any file of the repo, even when it scans one" '! has -F "no-reduced-motion" "$scratch/slop2.tsv" && (cd "$sy" && bash "$SCAN" src/a.css) > "$scratch/slop3.tsv" && ! has -F "no-reduced-motion" "$scratch/slop3.tsv"'
 check "slop-scan refuses a folder that is not a git repository rather than report it clean" 'ng="$(mktemp -d)" && { bash "$SCAN" --repo "$ng" >/dev/null 2>&1; rc=$?; rmdir "$ng"; [ "$rc" = 2 ]; }'
+# one hard offset shadow on many boxes, by value, class or token, and the faces generators fall back on
+sk="$scratch/slopkit"; mkdir -p "$sk/src"; git -C "$sk" init -q
+for n in 1 2 3 4; do printf '%s\n' "export const B$n = () => <div className=\"shadow-[4px_4px_0_0_#000]\">b</div>"; done > "$sk/src/kit.tsx"
+printf '%s\n' 'export const E = () => <div className="shadow-brutal">e</div>' 'export const H = () => <div className="shadow-[1px_1px_0_0_#000]">h</div>' >> "$sk/src/kit.tsx"
+printf '%s\n' ':root { --shadow-brutal: 4px 4px 0 0 #000; --font-display: "Fraunces", serif; }' '.card { box-shadow: 4px 4px 0 #000; font-family: "Space Grotesk", sans-serif; }' '.soft { box-shadow: 0 4px 12px rgba(0,0,0,.1); }' > "$sk/src/theme.css"
+printf '%s\n' "import { Instrument_Serif, Sora } from 'next/font/google'" 'const region = "sora"' > "$sk/src/fonts.ts"
+git -C "$sk" add -A; bash "$SCAN" --repo "$sk" > "$scratch/slopkit.tsv" 2>&1
+sed -i.bak '4d' "$sk/src/kit.tsx" && rm -f "$sk/src/kit.tsx.bak"; bash "$SCAN" --repo "$sk" > "$scratch/slopkit5.tsv" 2>&1
+check "slop-scan finds one hard shadow on six boxes, by value, class and token, and none on five" '[ "$(grep -c "^hard-shadow-kit" "$scratch/slopkit.tsv")" = 6 ] && has -F "hard-shadow-kit${T}src/theme.css:2" "$scratch/slopkit.tsv" && has -F "hard-shadow-kit${T}src/kit.tsx:5" "$scratch/slopkit.tsv" && ! has -F "src/kit.tsx:6" "$scratch/slopkit.tsv" && ! has -F "src/theme.css:3" "$scratch/slopkit.tsv" && ! has "^hard-shadow-kit" "$scratch/slopkit5.tsv"'
+check "slop-scan names the fallback faces where a face is set, and not the same word in copy" 'has -F "fallback-serif${T}src/theme.css:1" "$scratch/slopkit.tsv" && has -F "fallback-sans${T}src/theme.css:2" "$scratch/slopkit.tsv" && has -F "fallback-serif${T}src/fonts.ts:1" "$scratch/slopkit.tsv" && has -F "fallback-sans${T}src/fonts.ts:1" "$scratch/slopkit.tsv" && ! has -F "src/fonts.ts:2" "$scratch/slopkit.tsv"'
 grep -E '^\| [a-z][a-z-]+ \| ' "$HERE/../procedures/slop.md" | grep -v '^| id |' | awk -F'|' '{gsub(/ /, "", $2); print $2 "\t" $4}' > "$scratch/slop-cat.tsv"
 grep -o 'hit("[a-z-]*"' "$HERE/slop-scan.sh" | cut -d'"' -f2 | sort -u > "$scratch/slop-scan-ids"
 grep -o "flag('[a-z-]*'" "$HERE/slop-page.js" | cut -d"'" -f2 | sort -u > "$scratch/slop-page-ids"
