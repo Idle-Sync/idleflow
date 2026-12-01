@@ -1672,7 +1672,11 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
           } else for (k = 1; k <= np; k++) if (globhit(it, paths[k])) hit = 1
         } else for (k = 1; k <= nw; k++) if (w[k] != "" && tolower(it) == w[k]) hit = 1
       }
-      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && wordin(tolower(text), w[k])) hit = 1
+      if (mode == "find" && !hit) {
+        # typographic quotes, dashes, ellipses and no-break spaces bound a word as ASCII punctuation does
+        lt = tolower(text); gsub(/“|”|‘|’|—|–|…|«|»| /, " ", lt)
+        for (k = 1; k <= nw; k++) if (w[k] != "" && wordin(lt, w[k])) hit = 1
+      }
       if (mode == "find" && (hit || all != "")) printf "%d\t%d\t%s\n", seen, FNR, line
     }' "$3" "$2"
 }
