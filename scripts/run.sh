@@ -158,6 +158,12 @@
 #   run.sh commands                       -> the repo's commands (worktree_setup, gate, ..., services) as committed, approved or unapproved here
 #   run.sh approve <key>                  -> records this human's approval of that exact committed command (local git config)
 #   run.sh agent <name>                   -> how to spawn that agent here: agent, model, extra instructions, contract
+#   run.sh models [check|refresh|probe [tier...]|unavailable <model> [why]|available <model>|<tier>]
+#                                         -> what each model tier is on this harness (IDLEFLOW_HARNESS, default
+#                                            claude), from which selector, and whether this account can use it;
+#                                            refresh reads the provider's list of models with its key; probe asks
+#                                            the harness, one short request per model; unavailable/available
+#                                            records what a spawn showed; <tier> prints the one model
 #   run.sh route check                    -> whether the routing map in use is valid (ROUTING=on routes every spawn)
 #   run.sh route <agent> [--task <id>]    -> the kind, risk, model and effort of that spawn; records it as spawn <n>
 #   run.sh route --kind <kind> [--task <id>] -> the same for work handed off by kind rather than by agent
@@ -530,7 +536,26 @@ report_preference() {
 }
 agent_key() { echo "$1" | tr 'a-z-' 'A-Z_'; }
 known_agent() { [ -n "$1" ] && [ -f "$HERE/../agents/$1.md" ] || { echo "unknown agent '$1'; one of: $(cd "$HERE/../agents" && ls -- *.md | sed 's/\.md$//' | tr '\n' ' ')" >&2; exit 1; }; }
-# Routing (ROUTING=on): each kind of work runs at the model and effort the map gives it.
+# Model tiers (config/models.conf, a project's .idleflow/models.conf over it): idleflow asks for a
+# tier, and the harness in use turns it into a model when idleflow runs.
+MODELS_PLUGIN="$HERE/../config/models.conf"
+models_project() { if [ -f "$IDLE/models.conf" ]; then native_path "$IDLE/models.conf"; else echo -; fi; }
+models_cache_dir() { echo "${XDG_CACHE_HOME:-$HOME/.cache}/idleflow/models"; }
+harness() { echo "${IDLEFLOW_HARNESS:-claude}"; }
+models_rt() { local sub="$1"; shift; idleflow_rt models "$sub" "$(native_path "$MODELS_PLUGIN")" "$(models_project)" "$@"; }
+# records whether this account can use a model on this harness; parallel spawns record at once,
+# so each read-modify-write of the records holds a lock
+models_mark() { # models_mark <model> <yes|no> <source> [reason]
+  local i=0 rc
+  mkdir -p "$(models_cache_dir)"
+  until lock_dir "$(models_cache_dir)/mark.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "models: the availability records stayed locked" >&2; return 1; }; sleep 0.05; done
+  idleflow_rt models mark "$(native_path "$(models_cache_dir)")" "$(harness)" "$1" "$2" "$3" "$(date '+%Y-%m-%d')" "${4:-}"; rc=$?
+  unlock_dir "$(models_cache_dir)/mark.lock"
+  return "$rc"
+}
+# the model a tier (or an older model name) is on this harness, or the reason none is
+model_for() { local r; r="$(models_rt resolve "$(harness)" "$1" "$(native_path "$(models_cache_dir)")")" || return 1; echo "${r%% *}"; }
+# Routing (ROUTING=on): each kind of work runs at the model tier and effort the map gives it.
 ROUTING_PLUGIN_MAP="$HERE/../config/routing.conf"
 routing_project_map() { echo "$IDLE/routing.conf"; }
 routing_log() { echo "$IDLE/routing-log.md"; }
@@ -3792,10 +3817,20 @@ Task: $tid")
   route)
     # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
     route_lock() { local i=0; until lock_dir "$ACTIVE/route.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "route: the spawn records stayed locked (route.lock in the run folder)" >&2; exit 1; }; sleep 0.05; done; }
-    pm="$(routing_project_map)"; pmn=-; if [ -f "$pm" ]; then pmn="$(native_path "$pm")"; fi
+    # the project map's path even when it does not exist: the project's models file sits beside it
+    pmn="$(native_path "$(routing_project_map)")"
     case "${1:-}" in
       check)
         idleflow_rt routemap check "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn"
+        # a route is only as good as the model it names here: every tier the map uses, and every
+        # pinned agent's tier, must resolve on this harness
+        for t in $(idleflow_rt routemap tiers "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn"); do
+          model_for "$t" >/dev/null || { echo "route check: tier $t has no model on $(harness)" >&2; exit 1; }
+        done
+        for v in $(compgen -v | grep '^MODEL_' || true); do
+          t="$(models_rt tier "${!v}" 2>/dev/null)" || { echo "route check: $v=${!v} names no model tier" >&2; exit 1; }
+          model_for "$t" >/dev/null || { echo "route check: $v's tier $t has no model on $(harness)" >&2; exit 1; }
+        done
         echo "routing: ${ROUTING:-off}"
         ;;
       tokens|fail)
@@ -3818,7 +3853,7 @@ Task: $tid")
         ;;
       report)
         active_id >/dev/null
-        idleflow_rt routereport "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$(native_path "$ACTIVE/run.json")"
+        idleflow_rt routereport "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$(native_path "$ACTIVE/run.json")" "$(harness)"
         ;;
       learn)
         id="$(active_id)"
@@ -3852,24 +3887,104 @@ Task: $tid")
         fi
         case "$risk" in high) ;; *) risk=low;; esac
         route="$(idleflow_rt routemap get "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$kind" "$risk")" || exit 1
-        model="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
+        tier="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
         pin=""
-        if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then model="${!m}"; pin=" (pinned by $m)"; fi; fi
+        if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then tier="$(models_rt tier "${!m}")" || exit 1; pin=" (pinned by $m)"; fi; fi
+        model="$(model_for "$tier")" || exit 1
         if [ -z "$inrun" ]; then
-          printf 'kind: %s\nrisk: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$model$pin" "$effort"
+          printf 'kind: %s\nrisk: %s\ntier: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$tier$pin" "$model" "$effort"
           exit 0
         fi
         route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
         n="$(idleflow_rt get "$ACTIVE/run.json" spawn_count 2>/dev/null || true)"; case "$n" in ""|null) n=0;; esac
         n=$((n + 1))
         idleflow_rt set "$ACTIVE/run.json" spawn_count "$n"
-        idleflow_rt set "$ACTIVE/run.json" "spawns.$n" "{\"agent\": $(json_str "${a:-}"), \"kind\": $(json_str "$kind"), \"risk\": \"$risk\", \"task\": $(json_str "$tid"), \"model\": \"$model\", \"effort\": \"$effort\", \"tokens\": null, \"outcome\": \"pass\"}"
+        idleflow_rt set "$ACTIVE/run.json" "spawns.$n" "{\"agent\": $(json_str "${a:-}"), \"kind\": $(json_str "$kind"), \"risk\": \"$risk\", \"task\": $(json_str "$tid"), \"tier\": \"$tier\", \"model\": $(json_str "$model"), \"effort\": \"$effort\", \"tokens\": null, \"outcome\": \"pass\"}"
         echo "kind: $kind"
         echo "risk: $risk"
-        echo "model: $model$pin"
+        echo "tier: $tier$pin"
+        echo "model: $model"
         echo "effort: $effort"
         echo "spawn: $n"
         ;;
+    esac
+    ;;
+  models)
+    case "${1:-}" in
+      "")
+        echo "harness: $(harness)"
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      check) models_rt check;;
+      refresh)
+        # the provider's own list of models, read with the human's own key, cached on this machine
+        provider="$(models_rt provider "$(harness)")"
+        case "$provider" in
+          anthropic) var=ANTHROPIC_API_KEY; url="https://api.anthropic.com/v1/models?limit=1000";;
+          openai) var=OPENAI_API_KEY; url="https://api.openai.com/v1/models";;
+          google) var=GEMINI_API_KEY; url="https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";;
+          *) echo "models refresh: $(harness) lists no models; its tiers use the selectors that need no list"; exit 0;;
+        esac
+        [ -n "${!var:-}" ] || { echo "models refresh: set $var to read $provider's list; until then, tiers that need it use their fallbacks"; exit 0; }
+        command -v curl >/dev/null 2>&1 || { echo "models refresh: curl is needed" >&2; exit 1; }
+        tmpd="$(mktemp -d)"; trap 'rm -f "$tmpd/h" "$tmpd/list.json"; rmdir "$tmpd" 2>/dev/null || true' EXIT
+        # the key goes in a header file only this user can read, never on a command line
+        ( umask 077
+          case "$provider" in
+            anthropic) printf 'x-api-key: %s\nanthropic-version: 2023-06-01\n' "${!var}";;
+            openai) printf 'Authorization: Bearer %s\n' "${!var}";;
+            google) printf 'x-goog-api-key: %s\n' "${!var}";;
+          esac > "$tmpd/h" )
+        curl -fsS --max-time 30 -H "@$tmpd/h" -o "$tmpd/list.json" "$url" || { echo "models refresh: $provider's list could not be read" >&2; exit 1; }
+        mkdir -p "$(models_cache_dir)"
+        n="$(idleflow_rt models ingest "$provider" "$(native_path "$tmpd/list.json")" "$(native_path "$(models_cache_dir)/$provider.tsv")")" || exit 1
+        echo "models refresh: $n models from $provider"
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      probe)
+        # asks the harness, once per model, whether this account can use it: down each tier's chain
+        # until one answers, skipping models already answered within the recheck days
+        shift
+        IFS=$'\t' read -ra cmd <<< "$(models_rt probe "$(harness)")"
+        [ "${cmd[0]:-}" != - ] || { echo "models probe: $(harness) has no probe command; it learns from a spawn it refuses (run.sh models unavailable)"; exit 0; }
+        command -v "${cmd[0]}" >/dev/null 2>&1 || { echo "models probe: ${cmd[0]} is not on PATH" >&2; exit 1; }
+        cache="$(native_path "$(models_cache_dir)")"; mkdir -p "$(models_cache_dir)"
+        refused="$(models_rt refused "$(harness)")"
+        tiers_to="$*"; [ -n "$tiers_to" ] || tiers_to="$(models_rt tiers)"
+        for t in $tiers_to; do
+          tier="$(models_rt tier "$t")" || exit 1
+          while read -r m _ state; do
+            [ -n "$m" ] || continue
+            case "$state" in yes) echo "$tier: $m (available)"; break;; no) continue;; esac
+            case "$m" in -*|inherit) continue;; esac
+            run=()
+            for w in "${cmd[@]}"; do case "$w" in "{model}") run+=("$m");; "{prompt}") run+=("Reply with the single word ok.");; *) run+=("$w");; esac; done
+            # a probe that hangs is cut off where timeout exists (macOS has none by default)
+            if command -v timeout >/dev/null 2>&1; then run=(timeout 120 "${run[@]}"); fi
+            if out="$("${run[@]}" 2>&1 < /dev/null)"; then
+              models_mark "$m" yes probe || exit 1
+              echo "$tier: $m (available)"; break
+            # only an answer that says the model is refused counts; a network error, a missing login
+            # or a timeout says nothing about the model, so it is reported and not recorded
+            elif [ "$refused" != - ] && [ -n "$(printf '%s\n' "$out" | grep -Ei -- "$refused" || true)" ]; then
+              models_mark "$m" no probe "$(printf '%s' "$out" | grep -Ei -- "$refused" | tail -1)" || exit 1
+              echo "$tier: $m is not available to this account ($(printf '%s' "$out" | grep -Ei -- "$refused" | tail -1 | cut -c1-120))"
+            else
+              echo "models probe: could not check $m, nothing recorded: $(printf '%s' "$out" | tail -1 | cut -c1-160)" >&2
+              break
+            fi
+          done < <(models_rt candidates "$(harness)" "$tier" "$cache")
+        done
+        models_rt table "$(harness)" "$cache"
+        ;;
+      unavailable|available)
+        # what a spawn showed: the harness refused the model for this account (or took it)
+        m="${2:?model}"; answer=no; [ "$1" = available ] && answer=yes
+        models_mark "$m" "$answer" run "${3:-}" || exit 1
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      tier) models_rt tier "${2:?a tier or an older model name}";;
+      *) model_for "$1";;
     esac
     ;;
   agent)
@@ -3881,7 +3996,16 @@ Task: $tid")
       echo "agent: idleflow:$a"
       echo "contract: built in"
     fi
-    m="MODEL_$(agent_key "$a")"; echo "model: ${!m:-default}"
+    # the agent's tier: a project's MODEL_<AGENT>, else the model its definition names, as a tier;
+    # either way the model printed is the one that tier is on this harness for this account
+    m="MODEL_$(agent_key "$a")"
+    if [ -n "${!m:-}" ]; then tier="$(models_rt tier "${!m}")" || exit 1; from="$m"
+    else
+      own="$(sed -n 's/^model: *//p' "$HERE/../agents/$a.md" | head -1 | tr -d '\r')"
+      tier="$(models_rt tier "$own")" || exit 1; from="its definition"
+    fi
+    model="$(model_for "$tier")" || exit 1
+    echo "model: $model (tier $tier, from $from)"
     if [ -f "$IDLE/agents/$a.md" ]; then echo "extra: $(native_path "$IDLE/agents/$a.md")"; else echo "extra: none"; fi
     ;;
   custom)
@@ -3979,6 +4103,30 @@ Task: $tid")
     old=()
     for f in .claude/conventions.md .claude/lessons.md .claude/runs; do [ -e "$REPO/$f" ] && old+=("$f"); done
     if [ "${#old[@]}" -gt 0 ]; then check_line fail layout "files from the old layout: ${old[*]}" "run.sh migrate"; else check_line ok layout "idleflow files are in .idleflow/"; fi
+
+    # model tiers: the models file is valid, each tier resolves on this harness to a model this
+    # account can use, and each pinned agent names a tier
+    if merr="$(models_rt check 2>&1 >/dev/null)"; then
+      if ! mtable="$(models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")" 2>&1)"; then
+        check_line fail models "$(printf '%s' "$mtable" | head -1)" "set IDLEFLOW_HARNESS to a harness config/models.conf names, or add its lines to .idleflow/models.conf"
+        mtable=""
+      fi
+      unresolved="$(printf '%s\n' "$mtable" | grep -e ': unresolved' | paste -sd ';' - | sed 's/;/; /g' || true)"
+      fell="$(printf '%s\n' "$mtable" | grep -e 'passed over' -e 'fell back from' | paste -sd ';' - | sed 's/;/; /g' || true)"
+      unchecked="$(printf '%s\n' "$mtable" | grep -e ', not checked' | sed 's/:.*//' | paste -sd ' ' - || true)"
+      # a newest: selector needs the provider's list; an alias needs the account checked
+      fix=probe; case "$fell" in *"fell back from newest:"*) fix=refresh;; esac
+      if [ -z "$mtable" ]; then :
+      elif [ -n "$unresolved" ]; then check_line fail models "on $(harness), no model this account can use: $unresolved" "run.sh models refresh, or give the tier a fallback in .idleflow/models.conf"
+      elif [ -n "$fell" ]; then check_line warn models "on $(harness), not the first choice: $fell" "run.sh models $fix"
+      else check_line ok models "every tier resolves on $(harness)"; fi
+      if [ -n "$unchecked" ] && [ "$(models_rt probe "$(harness)")" != - ]; then
+        check_line suggest models-probe "not checked against this account yet: $unchecked (one short request per model)" "run.sh models probe"
+      fi
+    else check_line fail models "the models file is not valid: $(printf '%s' "$merr" | head -1)" "fix .idleflow/models.conf"; fi
+    pinned_bad=""
+    for v in $(compgen -v | grep '^MODEL_' || true); do models_rt tier "${!v}" >/dev/null 2>&1 || pinned_bad="$pinned_bad $v=${!v}"; done
+    [ -z "$pinned_bad" ] || check_line warn models-pinned "names no model tier:$pinned_bad" "/idleflow:customize"
 
     if [ "${ROUTING:-off}" = on ]; then
       rpm="$(routing_project_map)"; rarg=-; [ -f "$rpm" ] && rarg="$(native_path "$rpm")"

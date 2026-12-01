@@ -15,7 +15,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may c
 1. `bash "$RUN" doctor`. Each line is `ok|warn|fail|suggest <check>: <detail>`, with `| fix: <how>` when there is a fix. Outside a git repo it fails; say `Not a git repo: idleflow needs one (git init).` and stop.
 2. Show the human the lines as a short checklist, `fail` first, then `warn`, then `suggest`, then a one-line count of `ok`. Do not paraphrase the details.
 3. If nothing is `warn`, `fail` or `suggest`, reply `idleflow: all <N> checks pass` and stop.
-4. Ask once with AskUserQuestion, `multiSelect: true`, one option per `warn` or `fail` line that has a fix (label = the check name; description = the detail and the fix). Leave out an `update` fix while `.idleflow/runs/active/` exists: a plugin update mid-run mixes versions. Selected means fix it.
+4. Ask once with AskUserQuestion, `multiSelect: true`, one option per `warn` or `fail` line that has a fix, and one for a `suggest models-probe` line (its description says it sends one short request per model to the harness, which costs a few tokens) (label = the check name; description = the detail and the fix). Leave out an `update` fix while `.idleflow/runs/active/` exists: a plugin update mid-run mixes versions. Selected means fix it.
 5. Apply the selected fixes in this order, and show each command's output:
    - `run.sh <args>` → `bash "$RUN" <args>`. `migrate` runs before every other fix.
    - the `claude-md` fixes → `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md`: **Audit** for `audit CLAUDE.md`, **Replace the block** for `replace the CLAUDE.md block`, then **Audit** for the lines outside the block.

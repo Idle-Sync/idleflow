@@ -13,7 +13,7 @@ Inputs: `issue.md` (what was asked, and its acceptance: the value a cut must kee
 
 1. **Tasks that aren't in the issue.** Read `issue.md`: what it asks, and its acceptance, is what the plan must make true. Anything in the plan that isn't needed for that is a candidate for "Not doing".
 2. **Parallelism that costs more than it saves.** Every implementer reads the same context, so each one added costs that context again in tokens, plus merge risk. If two tasks are under 100 lines each and touch neighbouring files, they're one task.
-3. **Opus where Sonnet would do.** A task marked `opus` whose work is mechanical, meaning a change whose shape the repo or "prior art" already shows and that leaves no design choice open, should be `sonnet`. A task marked `sonnet` that the red team or context.md §7 flags as fragile should not be downgraded; say `keep opus` and move on.
+3. **Frontier where standard would do.** A task marked `frontier` whose work is mechanical, meaning a change whose shape the repo or "prior art" already shows and that leaves no design choice open, should be `standard`. A task that the red team or context.md §7 flags as fragile should not be downgraded; say `keep frontier` and move on.
 4. **Abstractions for one caller.** Any new abstraction, a layer of indirection or a choice made configurable, with exactly one caller in this plan.
 5. **Tests that test the framework.** Keep tests that test the change; cut tests that re-verify behaviour of a framework, a library or the language that the change does not alter.
 6. **Estimates that look padded.** If a task's estimate is well above what the prior art for the same shape of change took, say so with both numbers.

@@ -24,7 +24,7 @@ issue: <link or one-line reference>
 group: 1                      # tasks in the same group run in parallel; groups run in order
 depends_on: []                # task ids
 blocked_until: none           # or: revision — <what it waits to learn, from which task>; or: ci <job> — <what it waits to learn from that CI job>; its section is final only after that task has run
-model: sonnet | opus
+model: standard | frontier     # a model tier (config/models.conf); the older names sonnet and opus mean these
 tests_first: true | false     # true when context.md §4 shows no tests for the entry points
 mutation: true | false        # the implementer proves the tests catch deliberate faults in the code this task changes, in files it owns (see STEP_MUTATION)
 security: true | false        # security-relevant as procedures/security-review.md §1 defines; gets the security reviewer

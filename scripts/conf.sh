@@ -61,7 +61,8 @@ idleflow_conf_valid() {
     CI_EVIDENCE_TRIES) _idleflow_number_in "$2" 1 5 ;;
     STEP_DEBATE|STEP_STACK|STEP_LIBRARIES|STEP_TOOLING|STEP_DOC_KEEPER|STEP_TEST_DESIGN|STEP_MUTATION|STEP_DESIGN|STEP_DESIGN_OPTIONS|STEP_UX)
       case "$2" in auto|on|off) ;; *) return 1;; esac ;;
-    MODEL_*) [[ "${1#MODEL_}" =~ $agent_re ]] && case "$2" in haiku|sonnet|opus|fable) ;; *) return 1;; esac ;;
+    # a model tier, or an older model name of one; doctor checks it names a tier of the models file
+    MODEL_*) [[ "${1#MODEL_}" =~ $agent_re ]] && [[ "$2" =~ ^[a-z][a-z0-9.-]*$ ]] ;;
     REPLACED_*) [[ "${1#REPLACED_}" =~ $agent_re ]] && [[ "$2" =~ $version_re ]] ;;
     DIFF_EXCLUDE_ADD)
       [[ "$2" =~ $globs_re ]] || return 1

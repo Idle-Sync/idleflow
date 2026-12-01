@@ -134,6 +134,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Decision | Value | Where |
 |---|---|---|
 | Plan context | Sonnet explores, Fable plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
+| Model tiers | idleflow asks for a tier (`fast`, `standard`, `frontier`, `planner`), never a model; each harness resolves it when idleflow runs, through its own alias for its newest model, the newest model its provider lists that matches a pattern, or the session's model, with a fixed id only as a last fallback; the older names haiku, sonnet, opus and fable still mean their tiers | `config/models.conf`, `.idleflow/models.conf`, `run.sh models` |
 | Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
 | Sizing | Haiku reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
@@ -263,7 +264,7 @@ suggestions until they are answered. A repo already on idleflow changes nothing 
 
 Every number in `config/idleflow.conf` is a default. `/idleflow:customize` overrides it for one repo in
 `.idleflow/idleflow.conf`, turns a step on or off (`STEP_DEBATE`, `STEP_STACK`, `STEP_LIBRARIES`,
-`STEP_TOOLING`, `STEP_DOC_KEEPER`, `STEP_TEST_DESIGN`, `STEP_MUTATION`, `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `STEP_UX`), sets an agent's model (`MODEL_<AGENT>`), adds instructions to an
+`STEP_TOOLING`, `STEP_DOC_KEEPER`, `STEP_TEST_DESIGN`, `STEP_MUTATION`, `STEP_DESIGN`, `STEP_DESIGN_OPTIONS`, `STEP_UX`), sets an agent's model tier (`MODEL_<AGENT>`), adds instructions to an
 agent (`.idleflow/agents/<agent>.md`), or replaces an agent's prompt (`.claude/agents/idleflow-<agent>.md`,
 with a base copy so `/idleflow:doctor` can merge later plugin updates into it). A replaced agent keeps the
 built-in output contract. Everything is committed, so the team shares it. The project file is parsed, never
@@ -325,7 +326,7 @@ hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attr
 hooks/route.mjs                 the routing mod: under ROUTING=on, sends each of your turns at its route (Claude Code 2.1.332+)
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
-                                reword / findings / session-name / behind / team-install / custom / agent / route / vocab / ui (`bash scripts/run.sh` lists them)
+                                reword / findings / session-name / behind / team-install / custom / agent / route / models / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit, tag, release or pull request that credits an assistant
@@ -343,7 +344,8 @@ scripts/slop-page.js            the rendered tier: one expression a browser tool
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
 .github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings
 config/idleflow.conf            every number the workflow uses
-config/routing.conf             the default routing map: each kind of work's model and effort, plain and risky
+config/routing.conf             the default routing map: each kind of work's model tier and effort, plain and risky
+config/models.conf              model tiers, weakest first, and what each is on each harness: selectors resolved when idleflow runs
 templates/                      plan.md, context.md, lessons.md, conventions.md, prd.md, progress.md, install-note.md,
                                 index.md, session.md, time-log.md, CLAUDE.md, vocabulary.md, design-system.md, blueprint.md
 setup.md                        global install, written for Claude Code to execute
