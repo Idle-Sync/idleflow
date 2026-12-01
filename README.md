@@ -329,6 +329,7 @@ scripts/diff-gate.sh            counts hand-written code lines vs base, emits JS
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit or pull request that credits an assistant
 scripts/route-classify.sh       the route of one message, for the routing mod (local classifier + routing map)
+scripts/route-mod-check.mjs     drives the routing mod through a stand-in for the mod API, for the selftest
 scripts/rt.sh                   picks Python or Node, whichever is installed
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)

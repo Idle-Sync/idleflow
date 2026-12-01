@@ -64,7 +64,8 @@ function newState() {
     supported: null,
     toldOld: false,
     commandNext: false, // a slash command ran: the next main turn is its own
-    confPath: undefined, // the repo's .idleflow/idleflow.conf, null when there is none
+    confPath: null, // the repo's .idleflow/idleflow.conf, once found
+    confCwd: null, // the session folder it was found from
   };
 }
 
@@ -76,13 +77,16 @@ async function isSupported($, st) {
 }
 
 // Whether the repo the session works in has ROUTING=on, read from its .idleflow/idleflow.conf
-// (the nearest one above the session's folder, found once) without starting a process, so a
-// session with routing off pays nothing per message. The file is read again each time, so
-// turning routing on or off takes effect at the next message.
+// (the nearest one above the session's folder) without starting a process, so a session with
+// routing off pays nothing per message. A file found is kept for that folder and read again
+// each time; while none is found, or after the session moves to another folder, it is looked
+// for again, so routing turned on during the session reaches the next message.
 async function routingOn($, st) {
-  if (st.confPath === undefined) {
+  const cwd = String(await $.session.cwd()).replace(/[\\/]+$/, '');
+  if (!st.confPath || st.confCwd !== cwd) {
     st.confPath = null;
-    let dir = String(await $.session.cwd()).replace(/[\\/]+$/, '');
+    st.confCwd = cwd;
+    let dir = cwd;
     for (let i = 0; i < 40 && dir; i++) {
       const path = `${dir}/.idleflow/idleflow.conf`;
       const found = await $.fs.read(path).then(() => true, () => false);
