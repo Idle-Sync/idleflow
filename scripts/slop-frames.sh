@@ -28,6 +28,8 @@ done
 SAFE=(-protocol_whitelist file)
 fmt="$(ffprobe -v error "${SAFE[@]}" -show_entries format=format_name -of csv=p=0 -- "$video" 2>/dev/null | tr -d '\r"' | head -n 1 || true)"
 ok=""
+# an empty list would stop bash 3.2 under set -u, so a file ffprobe cannot name ends here
+[ -n "$fmt" ] || { echo "slop-frames: $video is not a video container the audit reads (unknown)" >&2; exit 2; }
 IFS=',' read -r -a names <<< "$fmt"
 for n in "${names[@]}"; do
   case "$n" in mov|mp4|m4a|3gp|3g2|mj2|matroska|webm|mpegts|avi|gif|mpeg|mpegvideo|flv|ogg) ok=1;; esac
