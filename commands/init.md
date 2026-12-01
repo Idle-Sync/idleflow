@@ -85,6 +85,14 @@ Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, `docs/market-res
 
 Show the human the PRD's "Must do (v1)" and "Two-year shape" sections and the "Milestones" section of `progress.md` (paste only those). Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 
+**How careful the build is.** Once the PRD is approved, ask in one AskUserQuestion which care mode the project starts in (`procedures/modes.md`). Give each option its pros, its cons and a time estimate scaled from the milestones in `progress.md` and the capabilities under "Must do (v1)": a prototype in hours, 3 to 5 for a small PRD and more as the milestones and capabilities grow; an MVP in days; a methodical build in weeks; a strict one longer than that.
+- **Prototype** (`blitz`): the fastest way to see the idea work and get the feel of it; bugs are accepted, little is tested, and correctness and structure come later.
+- **MVP (Recommended)** (`mvp`): ready for the first real end users, with each feature's main flows tested, every change reviewed for correctness, screens reviewed for design, and risky work through the whole pipeline; edge cases and polish wait in the debt file.
+- **Methodical** (`normal`): every task planned, built in its own worktree, reviewed by two reviewers and tested at its edge cases; weeks of work before the first end users see it.
+- **Strict** (`strict`): tests written first, a test for every rule, mutation sweeps and coverage of every changed line; the slowest, for code where a mistake costs the most.
+
+Write the answer into the `care:` line of `.idleflow/conventions.md`. Moving up later is a promotion run (`/idleflow:feature promote <mode>`), and moving down a change of that line. With no human present, take `mvp`.
+
 ## 5b. Design system (Opus), for a project people look at
 
 Only when the brainstorm says the project has screens people see: a website or web app, a mobile or desktop app, or a game. An API, a backend service, a CLI, a library, a script or a pipeline gets no design system file; skip this step for them, and for a project with both, the file covers its frontend only. `DESIGN_SYSTEM` is the path `bash "$RUN" path design-system` prints.
@@ -121,7 +129,7 @@ If releases were chosen: confirm the repo name (default: the folder name) and ow
 
 Final message, nothing more:
 - one line: the verdict from market research and the milestone count from `progress.md`,
-- one line each: readability mode, attribution, releases, docs in git, tooling installed,
+- one line each: readability mode, care mode, attribution, releases, docs in git, tooling installed,
 - the paths created,
 - `Next: /idleflow:feature "Milestone 1: <title from progress.md>"`.
 

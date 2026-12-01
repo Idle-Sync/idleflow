@@ -23,7 +23,7 @@ No code longer than one line, no secrets, no internal ids on their own.
 
 idleflow plans and explains; the human writes the code; idleflow checks and reviews it. Steps 0 to 4 run as usual, and the plan is explained to the human before any task starts: for each task, what it changes and why, the files it owns, its acceptance criteria and the tests that will prove them.
 
-Wherever the feature procedure spawns an implementer for a task (its build, a retry, an `edit` round, a vocabulary or API docs round, a resume), the human builds instead. A `care: blitz` run has no tasks to hand over, so under shadow `bash "$RUN" modes` runs it as `normal`, with a plan the human builds task by task. In this mode the orchestrator commits the human's changes in the task's worktree on their yes and writes the task's `.idleflow-run/result.md`, as below, and changes nothing else there.
+Wherever the feature procedure spawns an implementer for a task (its build, a retry, an `edit` round, a vocabulary or API docs round, a resume), the human builds instead. A `care: blitz` or `care: mvp` run builds the light way, with no tasks to hand over, so under shadow `bash "$RUN" modes` runs it as `normal`, with a plan the human builds task by task. In this mode the orchestrator commits the human's changes in the task's worktree on their yes and writes the task's `.idleflow-run/result.md`, as below, and changes nothing else there.
 
 1. **The task's worktree** is made as step 5 says (`wt add`, `own`, the status). Tasks are built one at a time, in plan order: one human builds one task at a time, so a group's tasks run in sequence, never in parallel.
 2. **Brief the human**, in a message before the question:
