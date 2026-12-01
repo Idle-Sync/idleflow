@@ -89,6 +89,22 @@ Contrast ratio, WCAG 2.x: for each colour take the sRGB channels c in 0..1, line
 
 Stagger list items by 30 to 60 ms, at most eight before the rest appear together.
 
+Feedback and transitions use their own tokens, so each kind keeps one feel across the product:
+
+| Token | Duration | Easing | Use |
+|---|---|---|---|
+| feedback | 150 to 200 ms | the quick curve | a change on the element an action concerns: refusal, pending to result, an item added or removed |
+| transition | 250 to 400 ms | the standard curve | a move between screens, a shared element travelling from its place on one to its place on the next |
+| reduced | 0 to 150 ms | linear | what feedback and transitions become under reduced motion: a fade or an instant change |
+
+## Primary sources
+
+The visual, animation and interaction rules of `procedures/design.md` rest on these. The designer cites from them; the design knowledge base (`docs/research/design-knowledge.md`) holds their worked examples.
+
+- Visual restraint (contrast of structure and content, separation, depth, padding, neutrals): Refactoring UI, https://refactoringui.com/; Apple Human Interface Guidelines, Color and Layout, https://developer.apple.com/design/human-interface-guidelines/color, https://developer.apple.com/design/human-interface-guidelines/layout
+- Interface details and placement: Vercel Web Interface Guidelines, https://vercel.com/design/guidelines; Rauno Freiberg, Invisible details of interaction design, https://rauno.me/craft/interaction-design; Apple Human Interface Guidelines, Menus and Popovers, https://developer.apple.com/design/human-interface-guidelines/menus, https://developer.apple.com/design/human-interface-guidelines/popovers
+- Motion, feedback and continuity: Apple Human Interface Guidelines, Motion and Feedback, https://developer.apple.com/design/human-interface-guidelines/motion, https://developer.apple.com/design/human-interface-guidelines/feedback; Emil Kowalski, Great animations, https://emilkowal.ski/ui/great-animations; Carbon Design System, Motion, https://carbondesignsystem.com/elements/motion/overview/; Android, shared elements, https://developer.android.com/develop/ui/compose/animation/shared-elements; Nielsen Norman Group, The role of animation and motion in UX, https://www.nngroup.com/articles/animation-purpose-ux/, and Executing UX animations: duration and motion characteristics, https://www.nngroup.com/articles/animation-duration/
+
 ## Breakpoints
 
 Start from content: where a line gets too long or a row too cramped. Common landing points: 480, 768, 1024, 1280, 1536 px. Check every screen at 360 and 390 px wide (small phones) and at 1440 px.

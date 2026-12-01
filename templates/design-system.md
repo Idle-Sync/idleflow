@@ -4,11 +4,11 @@ The lasting record of how this product looks and behaves on screen. Every run th
 
 ## Direction
 
-The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then the platform it designs for (`procedures/design-data.md`, "Platforms other than the web": browser, native mobile, native desktop or cross-platform, and for cross-platform which components adapt per platform), and the product category it started from with each part of that category's starting system the direction changed and why. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below, or `Style: none`.
+The four lines from `procedures/design.md` §1: who it is for, the feeling, the one signature, what it is not. Then the platform it designs for (`procedures/design-data.md`, "Platforms other than the web": browser, native mobile, native desktop or cross-platform, and for cross-platform which components adapt per platform), and the product category it started from with each part of that category's starting system the direction changed and why. Then `Style: <name>` when the human chose a named style from the UX craft skill's `reference/styles.md`, with its tokens carried into the sections below; `Style: <family> (written for this project)` when the direction chose a style family that file does not name; or `Style: none`.
 
 ### Style family
 
-Only when the direction chooses a recognised style family; remove this section otherwise. The family's name and the reason the direction chose it, then its rule set, one line each, which every screen follows as it follows the tokens:
+Only when `Style:` is not `none`; remove this section otherwise. It is the one record of the style's rules: the reason the direction chose it, then its rule set, one line each, taken from the `Style:` entry in `reference/styles.md` when the line names one and written for this project otherwise. Every screen follows it as it follows the tokens:
 
 - **Type:** <the faces, weights, cases and sizes the family uses, and what it never uses>
 - **Colour use:** <how much colour, where it goes, how surfaces and accents relate>
@@ -44,7 +44,7 @@ Radius values and where each applies, borders, elevation levels.
 
 ## Motion
 
-Durations and easing, what moves and why, and the reduced-motion behaviour.
+Durations and easing, what moves and why, and the reduced-motion behaviour. Then the feedback and transition tokens (`procedures/design-data.md` "Motion"): the feedback token for a change on the element an action concerns, the transition token for a move between screens, and what each becomes under reduced motion.
 
 ## Components
 

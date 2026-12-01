@@ -27,6 +27,8 @@
 #                                            services_start)
 #   run.sh unowned <task-id>              -> paths the task's commits change (base..HEAD, what merges) that its globs,
 #                                            .idleflow-run/** and shared_files do not cover; matched as the guard matches
+#   run.sh component-add <task-id> <name> -> adds one library component in the task's worktree through the approved
+#                                            component_add command, <name> filled in; 7 unapproved, 2 a bad name
 #   run.sh exec <task-id> [--limit <s>] -- <command...> -> runs a command in the task's worktree with its own port
 #                                            (IDLEFLOW_PORT) and its own temp folder (IDLEFLOW_TMP, TMPDIR), as a job; prints
 #                                            its output and exits with its code, or exits 75 while it still runs after
@@ -2154,6 +2156,23 @@ JSON
     ;;
   commit-style)
     commit_style
+    ;;
+  component-add)
+    # One component of the repo's component library, added in a task's worktree through the approved
+    # component_add command with its <name> filled in. The approval is checked here, when it runs, as
+    # for every repo command; the name comes from the plan, so it is one plain package or component
+    # name, never shell text.
+    tid="${1:?task-id}"; cname="${2:?usage: run.sh component-add <task-id> <component name>}"; check_task_id "$tid"; active_id >/dev/null
+    cmd="$(idleflow_rt get "$ACTIVE/run.json" component_add 2>/dev/null || true)"
+    case "$cmd" in ""|null) echo "component-add: the run has no component_add" >&2; exit 1;; esac
+    command_approved component_add "$cmd" || { echo "component_add is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    # ASCII only, whatever the locale: a range such as A-Z can take in other letters elsewhere
+    if [ -n "$(printf '%s' "$cname" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@./-')" ] \
+       || [[ "$cname" == [-./]* ]] || [[ "$cname" == *..* ]]; then
+      echo "component-add: not a component name: '$cname' (ASCII letters, digits, @ . / -)" >&2; exit 2
+    fi
+    case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
+    exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
     ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
