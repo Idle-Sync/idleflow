@@ -54,6 +54,10 @@
 #                                            acceptance name is in its owns: or shared_files, and no owns: glob covers a
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
+#   run.sh quick-check                   -> a light run's change so far, from the run's base: `quick: <n> lines in <n>
+#                                            files`; exit 1, with one `quick-check: <why>` line each, when it grew past
+#                                            QUICK_MAX_LINES or QUICK_MAX_FILES, or changed a dependency manifest,
+#                                            a lockfile or a migration
 #   run.sh rereview <task-id> --start     -> records the task's head before a fix round
 #   run.sh rereview <task-id>             -> after the fix round, one line per reviewer: `run <kind> — <why>` or `keep
 #                                            <kind> — ...` (its approval stands, recorded in tasks.<id>.kept_reviews)
@@ -2244,6 +2248,26 @@ JSON
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
     ;;
+  quick-check)
+    # A light run is light because its change is small and plain. Past these limits, or once it touches
+    # what the step-up check names (dependencies, stored data), it has outgrown the light way.
+    id="$(active_id)"
+    base="$(idleflow_rt get "$ACTIVE/run.json" base_sha 2>/dev/null || true)"
+    "${G[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || { echo "quick-check: run $id records no base commit" >&2; exit 2; }
+    gd=("${G[@]}" -c core.quotePath=false diff --no-renames)
+    files="$("${gd[@]}" --name-only "$base" HEAD -- . ':(exclude).idleflow' | awk 'NF')"
+    nf="$(printf '%s\n' "$files" | awk 'NF { n++ } END { print n + 0 }')"
+    nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2) } END { print n + 0 }')"
+    echo "quick: $nl lines in $nf files"
+    out=0
+    [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
+    [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
+    deps="$(printf '%s\n' "$files" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^\/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?|Cargo\.(toml|lock)|go\.(mod|sum)|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?)$/ { print }' | paste -sd ' ' -)"
+    [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
+    migs="$(printf '%s\n' "$files" | awk 'tolower($0) ~ /(^|\/)migrations?\// || tolower($0) ~ /\.sql$/ { print }' | paste -sd ' ' -)"
+    [ -z "$migs" ] || { echo "quick-check: migration or schema changed: $migs"; out=1; }
+    exit "$out"
+    ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
     # always do; an approving one only when the fix touched its area, or when the fix is large or spread
@@ -3867,7 +3891,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"
