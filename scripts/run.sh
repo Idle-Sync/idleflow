@@ -1394,11 +1394,24 @@ history_run_line() { # history_run_line <run.json> <status or empty while runnin
   fi
   finished="$(idleflow_rt get "$j" finished 2>/dev/null || true)"
   head="$("${G[@]}" rev-parse --short=12 HEAD 2>/dev/null || echo none)"
-  if [ "$(conventions_value run_records)" = remove ] && [ "$st" = "done" ]; then where="removed when the next run starts"
+  if [ "$(conventions_value run_records)" = remove ] && [ "$st" = "done" ]; then where="removed once the session that ran it is handed off"
   else where=".idleflow/runs/$(idleflow_rt get "$j" id)/"; fi
   case "$finished" in ""|null) finished="";; *) finished="finished $finished; ";; esac
   printf -- '- run: %s; started %s; %s%s; care %s; size %s; up to commit %s; records %s' \
     "$(history_text "$slug")" "$started" "$finished" "$st" "$care" "$size" "$head" "$where"
+}
+# The UTC time (as run.json's `finished` writes it) after which a finished run has not been handed off:
+# the commit time of the newest session note, or with none the start of today, as /idleflow:endsession
+# chooses which runs its handoff covers
+handoff_cutoff() {
+  local note t
+  # only notes endsession wrote count, as endsession itself counts them
+  note="$( ( cd "$REPO/$(sessions_rel)" 2>/dev/null && find . -maxdepth 2 -name 's_*.md' -type f -exec grep -l 'by: Claude Code session' {} + 2>/dev/null ) | sed 's|^\./||' | LC_ALL=C sort | tail -1 || true)"
+  t=""; [ -z "$note" ] || t="$("${G[@]}" log -1 --format=%ct -- "$(sessions_rel)/$note" 2>/dev/null || true)"
+  # with none, the start of today in local time
+  [ -n "$t" ] || t="$(date -d 'today 00:00' +%s 2>/dev/null || date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%F) 00:00:00" +%s 2>/dev/null || true)"
+  [ -n "$t" ] || return 0
+  date -u -d "@$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true
 }
 # a line for work that went wrong, kept for accountability: which task, what was wrong, the commit
 # and branch that held it, and the model the plan gave the task
@@ -1987,12 +2000,19 @@ case "$cmd" in
     park_active "new: the active run, which a new run would park," "$park" "If that run is over (where ps cannot tell whose a pid is, as on Git Bash), park it anyway: bash \"$0\" new --park <slug>"
     mkdir -p "$ACTIVE"/{tasks,debate,review}
     # run_records: remove, the human's choice: the folders of runs that finished done go once the next
-    # run starts (their work history lines stay); a run that stopped before done is kept, for resume
+    # run starts (their work history lines stay). Kept: a run that stopped before done, for resume, and
+    # a run the next handoff has not read yet: /idleflow:endsession reads the after-merge findings and
+    # task reports of every run finished after the newest session note (with none, of every run
+    # finished today), so those folders wait for the first new run after a handoff.
     if [ "$(conventions_value run_records)" = remove ]; then
+      # with no cutoff (no date tool understood), every run counts as not handed off and is kept
+      handoff_cut="$(handoff_cutoff || true)"
       for d in "$RUNS"/*/; do
         d="${d%/}"; if [ "$d" = "$ACTIVE" ] || [ ! -f "$d/run.json" ]; then continue; fi
         [ "$(idleflow_rt get "$d/run.json" id 2>/dev/null || true)" = "$(basename "$d")" ] || continue
         [ "$(idleflow_rt get "$d/run.json" status 2>/dev/null || true)" = "done" ] || continue
+        fin="$(idleflow_rt get "$d/run.json" finished 2>/dev/null || true)"
+        if [ -z "$handoff_cut" ] || [ -z "$fin" ] || [ "$fin" = null ] || [[ "$fin" > "$handoff_cut" ]]; then continue; fi
         rm -rf -- "$d"
       done
     fi

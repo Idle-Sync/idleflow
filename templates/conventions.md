@@ -130,8 +130,10 @@ run_records: unset
 - `run_records`: what happens to the folder of a run that finished `done` under `.idleflow/runs/` (its
   plan, reviews, gate results, decisions and reports): `keep` leaves it there as the run's archive, and
   the work history names it with the commit the run ran up to; `remove` deletes it when the next run
-  starts, leaving only the history's lines and git's own history of the code. A run that stopped
-  before `done` keeps its folder either way, since resume goes on from it. Unset means `keep`.
+  starts, once the session that ran it was handed off (`/idleflow:endsession` reads its findings first),
+  leaving only the history's lines and git's own history of the code; the retro then has no earlier
+  runs to compare, so its suggestions and lessons that need a signal in two runs stop. A run that
+  stopped before `done` keeps its folder either way, since resume goes on from it. Unset means `keep`.
 - `shared_files`: space-separated paths every task may add its own lines to, such as `CHANGELOG.md`
   or an index the repo's checks require a row in for each new file. No task owns them, they merge by
   union, and a task changes only the lines it adds.

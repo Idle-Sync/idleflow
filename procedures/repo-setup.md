@@ -48,7 +48,7 @@ Write `local` or `repo` into the `history_in:` line. If the human is not present
 **Finished runs.** What happens to a finished run's folder (its plan, reviews, gate results, decisions and reports):
 
 - **Keep it as the run's archive (Recommended)** — it stays under `.idleflow/runs/`, and the work history names it with the commit the run ran up to. Pros: everything a run decided can be read again. Cons: the folders add up on disk.
-- **Remove it** — deleted when the next run starts; the work history's lines stay, and git keeps the code. A run that stopped before it finished is kept, so it can be resumed. Pros: nothing piles up. Cons: a run's plan and reviews cannot be read again.
+- **Remove it** — deleted when the next run starts after the session that ran it was handed off (`/idleflow:endsession` reads each run's findings first); the work history's lines stay, and git keeps the code. A run that stopped before it finished is kept, so it can be resumed. Pros: nothing piles up. Cons: a run's plan and reviews cannot be read again, and the retro loses the earlier runs it compares against, so it stops suggesting settings changes and lessons that need the same signal in two runs.
 
 Write `keep` or `remove` into the `run_records:` line. If the human is not present, write `keep` and say so.
 

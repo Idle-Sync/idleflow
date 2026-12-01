@@ -2600,11 +2600,15 @@ wh="$(mktemp -d)"
   ( cd "$hw" && echo b > b.txt && git add b.txt && commit -m "T1: b" ) && bash "$RUN" approved T1 >/dev/null &&
   bash "$RUN" merge T1 >/dev/null && bash "$RUN" wt rm T1 && bash "$RUN" finish "done" >/dev/null &&
   echo "$hid" > "$wh/.hid" && bash "$RUN" new history-b > "$wh/.bid" 2>/dev/null && bash "$RUN" finish needs-human >/dev/null &&
-  bash "$RUN" new history-c > "$wh/.cid" 2>/dev/null && bash "$RUN" new history-d >/dev/null 2>&1 ) > "$scratch/wh.out" 2>&1
+  { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept"; true; } &&
+  mkdir -p docs/sessions && echo note > docs/sessions/s_0002.md && git add docs/sessions/s_0002.md && commit -m "hand-written note" &&
+  bash "$RUN" new history-c > "$wh/.cid" 2>/dev/null && { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept2"; true; } &&
+  printf '# Session\nby: Claude Code session, t\n' > docs/sessions/s_0001.md && git add docs/sessions/s_0001.md && commit -m "session note" && bash "$RUN" new history-d >/dev/null 2>&1 ) > "$scratch/wh.out" 2>&1
 hid="$(cat "$wh/.hid" 2>/dev/null)"; bid="$(cat "$wh/.bid" 2>/dev/null)"; cid="$(cat "$wh/.cid" 2>/dev/null)"
+check "remove keeps a done run's folder until a session note endsession wrote has handed it off, never for a note written by hand" '[ -f "$wh/.kept" ] && [ -f "$wh/.kept2" ] && [ ! -d "$wh/.idleflow/runs/$hid" ]'
 check "remove keeps the folder of a run that stopped before done, so it can be resumed" '[ -n "$bid" ] && [ -f "$wh/.idleflow/runs/$bid/run.json" ] && (cd "$wh" && bash "$RUN" history "$bid") | has "; needs-human; .*records .idleflow/runs/$bid/$"'
 check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
-check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed when the next run starts$"'
+check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
