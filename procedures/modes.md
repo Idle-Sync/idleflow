@@ -38,7 +38,7 @@ The asking mode never changes what is checked, and no mode skips a stop the step
 
 `care: blitz` is prototyping mode (`procedures/quick.md` **Prototyping mode**). A blitz run has no plan, no debate, no worktrees, and no implementers or second reviewer: it is `/idleflow:quick` (`${CLAUDE_PLUGIN_ROOT}/skills/quick/SKILL.md`), whose steps the orchestrator follows and whose build it writes itself. That is the one place idleflow's orchestrator writes code.
 
-Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal`: shadow hands the human each task of a plan, and blitz has neither (`procedures/learning.md` **Shadow**). A `/idleflow:feature` or `/idleflow:fix` run under `care: blitz` decides at the end of step 0, once `issue.md` is written:
+Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal`: shadow hands the human each task of a plan, and blitz has neither (`procedures/learning.md` **Shadow**). A `/idleflow:feature` or `/idleflow:fix` run that is not under `care: blitz` may still go the light way for a small ask, as `commands/feature.md` **A small ask** says. A `/idleflow:feature` or `/idleflow:fix` run under `care: blitz` decides at the end of step 0, once `issue.md` is written:
 - When the human named blitz, quick or a prototype for this run, follow `skills/quick/SKILL.md` from its step 2, with this run and the issue as the ask.
 - When blitz comes from the conventions, ask **The light version: /idleflow:quick (Recommended)** / **The full command**. The light version goes on as above. **The full command** runs `bash "$RUN" modes --care normal` (with the run's `--asking`) and goes on with step 1 as `normal`.
 

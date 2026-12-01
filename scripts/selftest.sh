@@ -1668,6 +1668,26 @@ check "blitz refuses a checkout with uncommitted changes" '! bash "$RUN" blitz 2
 git checkout -q -- src/keep.py
 br="$(bash "$RUN" blitz)"
 check "blitz builds on a branch of its own, and says so again when already on it" '[ "$br" = "idleflow/$(bash "$RUN" get id)/blitz" ] && [ "$(git symbolic-ref --short HEAD)" = "$br" ] && [ "$(bash "$RUN" blitz)" = "$br" ] && [ "$(bash "$RUN" get blitz_branch)" = "$br" ]'
+printf 'q1\nq2\n' >> src/keep.py && git add src/keep.py && commit -m "small"
+qc1="$(bash "$RUN" quick-check)"; qrc1=$?
+seq 1 60 > src/long.txt && git add src/long.txt && commit -m "long"
+bash "$RUN" quick-check > "$scratch/qc2" 2>&1; qrc2=$?
+git rm -q src/long.txt && printf '{}\n' > package.json && git add package.json && commit -m "dep"
+bash "$RUN" quick-check > "$scratch/qc3" 2>&1; qrc3=$?
+git rm -q package.json && mkdir -p db/migrate prisma && printf 'x\n' > db/migrate/001_add.rb && printf 'model A {}\n' > prisma/schema.prisma && git add db prisma && commit -m "schema"
+bash "$RUN" quick-check > "$scratch/qc4" 2>&1; qrc4=$?
+git rm -q -r db prisma && commit -m "back"
+ql0="$(bash "$RUN" quick-check | sed -n "s/^quick: \([0-9]*\) lines.*/\1/p")"
+mv_f="$(git ls-files | grep -v -e "^src/keep.py$" -e "^\.idleflow" | head -n 1)"; git mv "$mv_f" "$mv_f.moved" && commit -m "move"
+ql1="$(bash "$RUN" quick-check | sed -n "s/^quick: \([0-9]*\) lines.*/\1/p")"
+printf 'x' > src/blob.bin && qname="src/w$(printf '\303\251') ird.sql" && printf 'y\n' > "$qname" && git add src && commit -m "edges"
+bash "$RUN" quick-check > "$scratch/qc5" 2>&1; qrc5=$?
+ql2="$(sed -n "s/^quick: \([0-9]*\) lines.*/\1/p" "$scratch/qc5")"
+check "quick-check counts a rename as no line and a binary as one, and reads a name git would quote" '[ -n "$mv_f" ] && [ "$ql1" = "$ql0" ] && [ "$ql2" = "$((ql1 + 2))" ] && [ "$qrc5" = 1 ] && has "^quick-check: migration or schema changed: $qname\$" "$scratch/qc5"'
+bash "$RUN" blitz --leave > "$scratch/leave" 2>&1; lrc=$?
+check "a light run steps up back onto the branch it left, its commits kept on their own branch" '[ "$lrc" = 0 ] && [ "$(git symbolic-ref --short HEAD)" = "$from" ] && [ "$(bash "$RUN" get blitz_kept)" = "$br" ] && [ "$(bash "$RUN" get care)" = normal ] && [ "$(bash "$RUN" get blitz_branch)" = null ] && git show-ref -q --verify "refs/heads/$br" && has -F "bash \"\$RUN\" blitz --leave" "$HERE/../procedures/quick.md"'
+check "quick-check finds a migration or schema in its common places" '[ "$qrc4" = 1 ] && has "^quick-check: migration or schema changed: .*db/migrate/001_add.rb.*prisma/schema.prisma" "$scratch/qc4"'
+check "quick-check passes a small change, and stops a light run that grew or touched a dependency manifest" '[ "$qrc1" = 0 ] && echo "$qc1" | has -x "quick: 2 lines in 1 files" && [ "$qrc2" = 1 ] && has "^quick-check: 62 changed lines, more than QUICK_MAX_LINES" "$scratch/qc2" && [ "$qrc3" = 1 ] && has "^quick-check: dependency manifest or lockfile changed: package.json" "$scratch/qc3" && has -F "**A small ask**, under \`care: normal\`" "$HERE/../commands/feature.md" && has -F "After each commit, \`bash \"\$RUN\" quick-check\`" "$HERE/../skills/quick/SKILL.md"'
 git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
 bash "$RUN" modes >/dev/null
 check "blitz refuses a run that is not a blitz run" '! bash "$RUN" blitz 2>/dev/null'
@@ -1680,7 +1700,7 @@ printf '\n```\n## inside a fence\n```\n' >> debt.md
 check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
 rm -f debt.md
 bash "$RUN" finish "done" >/dev/null
-check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a \`care: blitz\` run" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
+check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a run that goes the light way (a \`care: blitz\` run or a small ask)" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
 check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
 check "a test designer writes each task's cases before any code, the planner puts them in the acceptance, and coverage and mutation tools measure their strength" 'td="$HERE/../agents/test-designer.md"; miss_ts=""; for a in implementer implementer-hard; do { has -F "coverage: <not measured (Coverage: none)" "$HERE/../agents/$a.md" && has -F "**Test strength.** With \`Coverage: <command>\`" "$HERE/../agents/$a.md"; } || miss_ts="$miss_ts $a"; done; [ -z "$miss_ts" ] && grep -qx "name: test-designer" "$td" && has -F "docs/research/failures-<class>.md" "$td" && has -F "**Test design**, after this first planner call" "$HERE/../commands/feature.md" && has -F "**Test strength**, everywhere in this run" "$HERE/../commands/feature.md" && has -F "5c. **Test design**" "$HERE/../agents/planner.md" && has -F "15. **Coverage**, when your prompt gives \`Coverage: <command>\`" "$HERE/../agents/review-correct.md" && has -F "\`gate\`, \`coverage\`, \`mutations\`" "$HERE/../agents/review-conform.md" && has -x "coverage: unset" "$HERE/../templates/conventions.md" && has -x "mutation: unset" "$HERE/../templates/conventions.md" && has -x "STEP_TEST_DESIGN=auto" "$HERE/../config/idleflow.conf"'
 check "conformance lets a debt fix remove its own entry, and checks a split sub-task's tests-first order after its bring-over" 'has -F "a task whose notes in the plan say \`fixes debt: \"<heading>\"\` may remove that entry" "$HERE/../agents/review-conform.md" && has -F "its first commit is the one \`wt add\` made to bring over the split task" "$HERE/../agents/review-conform.md"'

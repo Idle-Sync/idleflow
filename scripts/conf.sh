@@ -45,7 +45,7 @@ _idleflow_number_in() { # _idleflow_number_in <value> <min> <max>
 idleflow_conf_valid() {
   local agent_re='^[A-Z][A-Z_]*$' version_re='^[0-9]+\.[0-9]+\.[0-9]+$' globs_re='^[A-Za-z0-9_.*/-]+( [A-Za-z0-9_.*/-]+)*$' glob globs
   case "$1" in
-    DIFF_LIMIT|SIZE_S_MAX|SIZE_M_MAX|SIZE_S_OVERRUN|REREVIEW_ALL_LINES|LARGE_REPO_LOC) _idleflow_number_in "$2" 1 100000000 ;;
+    DIFF_LIMIT|SIZE_S_MAX|SIZE_M_MAX|SIZE_S_OVERRUN|REREVIEW_ALL_LINES|QUICK_MAX_LINES|QUICK_MAX_FILES|LARGE_REPO_LOC) _idleflow_number_in "$2" 1 100000000 ;;
     DIFF_SLACK) _idleflow_number_in "$2" 0 100000000 ;;
     MAX_IMPLEMENTERS|SIZE_M_IMPLEMENTERS) _idleflow_number_in "$2" 1 8 ;;
     DEBATE_ROUNDS) _idleflow_number_in "$2" 1 2 ;;

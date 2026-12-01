@@ -56,6 +56,12 @@
 #                                            acceptance name is in its owns: or shared_files, and no owns: glob covers a
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
+#   run.sh blitz --leave                 -> a light run steps up: back to the branch it left, its commits kept on
+#                                            idleflow/<id>/blitz, which `blitz_kept` names; care back to normal
+#   run.sh quick-check                   -> a light run's change so far, from where its branch began: `quick: <n> lines in <n>
+#                                            files`; exit 1, with one `quick-check: <why>` line each, when it grew past
+#                                            QUICK_MAX_LINES or QUICK_MAX_FILES, or changed a dependency manifest,
+#                                            a lockfile or a migration
 #   run.sh round <task-id> rebuild|report|edit|message -> starts the round that answers the task's rejecting
 #                                            reviews: counts it (a retry for rebuild, exit 4 when none is left; a fix
 #                                            otherwise; exit 5 while a round is still fixing) and records the head it
@@ -2093,12 +2099,31 @@ JSON
     # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
     # nothing it commits lands where the human works until they merge it.
     id="$(active_id)"
+    br="idleflow/$id/blitz"
+    if [ "${1:-}" = --leave ]; then
+      # the full run builds from the branch the light run left, in worktrees from that branch, and merges
+      # back into it; the light commits stay on their own branch for the plan to read, never merged as they are
+      from="$(idleflow_rt get "$ACTIVE/run.json" base 2>/dev/null || true)"
+      case "$from" in ""|null) echo "blitz --leave: run $id records no branch it started from" >&2; exit 1;; esac
+      if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then
+        [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz --leave: the light build has uncommitted changes to tracked files; commit them on $br first" >&2; exit 1; }
+        "${G[@]}" switch -q "$from" >&2 || { echo "blitz --leave: could not switch back to $from" >&2; exit 1; }
+      fi
+      if "${G[@]}" show-ref -q --verify "refs/heads/$br"; then idleflow_rt set "$ACTIVE/run.json" blitz_kept "$(json_str "$br")"; fi
+      idleflow_rt set "$ACTIVE/run.json" blitz_branch null
+      # the care the conventions set, since the full run goes on as the repo asks (blitz is the light way itself)
+      care="$(conventions_value care)"; case "$care" in strict) ;; *) care=normal;; esac
+      idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
+      echo "on $from; the light commits stay on $br; care: $care"
+      exit 0
+    fi
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
-    br="idleflow/$id/blitz"
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
     [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
+    idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
     idleflow_rt set "$ACTIVE/run.json" blitz_branch "$(json_str "$br")"
     echo "$br"
     ;;
@@ -2366,6 +2391,32 @@ JSON
     fi
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
+    ;;
+  quick-check)
+    # A light run is light because its change is small and plain. Past these limits, or once it touches
+    # what the step-up check names (dependencies, stored data), it has outgrown the light way. Measured
+    # from where the light branch began, so what reached the checkout before it (a pull) is not counted.
+    id="$(active_id)"
+    base="$(idleflow_rt get "$ACTIVE/run.json" blitz_base 2>/dev/null || true)"
+    case "$base" in ""|null) base="$(idleflow_rt get "$ACTIVE/run.json" base_sha 2>/dev/null || true)";; esac
+    "${G[@]}" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || { echo "quick-check: run $id records no commit its change began from" >&2; exit 2; }
+    gd=("${G[@]}" diff -M)
+    # NUL-separated, so a name git would quote is read as it is
+    files="$("${gd[@]}" -z --name-only "$base" HEAD -- . ':(exclude).idleflow' | tr '\0' '\n' | awk 'NF')"
+    # every path a change touched, a moved file's old path too, for the dependency and migration checks
+    touched="$("${G[@]}" diff --no-renames -z --name-only "$base" HEAD -- . ':(exclude).idleflow' | tr '\0' '\n' | awk 'NF')"
+    nf="$(printf '%s\n' "$files" | awk 'NF { n++ } END { print n + 0 }')"
+    # a binary change counts one line; a pure rename counts none
+    nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 1 : $1 + $2) } END { print n + 0 }')"
+    echo "quick: $nl lines in $nf files"
+    out=0
+    [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
+    [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
+    deps="$(printf '%s\n' "$touched" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
+    [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
+    migs="$(printf '%s\n' "$touched" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
+    [ -z "$migs" ] || { echo "quick-check: migration or schema changed: $migs"; out=1; }
+    exit "$out"
     ;;
   round)
     # The round that answers a task's rejecting reviews, chosen by step 7: rebuild is a retry, the others
@@ -4138,7 +4189,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"

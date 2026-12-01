@@ -94,6 +94,8 @@ If `migrate` exits non-zero, show its message and stop; do not move files by han
 
 Under `care: blitz`, write `issue.md` now and decide as **Blitz** in `procedures/modes.md` says; a run that goes the light way runs nothing below.
 
+**A small ask**, under `care: normal` and with no learning mode in force (`bash "$RUN" get learning`, else the conventions' `learning:`, is `off`, unset or missing; shadow and teach need the full run): write `issue.md` now, then look at the code the ask names (at most five Grep and Read calls). When the change it asks for fits in `QUICK_MAX_FILES` files and about `QUICK_MAX_LINES` changed lines (`bash "$RUN" conf`), adds no dependency, and touches nothing `procedures/quick.md` **Step up** names, say so in one sentence with the files you found, and ask **The light way: /idleflow:quick (Recommended)** / **The full run**. Under `asking: autopilot`, and with no human present, take the light way: its checks step it up to the full run when the change outgrows it. The light way first commits what this step changed in tracked files (the conventions R1 wrote, an ignore file `new` added to), as `skills/quick/SKILL.md` step 1 does, so its branch starts clean; then it runs `bash "$RUN" modes --care blitz` (with the run's `--asking`) and goes on as **Blitz** in `procedures/modes.md` says for a run the human named quick, and nothing below runs; **The full run** goes on with step 1. Under `care: strict` no ask goes the light way.
+
 ## 1. Explore (Sonnet)
 
 Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <path>` when the debt file exists (`bash "$RUN" path debt`), the output path `.idleflow/runs/active/context.md`, the template path. Wait.
@@ -279,7 +281,7 @@ Commit messages in this run follow `co_author_claude` in `CLAUDE.md`, over any a
 ## Rules you never break
 
 - Under `learning: shadow` the human builds, and the two rules below about a task's worktree and its report have one exception, the one `procedures/learning.md` "Shadow" gives: you commit the human's changes there on their yes and write its `.idleflow-run/result.md`, and change nothing else.
-- Never implement, review, or plan yourself, whatever the size of the work; splitting a task is planning. If it's that small, the classifier says S and the ceremony is already minimal. The one exception is a `care: blitz` run that goes the light way, which you build yourself on its own branch, as **Blitz** in `procedures/modes.md` says.
+- Never implement, review, or plan yourself, whatever the size of the work; splitting a task is planning. An ask that small goes the light way as **A small ask** says. The one exception is a run that goes the light way (a `care: blitz` run or a small ask), which you build yourself on its own branch, as **Blitz** in `procedures/modes.md` says.
 - Never paste a file into an agent prompt except a task's plan extract (`run.sh extract`).
 - Never run a third debate round, more than `MAX_RETRIES` retries of one task, or a second conflict resolution. Stop and ask.
 - Never edit a task's stored report; only the implementer's `.idleflow-run/result.md` fills it.
