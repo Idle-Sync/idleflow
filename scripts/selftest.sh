@@ -694,7 +694,8 @@ bash "$RUN" component-add TA card >/dev/null 2>&1; crc1=$?
 git config --local idleflow.approved-component-add "$(printf '%s' 'echo added-<name> > comp.txt' | git hash-object --stdin)"
 bash "$RUN" component-add TA 'card; touch pwned' >/dev/null 2>&1; crc2=$?
 bash "$RUN" component-add TA @ui/date-picker >/dev/null 2>&1; crc3=$?
-check "component-add runs only the approved installer, with a plain component name filled in" '[ "$crc1" = 7 ] && [ "$crc2" = 2 ] && [ ! -e "$wa/pwned" ] && [ "$crc3" = 0 ] && [ "$(cat "$wa/comp.txt")" = "added-@ui/date-picker" ]'
+crc4=0; for bad in user/repo kit@1.2.0 @scope @a/b/c github:user/repo https://x.test/kit Card ../x -kit; do bash "$RUN" component-add TA "$bad" >/dev/null 2>&1; [ "$?" = 2 ] || crc4=1; done
+check "component-add runs only the approved installer, with a plain component name filled in" '[ "$crc1" = 7 ] && [ "$crc2" = 2 ] && [ ! -e "$wa/pwned" ] && [ "$crc3" = 0 ] && [ "$(cat "$wa/comp.txt")" = "added-@ui/date-picker" ] && [ "$crc4" = 0 ]'
 git config --local --unset idleflow.approved-component-add; rm -f "$wa/comp.txt"; bash "$RUN" set component_add '""'
 check "exec passes the command's exit code"    'bash "$RUN" exec TA -- sh -c "exit 3"; [ $? = 3 ]'
 inside="$(cd "$wa" && bash "$RUN" exec TA -- sh -c 'echo "$IDLEFLOW_PORT"')"
@@ -1652,6 +1653,11 @@ out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
 check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
 out="$(bash "$RUN" modes --care blitz --asking autopilot)"
 check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
+bash "$RUN" set learning '"shadow"'; out="$(bash "$RUN" modes --care blitz 2>"$scratch/modes.err")"; bash "$RUN" set learning null
+printf 'learning: shadow\n' >> .idleflow/conventions.md; out2="$(bash "$RUN" modes --care blitz 2>/dev/null)"
+bash "$RUN" set learning '"off"'; out3="$(bash "$RUN" modes --care blitz 2>/dev/null)"; bash "$RUN" set learning '"shadow"'; bash "$RUN" blitz >/dev/null 2>"$scratch/blitz.err"; blitz_rc=$?
+bash "$RUN" set learning null; bash "$RUN" set kind '"audit"'; out4="$(bash "$RUN" modes --care blitz 2>/dev/null)"; bash "$RUN" set kind null
+check "blitz under learning: shadow runs as normal, since shadow hands the human the tasks of a plan" 'echo "$out" | has -x "care: normal" && echo "$out2" | has -x "care: normal" && echo "$out3" | has -x "care: blitz" && [ "$blitz_rc" = 1 ] && has -F "learning: shadow" "$scratch/blitz.err" && echo "$out4" | has -x "care: blitz" && has -F "learning: shadow" "$scratch/modes.err" && has -F "bash \"\$RUN\" set learning" "$HERE/../commands/feature.md" && has "Record a run.s own mode before .modes." "$HERE/../commands/feature.md" && has -F "When it prints \`care: normal\` instead, \`learning: shadow\` is in force" "$HERE/../skills/quick/SKILL.md"'
 cp "$d-conv-md.bak" .idleflow/conventions.md && rm -f "$d-conv-md.bak"
 bash "$RUN" modes --care blitz >/dev/null
 from="$(git symbolic-ref --short HEAD)"
@@ -1789,9 +1795,9 @@ mkdir -p docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)
 check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "docs/sessions/s_20260101-1200-human-2.md" ] && [ -e docs/sessions/s_20260101-1200-human.md ]'
 rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
-sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\n' >> .idleflow/conventions.md
+sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
 bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
 # ignore_in: exclude keeps idleflow out of committed files, merge rules included
 cp .gitattributes "$d-attrs.bak"
 sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
@@ -2139,7 +2145,7 @@ check "STEP_DESIGN is a setting" 'grep -q STEP_DESIGN "$HERE/conf.sh" && grep -q
 check "the human chooses a design direction before the design system" 'grep -q "STEP_DESIGN_OPTIONS|" "$HERE/conf.sh" && grep -q "^STEP_DESIGN_OPTIONS=auto" "$HERE/../config/idleflow.conf" && [ -n "$(bash "$RUN" conf | grep -x "STEP_DESIGN_OPTIONS=auto")" ] && grep -q "^## Options mode$" "$HERE/../agents/designer.md" && grep -q "^\*\*Directions first\*\*, when \`STEP_DESIGN_OPTIONS\` is \`on\`" "$HERE/../commands/feature.md" && grep -q "design-direction: <n>-<slug>" "$HERE/../commands/feature.md" && grep -q "as \`Chosen direction\`" "$HERE/../commands/feature.md"'
 check "every command reads the talking rules" '[ -z "$(cd "$HERE/../commands" && grep -L "procedures/talking.md" *.md | grep -vx fix.md)" ]'
 check "a browser criterion stays in a task only when the task's own work can be served" 'grep -qF "stays in the task only when the repo can serve the task'"'"'s own work" "$HERE/../agents/planner.md" && grep -qF "the command starts the worktree'"'"'s whole stack" "$HERE/../templates/conventions.md"'
-check "the agents that propose options weigh a mix by the one rule in the talking rules" 'grep -q "^- \*\*Weighing a mix of options\.\*\* " "$HERE/../procedures/talking.md" && grep -qF "add \`Talking rules: <absolute path of this file>\` to its prompt" "$HERE/../procedures/talking.md" && [ -z "$(cd "$HERE/../agents" && grep -L "When your prompt gives \`Talking rules: <path>\`, read its \"Weighing a mix of options\" rule first" designer.md planner.md stack-advisor.md tooling-advisor.md)" ]'
+check "every agent given the talking rules is named in them and weighs a mix by their one rule" 'grep -q "^- \*\*Weighing a mix of options\.\*\* " "$HERE/../procedures/talking.md" && grep -qF "add \`Talking rules: <absolute path of this file>\` to its prompt" "$HERE/../procedures/talking.md" && talkers="$(cd "$HERE/../agents" && grep -l "Talking rules" *.md)" && [ -n "$talkers" ] && [ -z "$(cd "$HERE/../agents" && grep -L "When your prompt gives \`Talking rules: <path>\`, read its \"Weighing a mix of options\" rule first" $talkers)" ] && opening="$(grep -m1 "^Shared by every idleflow command" "$HERE/../procedures/talking.md")" && unnamed="" && for t in "$HERE"/../agents/*.md; do n="$(basename "$t" .md | tr - " ")"; named_in=""; case "$opening" in *[\ ,]"$n"[,\ \(]*) named_in=1 ;; esac; takes=""; grep -q "Talking rules" "$t" && takes=1; [ "$named_in" = "$takes" ] || unnamed="$unnamed $n"; done && [ -z "$unnamed" ] && [ -z "$(cd "$HERE/.." && cat commands/*.md procedures/*.md skills/*/SKILL.md | grep "Talking rules" | grep -o "\`idleflow:[a-z-]*\`" | sed "s/^.idleflow://; s/.\$//" | while read -r a; do grep -q "Talking rules" "agents/$a.md" || echo "$a"; done)" ]'
 check "prompt text states rules, not examples, and the conformance reviewer holds new prompts to it" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md && grep -qF "give no concrete example as guidance" "$HERE/../agents/review-conform.md" && grep -qF "A prompt the product'"'"'s own code sends to a model is the product" "$HERE/../agents/review-conform.md" && grep -q "idleflow.s own agents, commands, skills and procedures, and the repo.s own instructions for coding agents" "$HERE/../agents/review-conform.md" && grep -qF "every \`CLAUDE.md\` and \`AGENTS.md\`" "$HERE/../agents/review-conform.md"'
 check "the conformance reviewer names every field the implementer's report has" 'fields="$(sed -n "/^## Report fields/,/^## /p" "$HERE/../agents/implementer.md" | grep -o "^[a-z_]*:" | tr -d :)"; [ -n "$fields" ] && missing_fields="$(for rf in $fields; do grep -qF "\`$rf\`" "$HERE/../agents/review-conform.md" || echo "$rf"; done)"; [ -z "$missing_fields" ]'
 check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain asking care report learning while_waiting rereview component_add; do" "$HERE/run.sh"'
@@ -2192,7 +2198,43 @@ bash "$SCAN" --repo "$sy" > "$scratch/slop2.tsv" 2>&1 || true
 check "slop-scan takes violet from hue and chroma, and reads no colour in a comment or an entity" 'has -F "violet-accent${T}src/c.css:3" "$scratch/slop2.tsv" && has -F "violet-accent${T}src/c.css:4" "$scratch/slop2.tsv" && has -F "violet-accent${T}src/c.css:5" "$scratch/slop2.tsv" && ! has -F "src/c.css:1" "$scratch/slop2.tsv" && ! has -F "src/c.css:2" "$scratch/slop2.tsv" && ! has -F "src/c.css:6" "$scratch/slop2.tsv" && ! has -F "p.html" "$scratch/slop2.tsv"'
 check "slop-scan sees a rule opened on the line that closes another, and leaves script code and tests alone" 'has -F "eyebrow-label${T}src/c.css:7" "$scratch/slop2.tsv" && ! has -F "lib.ts" "$scratch/slop2.tsv" && ! has -F "__tests__" "$scratch/slop2.tsv"'
 check "slop-scan finds the reduced-motion rule in any file of the repo, even when it scans one" '! has -F "no-reduced-motion" "$scratch/slop2.tsv" && (cd "$sy" && bash "$SCAN" src/a.css) > "$scratch/slop3.tsv" && ! has -F "no-reduced-motion" "$scratch/slop3.tsv"'
-check "slop-scan refuses a folder that is not a git repository rather than report it clean" 'ng="$(mktemp -d)" && { bash "$SCAN" --repo "$ng" >/dev/null 2>&1; rc=$?; rmdir "$ng"; [ "$rc" = 2 ]; }'
+ng="$scratch/slop-nogit"; mkdir -p "$ng/src" "$ng/node_modules/kit" "$ng/dist"
+printf '.hero { background: linear-gradient(135deg, #667eea 0%%, #764ba2 100%%); }\n' > "$ng/src/a.css"; cp "$ng/src/a.css" "$ng/node_modules/kit/b.css"; cp "$ng/src/a.css" "$ng/dist/c.css"
+bash "$SCAN" --repo "$ng" > "$scratch/slopng.tsv" 2> "$scratch/slopng.err"; ngrc=$?
+check "slop-scan reads a folder that is not a git repository, leaves out dependencies and build output, and says so" '[ "$ngrc" = 0 ] && has -F "violet-accent${T}src/a.css:1" "$scratch/slopng.tsv" && ! has -F "node_modules" "$scratch/slopng.tsv" && ! has -F "dist/" "$scratch/slopng.tsv" && has -F "so its files were scanned, leaving out: node_modules" "$scratch/slopng.err"'
+ut="$scratch/slop-untracked"; mkdir -p "$ut/new" && git -C "$ut" init -q && cp "$ng/src/a.css" "$ut/new/a.css"
+bash "$SCAN" --repo "$ut/new" > "$scratch/slorut.tsv" 2> "$scratch/slorut.err"; utrc=$?
+check "slop-scan reads a folder git tracks nothing in rather than report it clean" '[ "$utrc" = 0 ] && has -F "violet-accent${T}a.css:1" "$scratch/slorut.tsv" && has -F "git tracks no file in" "$scratch/slorut.err"'
+FRAMES="$HERE/slop-frames.sh"; vf="$scratch/slop-video"; mkdir -p "$vf"
+bash "$FRAMES" "$vf/none.mp4" "$vf/o" >/dev/null 2>&1; frc1=$?; printf 'not a video\n' > "$vf/t.txt"
+SLOP_SCENE_THRESHOLD="0.3)',showinfo,null" bash "$FRAMES" "$vf/t.txt" "$vf/o" > /dev/null 2> "$scratch/frames.err"; frc5=$?
+check "slop-frames refuses a missing file and a scene threshold that is not a number (exit 2), with or without ffmpeg" '[ "$frc1" = 2 ] && [ "$frc5" = 2 ] && has -F "SLOP_SCENE_THRESHOLD is a number from 0 to 1" "$scratch/frames.err"'
+if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+  bash "$FRAMES" "$vf/t.txt" "$vf/o" >/dev/null 2>&1; frc2=$?
+  printf "ffconcat version 1.0\nfile '%s'\n" "$vf/t.txt" > "$vf/list.ffconcat"; printf '#EXTM3U\n#EXTINF:1,\n%s\n' "$vf/t.txt" > "$vf/list.m3u8"
+  bash "$FRAMES" "$vf/list.ffconcat" "$vf/o" >/dev/null 2>&1; frc3=$?; bash "$FRAMES" "$vf/list.m3u8" "$vf/o" >/dev/null 2>&1; frc4=$?
+  check "slop-frames refuses a file that is not a video, a playlist and a list of other files (exit 2)" '[ "$frc2" = 2 ] && [ "$frc3" = 2 ] && [ "$frc4" = 2 ] && [ ! -e "$vf/o/frames.tsv" ]'
+  ffmpeg -hide_banner -loglevel error -nostdin -f lavfi -i color=c=red:s=160x120:d=2 -f lavfi -i color=c=blue:s=160x120:d=2 -filter_complex '[0][1]concat=n=2:v=1' -pix_fmt yuv420p "$vf/two.mp4" >/dev/null 2>&1
+  bash "$FRAMES" "$vf/two.mp4" "$vf/out" > "$scratch/frames.out" 2>&1; frc=$?
+  check "slop-frames takes a frame at each scene cut and mid-scene, with each scene and time in frames.tsv" '[ "$frc" = 0 ] && [ "$(wc -l < "$vf/out/frames.tsv" | tr -d " ")" = 4 ] && [ "$(cut -f1 "$vf/out/frames.tsv" | sort -u | tr "\n" " ")" = "1 2 " ] && has -x "2${T}cut${T}2.10${T}2.00${T}4.00${T}scene-2-cut.png" "$vf/out/frames.tsv" && [ -s "$vf/out/scene-1-mid.png" ] && [ -s "$vf/out/scene-2-mid.png" ]'
+  ffmpeg -hide_banner -loglevel error -nostdin -i "$vf/two.mp4" -output_ts_offset 5 -c copy "$vf/late.mp4" >/dev/null 2>&1
+  bash "$FRAMES" "$vf/late.mp4" "$vf/late" >/dev/null 2>&1; lrc=$?
+  check "slop-frames times a video that starts late from its first frame" '[ "$lrc" = 0 ] && [ "$(wc -l < "$vf/late/frames.tsv" | tr -d " ")" = 4 ] && has -x "2${T}mid${T}3.00${T}2.00${T}4.00${T}scene-2-mid.png" "$vf/late/frames.tsv"'
+  # an h264 stream in a container with no index, few keyframes and four scenes: each frame is still
+  # the one at its time
+  tscol() { ffmpeg -hide_banner -loglevel error -nostdin -i "$vf/ts/$1" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null | od -An -tu1 | awk '{ r = $1; g = $2; b = $3; print (r > 200 && g < 60) ? "red" : ((b > 200 && r < 60) ? "blue" : ((g > 100 && r < 60 && b < 60) ? "green" : ((r > 200 && g > 200) ? "white" : "other"))) }'; }
+  if ffmpeg -hide_banner -loglevel error -nostdin -f lavfi -i color=c=red:s=160x120:d=8 -f lavfi -i color=c=blue:s=160x120:d=2 -f lavfi -i color=c=green:s=160x120:d=8 -f lavfi -i color=c=white:s=160x120:d=8 -filter_complex '[0][1][2][3]concat=n=4:v=1' -c:v libx264 -g 250 -f mpegts "$vf/sparse.ts" >/dev/null 2>&1; then
+    bash "$FRAMES" "$vf/sparse.ts" "$vf/ts" >/dev/null 2>&1; tsrc=$?
+    check "slop-frames takes the frame at its time in an h264 stream with no index and few keyframes" '[ "$tsrc" = 0 ] && [ "$(tscol scene-1-mid.png)" = red ] && [ "$(tscol scene-2-cut.png)" = blue ] && [ "$(tscol scene-3-mid.png)" = green ] && [ "$(tscol scene-4-mid.png)" = white ] && has -x "4${T}mid${T}22.00${T}18.00${T}26.00${T}scene-4-mid.png" "$vf/ts/frames.tsv"'
+  else
+    skip "slop-frames on an h264 stream" "this ffmpeg has no libx264"
+  fi
+else
+  bash "$FRAMES" "$vf/t.txt" "$vf/o" >/dev/null 2>&1; frc6=$?
+  check "without ffmpeg slop-frames says so and exits 3" '[ "$frc6" = 3 ]'
+  skip "slop-frames on a real video" "ffmpeg is not installed"
+fi
+check "unslopify audits outside a repository and rendered media, writing nothing into the target, and only a fix needs git" 'u="$HERE/../commands/unslopify.md"; has -F "## Audit outside a repository" "$u" && has -F "## Rendered media" "$u" && has -F "\$HOME/.idleflow/audits/" "$u" && has -F "a fix needs the project in a git repository" "$u" && has -F "bash \"\$FRAMES\"" "$u" && has -F "**Rendered media**, when your prompt gives \`Media pages\`" "$HERE/../agents/slop-auditor.md" && has -F "slop-frames.sh" "$HERE/../skills/unslopify-quick/SKILL.md" && has -F "scripts/slop-frames.sh" "$HERE/../README.md"'
 grep -E '^\| [a-z][a-z-]+ \| ' "$HERE/../procedures/slop.md" | grep -v '^| id |' | awk -F'|' '{gsub(/ /, "", $2); print $2 "\t" $4}' > "$scratch/slop-cat.tsv"
 grep -o 'hit("[a-z-]*"' "$HERE/slop-scan.sh" | cut -d'"' -f2 | sort -u > "$scratch/slop-scan-ids"
 grep -o "flag('[a-z-]*'" "$HERE/slop-page.js" | cut -d"'" -f2 | sort -u > "$scratch/slop-page-ids"
@@ -2210,7 +2252,9 @@ mkdir -p "$lx/app/(auth)" && printf 'x\n' > "$lx/app/(auth)/login.tsx" && printf
 git -C "$lx" worktree add -q --detach "$scratch/lessonsfx-wt" 2>/dev/null
 check "a path is matched from the root of the checkout that holds it: a worktree's absolute path, a subfolder's relative one" '(cd "$lx" && bash "$RUN" lessons "$scratch/lessonsfx-wt/src/api/users.py" | has "\[r1\]" && (cd src/ui && bash "$RUN" lessons form.tsx | has "\[r2\]") && bash "$RUN" lessons src/api/new_file_to_come.py | has "\[r1\]")'
 check "a scope may hold a closing paren, and words match the lesson text, never a scope glob" '(cd "$lx" && bash "$RUN" lessons "app/(auth)/login.tsx" | has "\[r7\]" && ! bash "$RUN" lessons --check | has "^stale [0-9]* app/" && ! bash "$RUN" lessons --words src | has "\[r1\]")'
-check "with neither paths nor words the lookup lists every lesson, and none comes from the template text" '(cd "$lx" && [ "$(bash "$RUN" lessons | wc -l | tr -d " ")" = 7 ] && bash "$RUN" lessons | head -1 | has "\[r5\]")'
+printf '%s\n' '- [rw] (database) Migrations must be reversible in the build pipeline' '- [rq] (docs) Name the “ui” layer—never the view' >> "$lx/.idleflow/lessons.md"
+check "a word matches the lesson text only as a whole word, never inside a longer one, with typographic punctuation as a boundary" '(cd "$lx" && ! bash "$RUN" lessons --words ui | has "\[rw\]" && bash "$RUN" lessons --words build | has "\[rw\]" && bash "$RUN" lessons --words "pipeline" | has "\[rw\]" && bash "$RUN" lessons --words migrations | has "\[rw\]" && ! bash "$RUN" lessons --words line | has "\[rw\]" && ! bash "$RUN" lessons --words migration | has "\[rw\]" && bash "$RUN" lessons --words ui | has "\[rq\]" && bash "$RUN" lessons --words layer | has "\[rq\]")'
+check "with neither paths nor words the lookup lists every lesson, and none comes from the template text" '(cd "$lx" && [ "$(bash "$RUN" lessons | wc -l | tr -d " ")" = 9 ] && bash "$RUN" lessons | head -1 | has "\[r5\]")'
 check "the doctor reports unscoped lessons and scope paths that match no file" '(cd "$lx" && c="$(bash "$RUN" lessons --check)" && echo "$c" | has -x "old [0-9]*" && echo "$c" | has -x "stale [0-9]* src/gone/\*\*" && [ "$(echo "$c" | wc -l | tr -d " ")" = 2 ] && doc="$(bash "$RUN" doctor 2>/dev/null)" && echo "$doc" | has "^warn lessons-scope: 1 lessons" && echo "$doc" | has "^warn lessons-paths: .*src/gone/\*\* (line [0-9]*)")'
 printf '%s\n' '- [r8] (src/api/**) validate ids  at the boundary  (seen 2x)' >> "$lx/.idleflow/lessons.md"
 check "the doctor reports one lesson on two lines, as a union merge of two edits leaves it" '(cd "$lx" && bash "$RUN" lessons --check | has -x "dup [0-9]* [0-9]*" && bash "$RUN" doctor 2>/dev/null | has "^warn lessons-dup: ")'

@@ -83,13 +83,17 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   its licence (`run.sh launch-check`); nothing is posted or published, the human does that.
 - **`/idleflow:unslopify`** audits any project's UI for what makes it read as AI-generated, against a cited
   catalogue (`procedures/slop.md`; the research is `docs/research/ui-slop.md`). `scripts/slop-scan.sh` finds the
-  patterns in the source, `scripts/slop-page.js` measures them in the rendered page, and the
-  **`idleflow:slop-auditor`** judges the rest from screenshots. A pattern the project's design system or a recorded
-  waiver chose is reported as chosen and never fixed; pages are scored on how many patterns occur together, not on
-  any single one, and a palette is only a note. The verdict on each page, made by people, mixed or generated, is a
-  judgement of craft (choices that follow from the page's own subject) calibrated against researched human-made
-  sites (`docs/research/human-made.md`), never of taste. The human picks report, polish, restyle or redesign; the fix runs as an idleflow run with the
-  project's own tokens, and the fixed pages are checked again so one generic look is not traded for another.
+  patterns in the source (a plain folder's files too, with no git), `scripts/slop-page.js` measures them in the
+  rendered page, `scripts/slop-frames.sh` turns a video into frames at each scene so rendered media (videos, HTML
+  compositions, images, slides) is audited like pages, each finding with its scene and time, and the
+  **`idleflow:slop-auditor`** judges the rest from screenshots. The audit runs in any folder or on a site's
+  address, with no git and no setup, its files kept outside the target; only a fix needs a git repository. A
+  pattern the project's design system or a recorded waiver chose is reported as chosen and never fixed; pages are
+  scored on how many patterns occur together, not on any single one, and a palette is only a note. The verdict on
+  each page, made by people, mixed or generated, is a judgement of craft (choices that follow from the page's own
+  subject) calibrated against researched human-made sites (`docs/research/human-made.md`), never of taste. The
+  human picks report, polish, restyle or redesign; the fix runs as an idleflow run with the project's own tokens,
+  and the fixed pages are checked again so one generic look is not traded for another.
 - **`idleflow:review-ux`** uses the app the way its end users would, journey by journey, at phone and desktop
   widths, asking at each step whether an end user would know what to do, find it, connect it with their goal and
   see that it worked (`procedures/ux-review.md`). Each place an end user gets stuck, confused or misled is a
@@ -182,8 +186,8 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 `.idleflow/` (conventions, lessons, settings, declined suggestions), `progress.md` and the session notes
 are committed, so everyone who pulls plans with the same rules and lessons. What would otherwise collide:
 
-- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`
-  and `.idleflow/suggestions.md`, so two people's new lines merge instead of conflicting. The trade: when
+- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`,
+  `.idleflow/suggestions.md`, the time log and the learning log, so two people's new lines merge instead of conflicting. The trade: when
   both edit the same lines (two people ticking neighbouring milestone boxes), union keeps both versions;
   the doctor reports a milestone item listed twice so one line can be kept.
 - **Session notes.** Named `s_<YYYYMMDD-HHMM>-<author>.md` (`run.sh session-name`), never by a running
@@ -327,6 +331,7 @@ scripts/idleflow.py             the JSON / gate / guard logic (Python)
 scripts/idleflow.js             the same program in Node; keep the two in sync
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
+scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at each scene cut and one mid-scene, with their times
 scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
