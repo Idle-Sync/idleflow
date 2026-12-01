@@ -804,12 +804,20 @@ wt_work() {
   shas="$( { wg "$p" reflog --format=%H HEAD 2>/dev/null; wg "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
   [ -n "$shas" ] || return 0
   def="$(default_ref)"
+  # a commit only the reflog holds is kept safe when a branch that stays makes the same change: the
+  # default branch (a merge or a squash), or the worktree's own branch and its upstream (a rebase
+  # not merged yet leaves its earlier commits in the reflog, their change on the rebased branch)
+  holders="$def $(wg "$p" rev-parse -q --verify HEAD 2>/dev/null || true) $(wg "$p" rev-parse -q --verify '@{upstream}' 2>/dev/null || true)"
   # shellcheck disable=SC2086 # one sha per word
   for c in $("${G[@]}" rev-list --no-merges $shas --not --branches --remotes 2>/dev/null || echo unreadable); do
     if [ "$c" = unreadable ] || [ -z "$def" ]; then lost=1; break; fi
-    # git cherry marks with + a commit whose change the default branch has no equivalent of
-    out="$("${G[@]}" cherry "$def" "$c" "$c^" 2>/dev/null)" || { lost=1; break; }
-    case "$out" in *"+ $c"*) lost=1; break;; esac
+    held=""
+    for h in $holders; do
+      # git cherry marks with + a commit whose change the holder has no equivalent of
+      out="$("${G[@]}" cherry "$h" "$c" "$c^" 2>/dev/null)" || continue
+      case "$out" in *"+ $c"*) ;; *) held=1; break;; esac
+    done
+    [ -n "$held" ] || { lost=1; break; }
   done
   [ -z "$lost" ] || echo history
 }
