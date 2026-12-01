@@ -387,7 +387,7 @@ ATTR_LINES = re.compile(
     r"|claude-session:"
     r"|(?:[^\w\s]{1,4}[ \t]*)?generated with \[?claude"
     r"|https?://claude\.ai/code/session_\S*[ \t]*$)", re.I | re.M)
-ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file|--notes-file)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+ATTR_FILES = re.compile(r"(?:^|\s)(?:-F|--file|--body-file|--notes-file|--input)(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 ATTR_VALUES = re.compile(r"(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes|(?:-[fF]|--field|--raw-field)\s+[\w.\[\]]+=)(?:=|\s*)[\"']?")
 # a value read from a file: gh api's `-F <field>=@<file>`, and a shell `$(cat <file>)` or `$(< <file>)`
 ATTR_AT = re.compile(r"(?:^|\s)(?:-F|--field)\s+[\w.\[\]]+=@(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
@@ -439,6 +439,8 @@ def cmd_attribution():
         sys.exit(0)
     if not isinstance(cmd, str):
         sys.exit(0)
+    # a backslash at the end of a line continues the same command on the next
+    cmd = re.sub(r"\\\r?\n", " ", cmd)
     cwd = win_path(cwd)
     # every command in the line that publishes text, each where it runs and with its own files
     texts = []
@@ -474,7 +476,8 @@ def cmd_attribution():
                     continue
                 name = r.group(1) or r.group(2) or r.group(3)
             names.append(name)
-        for m in list(ATTR_AT.finditer(seg)) + list(ATTR_CAT.finditer(seg)):
+        # a file read into the message, in the command or into a variable earlier in the line
+        for m in list(ATTR_AT.finditer(seg)) + list(ATTR_CAT.finditer(cmd[:hit.start()] + seg)):
             names.append(m.group(1) or m.group(2) or m.group(3))
         for name in names:
             try:

@@ -792,7 +792,7 @@ const ATTR_LINES = new RegExp(
   "|claude-session:" +
   "|(?:[^\\w\\s]{1,4}[ \\t]*)?generated with \\[?claude" +
   "|https?://claude\\.ai/code/session_\\S*[ \\t]*$)", "imu");
-const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file|--notes-file)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+const ATTR_FILES = /(?:^|\s)(?:-F|--file|--body-file|--notes-file|--input)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
 const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject|-n|--notes|(?:-[fF]|--field|--raw-field)\s+[\w.[\]]+=)(?:=|\s*)["']?/g;
 // a value read from a file: gh api's `-F <field>=@<file>`, and a shell `$(cat <file>)` or `$(< <file>)`
 const ATTR_AT = /(?:^|\s)(?:-F|--field)\s+[\w.[\]]+=@(?:"([^"]+)"|'([^']+)'|(\S+))/g;
@@ -841,6 +841,8 @@ function cmdAttribution() {
     process.exit(0);
   }
   if (typeof cmd !== "string") process.exit(0);
+  // a backslash at the end of a line continues the same command on the next
+  cmd = cmd.replace(/\\\r?\n/g, " ");
   cwd = winPath(cwd);
   // every command in the line that publishes text, each where it runs and with its own files
   let texts = [];
@@ -875,7 +877,8 @@ function cmdAttribution() {
       }
       names.push(name);
     }
-    for (const m of [...seg.matchAll(ATTR_AT), ...seg.matchAll(ATTR_CAT)]) names.push(m[1] || m[2] || m[3]);
+    // a file read into the message, in the command or into a variable earlier in the line
+    for (const m of [...seg.matchAll(ATTR_AT), ...(cmd.slice(0, hit.index) + seg).matchAll(ATTR_CAT)]) names.push(m[1] || m[2] || m[3]);
     for (let name of names) {
       try {
         name = winPath(name);
