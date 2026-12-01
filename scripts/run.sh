@@ -1996,8 +1996,10 @@ JSON
       fi
       if "${G[@]}" show-ref -q --verify "refs/heads/$br"; then idleflow_rt set "$ACTIVE/run.json" blitz_kept "$(json_str "$br")"; fi
       idleflow_rt set "$ACTIVE/run.json" blitz_branch null
-      idleflow_rt set "$ACTIVE/run.json" care '"normal"'
-      echo "on $from; the light commits stay on $br"
+      # the care the conventions set, since the full run goes on as the repo asks (blitz is the light way itself)
+      care="$(conventions_value care)"; case "$care" in strict) ;; *) care=normal;; esac
+      idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
+      echo "on $from; the light commits stay on $br; care: $care"
       exit 0
     fi
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
@@ -2278,6 +2280,8 @@ JSON
     gd=("${G[@]}" diff -M)
     # NUL-separated, so a name git would quote is read as it is
     files="$("${gd[@]}" -z --name-only "$base" HEAD -- . ':(exclude).idleflow' | tr '\0' '\n' | awk 'NF')"
+    # every path a change touched, a moved file's old path too, for the dependency and migration checks
+    touched="$("${G[@]}" diff --no-renames -z --name-only "$base" HEAD -- . ':(exclude).idleflow' | tr '\0' '\n' | awk 'NF')"
     nf="$(printf '%s\n' "$files" | awk 'NF { n++ } END { print n + 0 }')"
     # a binary change counts one line; a pure rename counts none
     nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 1 : $1 + $2) } END { print n + 0 }')"
@@ -2285,9 +2289,9 @@ JSON
     out=0
     [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
     [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
-    deps="$(printf '%s\n' "$files" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
+    deps="$(printf '%s\n' "$touched" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
     [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
-    migs="$(printf '%s\n' "$files" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
+    migs="$(printf '%s\n' "$touched" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
     [ -z "$migs" ] || { echo "quick-check: migration or schema changed: $migs"; out=1; }
     exit "$out"
     ;;
