@@ -2144,9 +2144,14 @@ ut="$scratch/slop-untracked"; mkdir -p "$ut/new" && git -C "$ut" init -q && cp "
 bash "$SCAN" --repo "$ut/new" > "$scratch/slorut.tsv" 2> "$scratch/slorut.err"; utrc=$?
 check "slop-scan reads a folder git tracks nothing in rather than report it clean" '[ "$utrc" = 0 ] && has -F "violet-accent${T}a.css:1" "$scratch/slorut.tsv" && has -F "git tracks no file in" "$scratch/slorut.err"'
 FRAMES="$HERE/slop-frames.sh"; vf="$scratch/slop-video"; mkdir -p "$vf"
-bash "$FRAMES" "$vf/none.mp4" "$vf/o" >/dev/null 2>&1; frc1=$?; printf 'not a video\n' > "$vf/t.txt"; bash "$FRAMES" "$vf/t.txt" "$vf/o" >/dev/null 2>&1; frc2=$?
-check "slop-frames refuses a missing file or one that is not a video (exit 2)" '[ "$frc1" = 2 ] && [ "$frc2" = 2 ]'
+bash "$FRAMES" "$vf/none.mp4" "$vf/o" >/dev/null 2>&1; frc1=$?; printf 'not a video\n' > "$vf/t.txt"
+SLOP_SCENE_THRESHOLD="0.3)',showinfo,null" bash "$FRAMES" "$vf/t.txt" "$vf/o" > /dev/null 2> "$scratch/frames.err"; frc5=$?
+check "slop-frames refuses a missing file and a scene threshold that is not a number (exit 2), with or without ffmpeg" '[ "$frc1" = 2 ] && [ "$frc5" = 2 ] && has -F "SLOP_SCENE_THRESHOLD is a number from 0 to 1" "$scratch/frames.err"'
 if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+  bash "$FRAMES" "$vf/t.txt" "$vf/o" >/dev/null 2>&1; frc2=$?
+  printf "ffconcat version 1.0\nfile '%s'\n" "$vf/t.txt" > "$vf/list.ffconcat"; printf '#EXTM3U\n#EXTINF:1,\n%s\n' "$vf/t.txt" > "$vf/list.m3u8"
+  bash "$FRAMES" "$vf/list.ffconcat" "$vf/o" >/dev/null 2>&1; frc3=$?; bash "$FRAMES" "$vf/list.m3u8" "$vf/o" >/dev/null 2>&1; frc4=$?
+  check "slop-frames refuses a file that is not a video, a playlist and a list of other files (exit 2)" '[ "$frc2" = 2 ] && [ "$frc3" = 2 ] && [ "$frc4" = 2 ] && [ ! -e "$vf/o/frames.tsv" ]'
   ffmpeg -hide_banner -loglevel error -nostdin -f lavfi -i color=c=red:s=160x120:d=2 -f lavfi -i color=c=blue:s=160x120:d=2 -filter_complex '[0][1]concat=n=2:v=1' -pix_fmt yuv420p "$vf/two.mp4" >/dev/null 2>&1
   bash "$FRAMES" "$vf/two.mp4" "$vf/out" > "$scratch/frames.out" 2>&1; frc=$?
   check "slop-frames takes a frame at each scene cut and mid-scene, with each scene and time in frames.tsv" '[ "$frc" = 0 ] && [ "$(wc -l < "$vf/out/frames.tsv" | tr -d " ")" = 4 ] && [ "$(cut -f1 "$vf/out/frames.tsv" | sort -u | tr "\n" " ")" = "1 2 " ] && has -x "2${T}cut${T}2.10${T}2.00${T}4.00${T}scene-2-cut.png" "$vf/out/frames.tsv" && [ -s "$vf/out/scene-1-mid.png" ] && [ -s "$vf/out/scene-2-mid.png" ]'
@@ -2163,6 +2168,8 @@ if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
     skip "slop-frames on an h264 stream" "this ffmpeg has no libx264"
   fi
 else
+  bash "$FRAMES" "$vf/t.txt" "$vf/o" >/dev/null 2>&1; frc6=$?
+  check "without ffmpeg slop-frames says so and exits 3" '[ "$frc6" = 3 ]'
   skip "slop-frames on a real video" "ffmpeg is not installed"
 fi
 check "unslopify audits outside a repository and rendered media, writing nothing into the target, and only a fix needs git" 'u="$HERE/../commands/unslopify.md"; has -F "## Audit outside a repository" "$u" && has -F "## Rendered media" "$u" && has -F "\$HOME/.idleflow/audits/" "$u" && has -F "a fix needs the project in a git repository" "$u" && has -F "bash \"\$FRAMES\"" "$u" && has -F "**Rendered media**, when your prompt gives \`Media pages\`" "$HERE/../agents/slop-auditor.md" && has -F "slop-frames.sh" "$HERE/../skills/unslopify-quick/SKILL.md" && has -F "scripts/slop-frames.sh" "$HERE/../README.md"'

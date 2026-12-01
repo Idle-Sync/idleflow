@@ -16,23 +16,35 @@ export LC_ALL=C
 video="${1:-}"; out="${2:-}"
 if [ -z "$video" ] || [ -z "$out" ]; then echo "usage: slop-frames.sh <video> <output folder>" >&2; exit 2; fi
 [ -f "$video" ] || { echo "slop-frames: no file $video" >&2; exit 2; }
+threshold="${SLOP_SCENE_THRESHOLD:-0.3}"
+# it goes into a filter expression, so it is a number and nothing else
+[[ "$threshold" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || { echo "slop-frames: SLOP_SCENE_THRESHOLD is a number from 0 to 1, not '$threshold'" >&2; exit 2; }
 for t in ffmpeg ffprobe; do
   command -v "$t" >/dev/null 2>&1 || { echo "slop-frames: $t is not installed; a video is audited from its frames, which it extracts" >&2; exit 3; }
 done
-threshold="${SLOP_SCENE_THRESHOLD:-0.3}"
-case "$threshold" in 0.[0-9]*|1|1.0) ;; *) echo "slop-frames: SLOP_SCENE_THRESHOLD is a number from 0 to 1, not '$threshold'" >&2; exit 2;; esac
+
+# The file is read only from disk, and only as a media container: a playlist or a concat list would
+# make ffmpeg open the other files or addresses it names.
+SAFE=(-protocol_whitelist file)
+fmt="$(ffprobe -v error "${SAFE[@]}" -show_entries format=format_name -of csv=p=0 -- "$video" 2>/dev/null | tr -d '\r"' | head -n 1 || true)"
+ok=""
+IFS=',' read -r -a names <<< "$fmt"
+for n in "${names[@]}"; do
+  case "$n" in mov|mp4|m4a|3gp|3g2|mj2|matroska|webm|mpegts|avi|gif|mpeg|mpegvideo|flv|ogg) ok=1;; esac
+done
+[ -n "$ok" ] || { echo "slop-frames: $video is not a video container the audit reads (${fmt:-unknown})" >&2; exit 2; }
 
 # the length as decoded, the last frame's time plus one frame: a container's own duration and start
 # time do not agree across formats, and ffmpeg's filters count time from the first frame
-last="$(ffmpeg -hide_banner -nostdin -loglevel error -i "$video" -an -map 0:v:0 -f null -progress pipe:1 -nostats - 2>/dev/null \
+last="$(ffmpeg -hide_banner -nostdin -loglevel error "${SAFE[@]}" -i "$video" -an -map 0:v:0 -f null -progress pipe:1 -nostats - 2>/dev/null \
   | tr -d '\r' | sed -n 's/^out_time_us=\([0-9]*\)$/\1/p' | tail -n 1 || true)"
-rate="$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 -- "$video" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
+rate="$(ffprobe -v error "${SAFE[@]}" -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 -- "$video" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
 dur="$(awk -v us="$last" -v r="$rate" 'BEGIN { if (us !~ /^[0-9]+$/) exit; f = 0; n = split(r, q, "/"); if (n == 2 && q[2] + 0 > 0 && q[1] + 0 > 0) f = q[2] / q[1]; printf "%.3f", us / 1000000 + f }')"
 case "$dur" in ""|*[!0-9.]*) echo "slop-frames: $video has no video stream with a duration" >&2; exit 2;; esac
 mkdir -p "$out"
 
 # the times at which a new scene starts, after the first one at 0
-cuts="$(ffmpeg -hide_banner -nostdin -i "$video" -an -filter:v "select='gt(scene,$threshold)',showinfo" -f null - 2>&1 \
+cuts="$(ffmpeg -hide_banner -nostdin "${SAFE[@]}" -i "$video" -an -filter:v "select='gt(scene,$threshold)',showinfo" -f null - 2>&1 \
   | tr -d '\r' | sed -n 's/.*pts_time:\([0-9.]*\).*/\1/p' || true)"
 
 # one line per frame to take: scene, kind, time, scene start, scene end
@@ -57,7 +69,7 @@ plan="$(printf '0\n%s\n' "$cuts" | awk -v dur="$dur" '
 # is the one at its time in any container, including one with no index.
 expr="$(cut -f3 <<< "$plan" | sort -un | awk 'NF { printf "%s(gte(t,%s)*(isnan(prev_t)+lt(prev_t,%s)))", (n++ ? "+" : ""), $1, $1 }')"
 tmp="$out/.frames"; mkdir -p "$tmp"; rm -f "$tmp"/f-*.png
-grab() { ffmpeg -hide_banner -nostdin -loglevel info -y -i "$video" -an -vf "select='$expr',showinfo" "$@" "$tmp/f-%04d.png" 2>&1; }
+grab() { ffmpeg -hide_banner -nostdin -loglevel info -y "${SAFE[@]}" -i "$video" -an -vf "select='$expr',showinfo" "$@" "$tmp/f-%04d.png" 2>&1; }
 log="$(grab -fps_mode passthrough || true)"
 # ffmpeg before 5.1 knows the option as -vsync
 case "$log" in *"fps_mode"*"not found"*|*"Unrecognized option 'fps_mode'"*) log="$(grab -vsync passthrough || true)";; esac
