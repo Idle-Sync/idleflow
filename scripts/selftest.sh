@@ -2178,11 +2178,21 @@ printf '%s\n' '@theme { --shadow-md: 9px 9px 0 0 #000; }' > "$sk/src/tw.css"
 for n in 1 2 3 4 5 6; do printf '%s\n' "export const V$n = () => <div className=\"shadow-brutal2 shadow-md\">v</div>"; done > "$sk/src/v3.tsx"
 printf '%s\n' '.hero { font: 700 2rem/1 "Instrument Serif"; }' '.syne-section { --font-size: 2rem; }' > "$sk/src/type.css"
 printf '%s\n' 'const clip = openai.sora({ prompt })' > "$sk/src/ai.ts"
+# a box-shadow after another shadow property (10,10), a style object (11,11), two composed tokens of three
+# uses each that are not one kit, a faint 8-digit hex, and a face set through a quoted token
+for n in 1 2 3 4 5 6; do
+  printf '.e%s { --shadow-color: #000; box-shadow: 10px 10px 0 var(--shadow-color); }\n.x%s { box-shadow: 3px 3px 0 #0000001a; }\n' "$n" "$n"
+  printf '%s\n' "export const S$n = { boxShadow: '11px 11px 0 #000' }"
+done > "$sk/src/edges.css"
+printf '%s\n' ':root { --shadow-one: var(--ax) var(--ay) 0 0 #000; --shadow-two: var(--bx) var(--by) 0 0 #000; }' > "$sk/src/vars.css"
+for n in 1 2 3; do printf '%s\n' "export const O$n = () => <div className=\"shadow-one\">o</div>" "export const W$n = () => <div className=\"shadow-two\">w</div>"; done > "$sk/src/vars.tsx"
+printf '%s\n' 'export const theme = { "--font-display": "var(--font-syne)" }' > "$sk/src/token.ts"
 git -C "$sk" add -A
 bash "$SCAN" --repo "$sk" > "$scratch/slopkit.tsv" 2>&1
 sed -i.bak '4d' "$sk/src/kit.tsx" && rm -f "$sk/src/kit.tsx.bak"; bash "$SCAN" --repo "$sk" > "$scratch/slopkit5.tsv" 2>&1
 check "slop-scan finds one hard shadow on six boxes, by value, class and token, and none on five" '[ "$(grep -c "^hard-shadow-kit${T}src/kit.tsx" "$scratch/slopkit.tsv")" = 5 ] && has -F "hard-shadow-kit${T}src/theme.css:2" "$scratch/slopkit.tsv" && ! has -F "src/kit.tsx:6" "$scratch/slopkit.tsv" && ! has -F "src/theme.css:3" "$scratch/slopkit.tsv" && ! has "^hard-shadow-kit${T}src/kit.tsx" "$scratch/slopkit5.tsv"'
 check "slop-scan reads a shadow with no blur, in rem, as a later layer, as a Tailwind config token or a redefined size, and never a faint one" 'for c in a r m; do [ "$(grep -c "^hard-shadow-kit${T}src/forms.css:.*[.]$c[1-6] " "$scratch/slopkit.tsv")" = 6 ] || exit_kit=1; done; [ -z "${exit_kit:-}" ] && ! grep -q "^hard-shadow-kit.*[.]f[1-6] " "$scratch/slopkit.tsv" && [ "$(grep -c "^hard-shadow-kit${T}src/v3.tsx" "$scratch/slopkit.tsv")" = 6 ]'
+check "slop-scan reads a shadow after another shadow property and in a style object, once per line, and keeps composed tokens and faint hex apart" '[ "$(grep -c "^hard-shadow-kit${T}src/edges.css" "$scratch/slopkit.tsv")" = 12 ] && ! grep -q "^hard-shadow-kit.*[.]x[1-6] " "$scratch/slopkit.tsv" && ! has "^hard-shadow-kit${T}src/vars.tsx" "$scratch/slopkit.tsv" && [ "$(cut -f1,2 "$scratch/slopkit.tsv" | sort | uniq -d | grep -c "^hard-shadow-kit")" = 0 ] && has -F "fallback-sans${T}src/token.ts:1" "$scratch/slopkit.tsv"'
 check "slop-scan names the fallback faces where code sets them, and not a size token or an API call" 'has -F "fallback-serif${T}src/theme.css:1" "$scratch/slopkit.tsv" && has -F "fallback-sans${T}src/theme.css:2" "$scratch/slopkit.tsv" && has -F "fallback-serif${T}src/fonts.ts:1" "$scratch/slopkit.tsv" && has -F "fallback-sans${T}src/fonts.ts:1" "$scratch/slopkit.tsv" && ! has -F "src/fonts.ts:2" "$scratch/slopkit.tsv" && has -F "fallback-serif${T}tailwind.config.js:7" "$scratch/slopkit.tsv" && has -F "fallback-serif${T}src/type.css:1" "$scratch/slopkit.tsv" && ! has -F "src/type.css:2" "$scratch/slopkit.tsv" && ! has -F "src/ai.ts" "$scratch/slopkit.tsv"'
 check "the designer starts from no face a slop pattern names, unless the human, the brief or the style chose it" '! grep -iE "^\| [^|]+ \| [^|]+ \| [^|]*(fraunces|instrument|space grotesk|syne|sora|bricolage)" "$HERE/../procedures/design-data.md" && has -F "a face a pattern in \`procedures/slop.md\` names is taken only when the human, the brief or the chosen style names it" "$HERE/../agents/designer.md"'
 grep -E '^\| [a-z][a-z-]+ \| ' "$HERE/../procedures/slop.md" | grep -v '^| id |' | awk -F'|' '{gsub(/ /, "", $2); print $2 "\t" $4}' > "$scratch/slop-cat.tsv"
