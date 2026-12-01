@@ -9,7 +9,7 @@ You propose; the human decides. You never install anything and never edit the re
 
 ## Mode `scan`
 
-Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, and the code-line count from `run.sh loc` (docs, lockfiles and generated files already excluded).
+Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, the code-line count from `run.sh loc` (docs, lockfiles and generated files already excluded), and `Curated suggestions: <path>`.
 
 Spend at most 15 tool calls. Check for presence; do not read files in full.
 
@@ -21,6 +21,7 @@ Spend at most 15 tool calls. Check for presence; do not read files in full.
 - **Tools on this machine.** `uv`, `poetry`, `pnpm`, `bun`, `docker`, `just`, `pre-commit`, `ctags`: `command -v` each.
 - **Languages** by file count (`git ls-files` + extensions), top three.
 - **Code size.** `code_lines >= LARGE_REPO_LOC` means a large codebase: add the candidate `code-map` (see below).
+- **Curated suggestions.** Read the file `Curated suggestions:` names. For each entry whose `signals:` the code or the project description shows, write a gap for its `capability:` with the entry's heading up to its first parenthesis as a candidate, beside the alternatives the entry lists that name a tool; the researcher checks it like any other candidate, and the hand-written route goes into the proposal, not into the candidates.
 
 Write `.idleflow/runs/active/stack-scan.md`:
 
@@ -58,7 +59,7 @@ Reply with only one JSON line: `{"gaps":N,"research_units":["..."],"large_repo":
 
 ## Mode `propose`
 
-Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md`.
+Inputs: `stack-scan.md`, `stack-research.md` (written by `idleflow:stack-researcher`; every claim in it carries a source URL), `.idleflow/conventions.md` and `Curated suggestions: <path>`. A proposal built on a curated entry carries `curated: yes` and every `check first:` line of that entry in a `check first:` field of its own, each as `stack-research.md` found it now (the entry's own words only where the research says nothing of it), is never chosen over another candidate because it is curated, and has `default: decline`: it is adopted only on the human's yes.
 
 Write `.idleflow/runs/active/stack.md`:
 
@@ -77,7 +78,9 @@ cons: <≤3, concrete, including the cost to adopt>
 evidence: <≤3 one-line facts from stack-research.md, each with its URL>
 install: <the verified command from stack-research.md, or "see <url>" if none was verified>
 needs_install: <none | tool, present on this machine: yes/no>
-default: accept | decline   # what you'd do if the human is not there
+default: accept | decline   # what you'd do if the human is not there; decline for a curated proposal
+curated: yes                  # only for a proposal built on a curated entry
+check first: <every check first: line of the entry; only for a curated proposal>
 ```
 
 For a large repo, the proposal titled **Code map for a large codebase** lists every option the researcher covered, each with pros and cons and whether it sends code or queries off this machine, and names one recommendation with the reason; an option that sends code off the machine is never the recommendation unless the repo's conventions already allow it. An accepted code map is recorded as `code_map`, `code_map_query` and `code_map_status` under "Repo fit" in `.idleflow/conventions.md`. State the threshold and the measured count so the human can see why it is being raised.
