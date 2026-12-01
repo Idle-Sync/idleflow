@@ -31,6 +31,8 @@ A journey is walked more than once, because end users do more than the expected:
 
 Judge each against the usability heuristics ([NN/g, ten usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/)): the system shows its status; it speaks the end user's language; the end user can undo and leave; it is consistent within itself and with what end users know; it prevents errors before reporting them; it shows options rather than relying on memory; it serves both new and practised end users; it shows only what the step needs; errors say what happened and how to recover; help is there where it is needed.
 
+At every step walked, also read the browser console and the failed network requests, and write what they held on that step's `checks_run:` line (`console: none` when there was nothing). An error or failed request is a finding when an end user meets its effect (a step that does not respond, content that is missing, a result that is wrong), at the severity of that effect; one whose effect no end user meets is recorded there and is not a finding.
+
 ## 4. A finding
 
 A finding is a place an end user gets stuck, confused or misled, never a matter of taste, and never a code fault the correctness reviewer covers. Each one has:

@@ -97,6 +97,15 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   design reviewer on `ui` tasks when the repo has an approved preview (`STEP_UX`), after the merge when the app
   runs only from the main checkout, and on its own as `/idleflow:ux`, which can fix the findings through a run
   and walk the journeys again.
+- **`/idleflow:design`** runs design passes on built screens without starting a feature: `critique` reviews
+  named screens against the handbook, the design system and the UX craft practices and fixes nothing;
+  `polish` proposes a final craft pass (spacing rhythm, alignment, type details, every state), and `type`,
+  `colour` and `motion` do the same for one concern. Each proposal is shown as a page of current against
+  proposed, then kept as an artifact or applied through a run. `live` changes one screen in a scratch copy,
+  shows it rendered and repeats on the human's words until they stop; nothing in the project changes until
+  they apply it. Every finding names its UX craft practice and knowledge base section. On a `ui` run the
+  polish pass is offered after the merged design check, and what it would change is reported as findings
+  after merge.
 - **`/idleflow:api-docs`** writes a project's API and service reference from its code in one step
   (**`idleflow:api-docs`**): every element callers use, its inputs, outputs, errors and authentication, and an
   example run against the service where one is served, in the repo's own docs format. A source list beside each
@@ -134,6 +143,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Security review | a security reviewer on `security` tasks: the repo's own controls first, a traced source and use for every finding, OWASP risk rating with CWE ids | plan `security:`, `agents/review-security.md`, `procedures/security-review.md` |
 | AI-looking UI | `/idleflow:unslopify`: a cited catalogue, static and rendered checks, chosen looks kept, pages scored on combinations of patterns, fixes at the level the human picks and checked again | `procedures/slop.md`, `agents/slop-auditor.md`, `scripts/slop-scan.sh`, `scripts/slop-page.js` |
 | UX review | a reviewer walks the app's journeys as an end user on `ui` tasks with a preview, and on its own; each place an end user gets stuck is a finding with its screenshot | `STEP_UX`, `agents/review-ux.md`, `procedures/ux-review.md`, `commands/ux.md` |
+| Design passes | `/idleflow:design`: critique, polish, type, colour, motion and live passes on built screens outside a run, shown current against proposed and kept or applied through a run; a polish pass after the merged design check on `ui` runs, on a yes | `commands/design.md`, `agents/review-design.md`, `procedures/design.md`, step 8 of `commands/feature.md` |
 | API docs | written from the code by one step, each element's source recorded; a task that changes a source updates its docs before review | `api_docs:` in conventions, `agents/api-docs.md`, `commands/api-docs.md`, `run.sh api-docs` |
 | Launch kit | `/idleflow:launch-video`: a launch video on the app's real screens, a post per channel, an Open Graph image, release notes, landing copy, a launch plan; every claim traced to what shipped, every outside asset licensed, nothing published | `commands/launch-video.md`, `agents/launch-writer.md`, `procedures/launch.md`, `run.sh launch-check` |
 | Blueprints | a reusable part saved as ideas with no code, in `~/.idleflow/blueprints/` and the repo on a yes; built from as an issue; suggested by the retro when worth keeping | `agents/blueprinter.md`, `commands/blueprint.md`, `templates/blueprint.md`, `run.sh blueprint-check` |
@@ -292,6 +302,7 @@ commands/launch-video.md        prepare the launch of what shipped: video, chann
 commands/blueprint.md           save a reusable part as a code-free blueprint, to build again later in any project
 commands/unslopify.md           audit a UI for what reads as AI-generated, then fix it at the level the human picks
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
+commands/design.md              design passes on built screens: critique, polish, type, colour, motion, live; kept or applied through a run
 commands/api-docs.md            write the API and service reference from the code; `check` reports docs that no longer match
 skills/vocab/SKILL.md           one term per concept: check, fix, backfill and add a term; /idleflow:vocab, used inside and outside a run
 skills/lessons/SKILL.md         the lessons that apply to the files at hand: find, add without near-duplicates, backfill scopes
@@ -312,6 +323,7 @@ scripts/idleflow.py             the JSON / gate / guard logic (Python)
 scripts/idleflow.js             the same program in Node; keep the two in sync
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
+scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
 .github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings

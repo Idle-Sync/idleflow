@@ -2,6 +2,10 @@
 
 Read by `idleflow:designer` before it designs and by `idleflow:review-design` before it reviews. The numbers, pairings and checklists it refers to are in `procedures/design-data.md`. The principles behind these rules, each with varied, sourced examples and when it does not apply, are the design knowledge base, `docs/research/design-knowledge.md` in the plugin (the `docs` folder beside the `procedures` folder): read the sections a decision touches before deciding it, and cite the principle a finding or a choice rests on. Its examples show a principle at work; never copy one as a look.
 
+The rules are written for a browser UI. On a native mobile, native desktop or cross-platform stack, the data file's "Platforms other than the web" section gives the units, type, motion and component conventions that replace the web-specific ones here.
+
+**One set of rules.** When other design skills are installed (in the skill folder in the home directory or the project's, or in an installed plugin), the repo's design system wins over them, then this handbook; a skill's rule that contradicts either is not followed, and a rule a skill adds that the design system lacks is offered to the human for the design system, never followed on its own.
+
 A screen is designed when someone who has never seen it can tell in two seconds what it is for and what to do first, and would recognise it again tomorrow. Correct, accessible and consistent is the floor; distinct is the goal.
 
 ## 1. Decide the direction before any pixel
@@ -14,6 +18,10 @@ Write four lines before choosing a single token:
 4. **What it refuses.** The look it must not drift into (see section 9).
 
 Every later choice is checked against these four lines. When two options both fit, pick the one a competitor would not.
+
+**Start from the category, decide by the direction.** Before the four lines turn into tokens, reason from the product's category and its end users to a whole starting system (style, palette, type pairing, spacing scale, and what that category must avoid), as the data file's "From product category to a starting system" says. The category is only the starting point: the four lines and the design brief decide, and each part they change from the category's row is recorded in the design system with its reason.
+
+**A chosen style stays chosen.** When the direction chooses a style, the design system records it once: the `Style:` line under Direction names it, and the "Style family" section under it holds the rule set: its type, its colour use, its space, its shape, its depth and its motion, with the reason the direction chose it. The rule set comes from `skills/ux-craft/reference/styles.md` in the plugin when that file exists and names the family; otherwise the designer writes it from the family's defining traits, one line per area. Every later screen follows that rule set as it follows the tokens, so later screens do not drift back to defaults; a screen that departs from it does so only where its spec records why.
 
 ## 2. Type carries most of the identity
 
@@ -31,6 +39,8 @@ Every later choice is checked against these four lines. When two options both fi
 - Contrast is measured, not eyeballed: body text at least 4.5:1 against its background, large text and UI boundaries at least 3:1 (WCAG 2.2 AA). Record the ratio next to each text role.
 - Dark mode is its own set of role values, not an inversion: lower the saturation of accents, raise surfaces by lightness rather than shadow, keep text off pure white.
 - Colour never carries meaning alone: pair it with a cue that does not depend on colour.
+- Structure is low-contrast and content high-contrast: borders, dividers and surfaces sit close to the page, so text and the actions stand out from them.
+- Use near-black and near-white, never the pure values, for text and surfaces; the neutrals carry the slight tint above.
 
 ## 4. Space, grid and layout
 
@@ -39,6 +49,9 @@ Every later choice is checked against these four lines. When two options both fi
 - A grid gives order; breaking it once, on purpose, gives interest. Asymmetry, overlap and generous negative space are tools, not accidents.
 - Density follows the work: a screen an end user works in all day holds more per view than one they meet once. Do not average them.
 - Mobile first. Breakpoints come from where the content breaks, not from device names. No horizontal scroll at any width; touch targets at least 44 by 44 points.
+- Separate with space first, then a fine dividing line; a boxed card is for content that is one object an end user acts on.
+- One depth technique per theme (shadow, border or surface lightness), and no shadows on dark surfaces, which lift by lightness instead.
+- A container's outer padding is at least its inner padding, and a nested element's corner radius is the outer radius minus the gap between them.
 
 ## 5. Hierarchy and flow
 
@@ -54,10 +67,15 @@ Every later choice is checked against these four lines. When two options both fi
 - One orchestrated entrance beats scattered effects on every element.
 - Plain CSS transitions cover most needs. Motion that plain transitions cannot express justifies an animation library (the data file names the usual picks); propose it through the library step, never add it silently.
 - Honour `prefers-reduced-motion`: replace movement with a fade or nothing.
+- **Feedback at the element.** Every result of an end user's action shows motion on the element it concerns, matching its meaning: a refusal answers on the input with a short refusal movement beside its message, a pending action turns in place into its progress and then its result, an added or removed item grows or collapses where it is so its neighbours move rather than jump.
+- **Continuity between screens.** A move between screens is not a hard cut: an element both screens share moves and reshapes from its place on the first to its place on the next, and the rest arrives around it, through the platform's shared-element or view transitions or the motion library's layout animation.
+- **Placement near the trigger.** A menu, popover or sheet opens from and next to the control that opened it; where the platform fixes the position, the opening motion still starts at the trigger.
+- Feedback and continuity are required motion, since they explain cause and effect; the limits on decorative motion above still hold. Under reduced motion each becomes a fade or an instant change, and no meaning is lost: a refusal still shows its message.
+- The spec lists, for each screen, the feedback for every state change and the transition for every way in and out: what moves, from where to where, and the token it uses, and where each menu, popover or sheet opens.
 
 ## 7. Every state is designed
 
-For each screen, design: empty (first use, with the action that fills it), loading (skeletons shaped like the content, not spinners everywhere), partial, error (what happened, what to do, without blame), success, and offline where it applies. For each control: default, hover, focus-visible, active, disabled, and invalid. Forms: visible labels, help text before the error, errors next to the field, input kept on failure.
+For each screen, design every state, the feedback that moves it from one to the next and the transition for each way in and out (§6): empty (first use, with the action that fills it), loading (skeletons shaped like the content, not spinners everywhere), partial, error (what happened, what to do, without blame), success, and offline where it applies. For each control: default, hover, focus-visible, active, disabled, and invalid. Forms: visible labels, help text before the error, errors next to the field, input kept on failure.
 
 ## 8. Accessibility is part of the design, not a pass at the end
 
@@ -84,9 +102,11 @@ The signs are the catalogue in `procedures/slop.md`, beside this file: the one l
 
 `design-brief` (one run, `procedures/design-brief.md`): the human's answers on references, feel, end users, what is fixed and what to avoid, asked before any direction is proposed and kept in the design system's Brief section.
 
-`design-system` (lasting, shared by every run; its sections are `templates/design-system.md`, and only a project with screens people see has one, a frontend or a game, never an API or a backend): the direction's four lines, the tokens (type families and scale, colour roles for light and dark with contrast ratios, spacing, radius, elevation, motion durations and easing, breakpoints), the component inventory with what each is for, the libraries in use, the looks the project avoids, and for a game its art direction, HUD and menus, in-game text, feedback timing and how it reads at each screen size.
+`design-system` (lasting, shared by every run; its sections are `templates/design-system.md`, and only a project with screens people see has one, a frontend or a game, never an API or a backend): the direction's four lines, the platform it designs for, the chosen style family's rule set when the direction chose one, the tokens (type families and scale, colour roles for light and dark with contrast ratios, spacing, radius, elevation, motion durations and easing, breakpoints), the component inventory with what each is for, the libraries in use, the looks the project avoids, and for a game its art direction, HUD and menus, in-game text, feedback timing and how it reads at each screen size.
 
 `design-options` (one run, before the design system exists): three directions for the human to choose from, each a `direction.md` (the four lines and the tokens, contrast measured) and a `preview.html` that opens from disk and shows the palette, the type pairing and the issue's main screen in light and dark, plus `rejected.md` with the human's reason for each set they turned down. The chosen one is carried into `design-system`.
+
+`design-variants` (one run, for a component or interaction the spec leaves open): two or three versions of it behind a switcher on one `preview.html` in `design-variants/<slug>/`, which opens from disk with all CSS inline, no script and no request to another host, the switcher built from form controls and CSS, plus `variants.md` naming each version and what it decides. It is shown as `procedures/talking.md` **Showing something visual** says; the human picks one, and the pick and its reason go into the design system's Components section. This is `design-options` at the level of one component.
 
 `design-preview` (one run): a page beside `design`, opened from disk or shown as an artifact, with the palette and its contrast, the type scale and each screen of the spec as a layout sketch at phone and desktop width; at setup or init, `design-system-preview` shows the palette and type alone.
 
