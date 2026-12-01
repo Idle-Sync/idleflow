@@ -10,6 +10,8 @@ A light skill reads what the full command reads: `.idleflow/conventions.md`, the
 
 Before it changes anything, a light skill weighs whether the ask is too big or too risky for it, from the code it reads: the change spreads over many files or several areas, alters stored data or a migration, moves money, or touches sign-in, permissions or secrets. When it is, say so in one sentence with the evidence (the files or the code that show it), and ask **The full command (Recommended)** / **Keep it quick**. **The full command** names the command and starts it with the same ask; a light skill whose run is not one the full command goes on with first stops any preview it started and finishes its run (`finish done`). **Keep it quick** goes on, and the trail says why it looked risky.
 
+Every answer a light skill takes for a human who is not present, or that autopilot takes, is recorded as `procedures/talking.md` **Deciding for a human who is not there** says.
+
 The step-up check holds in prototyping mode too: a risky change in a prototype is still offered the full path. Under `asking: autopilot` it is asked when the human named the light way for this request; otherwise autopilot takes the recommendation. With no human present, take the full command.
 
 ## The first question

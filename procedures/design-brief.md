@@ -6,7 +6,7 @@ People still choose a design direction better than an agent does, so idleflow as
 
 - The design system file (`bash "$RUN" path design-system`) has a **Brief** section with answers: ask once **Keep the brief** / **Change it**. Keep → that section is the brief. Change → ask the questions below, each with the recorded answer offered first.
 - Otherwise, ask the questions below.
-- With no human present, ask nothing: every answer is `designer's choice (human not present)`, and the message that ends the step says so.
+- With no human present, ask nothing: every answer is `designer's choice (human not present)`, recorded once for the whole brief as `procedures/talking.md` **Deciding for a human who is not there** says, and the message that ends the step says so.
 
 ## The questions
 
