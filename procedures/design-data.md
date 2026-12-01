@@ -25,19 +25,19 @@ Before any token, reason from what kind of product this is and who its end users
 
 ## Type pairings
 
-All are open-licence families on Google Fonts. Display face first, text face second, grouped by the kind of product each suits (the table above).
+All are open-licence families on Google Fonts. Display face first, text face second, grouped by the kind of product each suits (the table above). A row whose display face reads as a generator's fallback (the `fallback-serif` and `fallback-sans` patterns of `procedures/slop.md`) names the kind of face instead: the designer picks one of that kind for the brief, never a face a slop pattern names.
 
 | Kind | Feel | Display | Text | Suits |
 |---|---|---|---|---|
-| Work tools | precise, technical | Space Grotesk | IBM Plex Sans | developer products, analytics |
+| Work tools | precise, technical | a technical grotesque | IBM Plex Sans | developer products, analytics |
 | Work tools | terminal-native | IBM Plex Mono | IBM Plex Sans | CLIs, logs, infrastructure |
 | Trust-critical | civic, trustworthy | Newsreader | Public Sans | government, health, finance |
 | Reading and learning | reading-first, accessible | Literata | Atkinson Hyperlegible | learning, long-form, low-vision end users |
-| Reading and learning | warm editorial | Fraunces | Source Sans 3 | publishing, food, lifestyle |
-| Consumer and community | friendly, characterful | Bricolage Grotesque | Figtree | consumer apps, communities |
+| Reading and learning | warm editorial | a warm soft-serif | Source Sans 3 | publishing, food, lifestyle |
+| Consumer and community | friendly, characterful | a characterful grotesque | Figtree | consumer apps, communities |
 | Commerce and hospitality | elegant consumer | DM Serif Display | DM Sans | retail, hospitality |
-| Creative and expressive | calm editorial | Instrument Serif | Geist | portfolios, studios, essays |
-| Creative and expressive | expressive, creative | Syne | Manrope | agencies, events, art |
+| Creative and expressive | calm editorial | a calm high-contrast serif | Geist | portfolios, studios, essays |
+| Creative and expressive | expressive, creative | an expressive wide display | Manrope | agencies, events, art |
 | Energy and launch | bold, athletic | Archivo Black | Archivo | sport, fitness, campaigns |
 | Energy and launch | future-facing | Unbounded | Onest | hardware, crypto, launches |
 

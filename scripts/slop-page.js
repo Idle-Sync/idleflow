@@ -177,18 +177,23 @@
     if (r.width >= 200) return 'container';
     return 'other';
   };
-  const kit = new Map(); let framed = 0;
+  const kit = new Map(); let framed = 0, keylined = 0;
   for (const el of document.body.querySelectorAll('*')) {
     if (!visible(el)) continue;
     const s = css(el), key = hardKey(s.boxShadow);
     if (key || parseFloat(s.borderTopWidth) >= 1 || s.boxShadow !== 'none') framed++;
+    // a thick dark keyline: 2px or more, near black or the text's own colour
+    if (parseFloat(s.borderTopWidth) >= 2 && s.borderTopStyle !== 'none') {
+      const bc = rgba(s.borderTopColor);
+      if (bc && bc.a > 0.5 && (lum(bc) < 0.05 || s.borderTopColor === s.color)) keylined++;
+    }
     if (!key) continue;
     const k = kit.get(key) || { n: 0, roles: new Set() };
     k.n++; k.roles.add(roleOf(el, el.getBoundingClientRect())); kit.set(key, k);
   }
   const [topKey, top] = [...kit.entries()].sort((a, b) => b[1].n - a[1].n)[0] || [];
-  if (top && top.n >= 6 && [...top.roles].filter((r) => r !== 'other').length >= 3 && framed && top.n / framed >= 0.5) {
-    flag('hard-shadow-kit', `one hard shadow (${topKey}) on ${top.n} of ${framed} framed elements, as ${[...top.roles].join(', ')}`);
+  if (top && top.n >= 6 && [...top.roles].filter((r) => r !== 'other').length >= 3 && framed && (top.n / framed >= 0.5 || keylined / framed >= 0.5)) {
+    flag('hard-shadow-kit', `one hard shadow (${topKey}) on ${top.n} of ${framed} framed elements, as ${[...top.roles].join(', ')}; ${keylined} with thick dark keylines`);
   }
 
   const fontOf = (sel) => { const el = [...document.querySelectorAll(sel)].find(visible); return el ? css(el).fontFamily : null; };
