@@ -1765,6 +1765,9 @@ JSON
     add_ignore "$(ignore_file)" '.idleflow/runs/'
     # worktree marker dir: excluded locally (shared by all worktrees), never committed or merged
     add_ignore "$(exclude_file)" '.idleflow-run/'
+    # the folder a browser tool saves screenshots into when it may write nowhere else: excluded locally,
+    # since which tool a clone uses is its own
+    add_ignore "$(exclude_file)" '.playwright-mcp/'
     add_ignore "$(exclude_file)" '.idleflow/worktrees/'
     [ "$kind" != audit ] || mkdir -p "$ACTIVE/slop"
     echo "$id"
