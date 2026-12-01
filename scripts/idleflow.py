@@ -393,6 +393,24 @@ ATTR_PLACE = re.compile(r"(?:^|[;&|]\s*)cd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]
 ATTR_GIT_C = re.compile(r"\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 
 
+def win_path(p):
+    """On Windows, a path the hook got from Git Bash (/c/x, /cygdrive/c/x, or a mount such as /tmp/x)
+    as the native path Python can open; any other path, or any path elsewhere, unchanged."""
+    if not WIN or not p or not p.startswith("/") or p.startswith("//"):
+        return p
+    m = re.match(r"^/cygdrive/([A-Za-z])(/.*)?$", p) or re.match(r"^/([A-Za-z])(/.*)?$", p)
+    if m:
+        return m.group(1).upper() + ":" + (m.group(2) or "/")
+    import subprocess
+    try:
+        out = subprocess.run(["cygpath", "-m", p], capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return p
+
+
 def repo_root(start):
     d = os.path.abspath(start)
     while True:
@@ -421,13 +439,14 @@ def cmd_attribution():
     hit = ATTR_WRITES.search(cmd)
     if not hit:
         sys.exit(0)
+    cwd = win_path(cwd)
     # where git runs: a `cd <dir> &&` before it, then its own -C
     where = cwd
     for m in ATTR_PLACE.finditer(cmd[:hit.start()]):
-        where = os.path.join(where, os.path.expanduser(m.group(1) or m.group(2) or m.group(3)))
+        where = os.path.join(where, win_path(os.path.expanduser(m.group(1) or m.group(2) or m.group(3))))
     c = ATTR_GIT_C.match(cmd, hit.start())
     if c:
-        where = os.path.join(where, os.path.expanduser(c.group(1) or c.group(2) or c.group(3)))
+        where = os.path.join(where, win_path(os.path.expanduser(c.group(1) or c.group(2) or c.group(3))))
     root = repo_root(where)
     if root is None:
         sys.exit(0)
@@ -450,6 +469,7 @@ def cmd_attribution():
                 continue
             name = r.group(1) or r.group(2) or r.group(3)
         try:
+            name = win_path(name)
             texts.append(attr_read(name if os.path.isabs(name) else os.path.join(where, name)))
         except Exception:
             pass

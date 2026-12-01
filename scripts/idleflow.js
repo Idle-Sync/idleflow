@@ -797,6 +797,19 @@ const ATTR_VALUES = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body|--subject)(?:=|\
 const ATTR_PLACE = /(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*&&/g;
 const ATTR_GIT_C = /\bgit\s+(?:-c\s+\S+\s+)*-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/y;
 
+// On Windows, a path the hook got from Git Bash (/c/x, /cygdrive/c/x, or a mount such as /tmp/x) as
+// the native path Node can open; any other path, or any path elsewhere, unchanged.
+function winPath(p) {
+  if (!WIN || !p || !p.startsWith("/") || p.startsWith("//")) return p;
+  const m = /^\/cygdrive\/([A-Za-z])(\/.*)?$/.exec(p) || /^\/([A-Za-z])(\/.*)?$/.exec(p);
+  if (m) return m[1].toUpperCase() + ":" + (m[2] || "/");
+  try {
+    const out = require("child_process").execFileSync("cygpath", ["-m", p], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (out) return out;
+  } catch {}
+  return p;
+}
+
 function repoRoot(start) {
   let d = path.resolve(start);
   for (;;) {
@@ -827,12 +840,13 @@ function cmdAttribution() {
   if (typeof cmd !== "string") process.exit(0);
   const hit = ATTR_WRITES.exec(cmd);
   if (!hit) process.exit(0);
+  cwd = winPath(cwd);
   // where git runs: a `cd <dir> &&` before it, then its own -C
   let where = cwd;
-  for (const m of cmd.slice(0, hit.index).matchAll(ATTR_PLACE)) where = path.resolve(where, home(m[1] || m[2] || m[3]));
+  for (const m of cmd.slice(0, hit.index).matchAll(ATTR_PLACE)) where = path.resolve(where, winPath(home(m[1] || m[2] || m[3])));
   ATTR_GIT_C.lastIndex = hit.index;
   const c = ATTR_GIT_C.exec(cmd);
-  if (c) where = path.resolve(where, home(c[1] || c[2] || c[3]));
+  if (c) where = path.resolve(where, winPath(home(c[1] || c[2] || c[3])));
   const root = repoRoot(where);
   if (root === null) process.exit(0);
   let rules;
@@ -855,6 +869,7 @@ function cmdAttribution() {
       name = r[1] || r[2] || r[3];
     }
     try {
+      name = winPath(name);
       texts.push(attrRead(path.isAbsolute(name) ? name : path.join(where, name)));
     } catch {}
   }
