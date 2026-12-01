@@ -2612,6 +2612,11 @@ check "doctor offers to clean the merged worktrees, asks apart for those holding
 check "wt clean removes only merged, clean worktrees with nothing ignored, keeps their branches, and keeps every other with its reason" '[ ! -d "$wa/wt merged" ] && [ ! -d "$wa/wt squash" ] && [ -f "$wa/wt ign/secret.env" ] && [ -d "$wa/wt dirty" ] && [ -d "$wa/wt unpushed" ] && [ -d "$wa/wt open" ] && [ -d "$wa/wt fresh" ] && [ -d "$wa/wt ren" ] && [ -d "$wa/wt localm" ] && git -C "$wa/repo" show-ref -q --verify refs/heads/merged && has "^kept .*wt dirty (dirty): uncommitted changes" "$scratch/wa-clean" && has "^kept .*wt ign (ign): holds ignored files removal would delete: secret.env$" "$scratch/wa-clean" && [ -d "$wa/wt hid" ] && git -C "$wa/gone-moved" cat-file -e HEAD:g.txt 2>/dev/null && git -C "$wa/repo" worktree repair "$wa/gone-moved" 2>/dev/null && [ -d "$wa/wt hist" ] && [ ! -d "$wa/wt reb" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 12 ]'
 (cd "$wa/repo" && bash "$RUN" wt clean --with-ignored) > "$scratch/wa-clean2" 2>&1
 check "wt clean --with-ignored removes a merged worktree holding ignored files, and nothing else" '[ ! -d "$wa/wt ign" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 11 ]'
+# a worktree folder replaced by another repository is not inspected, so its config runs nothing
+( cd "$wa/repo" && git worktree add -q -b swap "../wt swap" main 2>/dev/null && mv "../wt swap" "../wt swap-was" &&
+  git init -q "../wt swap" && git -C "../wt swap" config core.fsmonitor "touch $wa/fsmonitor-ran" ) > /dev/null 2>&1
+wa_swap="$(cd "$wa/repo" && bash "$RUN" wt audit | grep " swap ")"
+check "a worktree folder now holding another repository counts as moved, and its config runs nothing" '[ "${wa_swap%% *}" = moved ] && [ ! -e "$wa/fsmonitor-ran" ]'
 check "endsession offers wt clean for merged worktrees and lists the ones holding work as next steps" 'has -F "bash \"\$RUN\" wt audit" "$HERE/../commands/endsession.md" && has -F "(\`bash \"\$RUN\" wt clean\`" "$HERE/../commands/endsession.md" && has -F "wt clean --with-ignored" "$HERE/../commands/endsession.md"'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

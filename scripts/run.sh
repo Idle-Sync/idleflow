@@ -776,20 +776,32 @@ work_merged() { # work_merged <sha> <default ref> <branch, empty when detached>
 #   history  a commit only the worktree's own HEAD history or its own refs (refs/worktree, refs/bisect)
 #            hold, whose change no commit of the default branch already makes (so the commits a rebase
 #            or a message-only amend leaves behind do not count)
+# git inside another worktree's folder: what is there may no longer be this repo's worktree (a
+# folder moved or replaced), so its config never runs a command (an fsmonitor or a hook)
+wg() { local p="$1"; shift; git -C "$p" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+# whether a folder is still a worktree of this repo: its git common dir is this repo's
+wt_ours() {
+  local theirs mine
+  theirs="$(wg "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$theirs" in /*|[A-Za-z]:*) ;; *) theirs="$1/$theirs";; esac
+  mine="$("${G[@]}" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$mine" in /*|[A-Za-z]:*) ;; *) mine="$REPO/$mine";; esac
+  [ "$(cd "$theirs" 2>/dev/null && pwd -P)" = "$(cd "$mine" 2>/dev/null && pwd -P)" ]
+}
 # Prints the first that applies, nothing when there is none.
 wt_work() {
   local p="$1" st gd f c shas out def lost=""
-  st="$(git -C "$p" status --porcelain --untracked-files=all 2>&1)" || { echo dirty; return 0; }
+  st="$(wg "$p" status --porcelain --untracked-files=all 2>&1)" || { echo dirty; return 0; }
   [ -z "$st" ] || { echo dirty; return 0; }
-  gd="$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null)" || { echo dirty; return 0; }
+  gd="$(wg "$p" rev-parse --absolute-git-dir 2>/dev/null)" || { echo dirty; return 0; }
   for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
     [ ! -e "$gd/$f" ] || { echo dirty; return 0; }
   done
   # a sparse checkout marks every file it leaves out skip-worktree: only a marked file on disk can hold an edit
   while IFS= read -r f; do
     [ ! -e "$p/$f" ] || { echo dirty; return 0; }
-  done < <(git -C "$p" -c core.quotepath=off ls-files -v 2>/dev/null | sed -n 's/^[a-zS] //p')
-  shas="$( { git -C "$p" reflog --format=%H HEAD 2>/dev/null; git -C "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
+  done < <(wg "$p" -c core.quotepath=off ls-files -v 2>/dev/null | sed -n 's/^[a-zS] //p')
+  shas="$( { wg "$p" reflog --format=%H HEAD 2>/dev/null; wg "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
   [ -n "$shas" ] || return 0
   def="$(default_ref)"
   # shellcheck disable=SC2086 # one sha per word
@@ -806,7 +818,7 @@ wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_
 # The files git ignores in a worktree, which removing it deletes (build output, local settings,
 # secrets), less idleflow's own marker folder; one per line, a folder once.
 wt_ignored() {
-  git -C "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
 }
 # A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
 # branch with no reflog counts as moved.
@@ -848,6 +860,8 @@ wt_audit() {
             bname="$br"
             [ -n "$br" ] || br="detached@$(printf '%s' "$head" | cut -c1-12)"
             work=""
+            # a folder that holds another repository now is not inspected: it counts as moved
+            [ -n "$prunable" ] || [ ! -d "$path" ] || wt_ours "$path" || prunable=1
             [ -n "$prunable" ] || [ ! -d "$path" ] || work="$(wt_work "$path")"
             if [ -n "$locked" ] && [ ! -d "$path" ]; then state=locked
             elif [ -n "$prunable" ] || [ ! -d "$path" ]; then state=moved
@@ -2106,7 +2120,7 @@ JSON
               if [ "$state" = ignored ] && [ -z "$with_ignored" ]; then
                 echo "kept $p ($br): holds ignored files removal would delete: $(wt_ignored "$p" | head -5 | paste -sd, - | sed 's/,/, /g')"; continue
               fi
-              top="$(git -C "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+              top="$(wg "$p" rev-parse --show-toplevel 2>/dev/null || true)"
               # without --force git refuses a worktree that changed since the audit
               if err="$("${G[@]}" worktree remove "$p" 2>&1)"; then
                 [ -z "$top" ] || "${G[@]}" config --local --remove-section "idleflow.worktree.$top" 2>/dev/null || true
