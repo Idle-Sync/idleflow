@@ -478,7 +478,17 @@ set_project_conf() { # set_project_conf <KEY> [value]: no value removes the key
 # new progress entries at the top); git's built-in union driver keeps both sides instead of conflicting.
 # The debt file is shared but never merged by union: its entries are removed as well as added, and a
 # union of two removals next to each other would bring both entries back.
-union_merge_files() { { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
+# The learning mode in force: the run's own (run.json learning), else the conventions' line.
+run_learning() {
+  local l=""
+  [ ! -f "$ACTIVE/run.json" ] || l="$(idleflow_rt get "$ACTIVE/run.json" learning 2>/dev/null || true)"
+  case "$l" in ""|null) l="$(conventions_value learning)";; esac
+  echo "$l"
+}
+# The records runs only append to, so teammates' appends never conflict: the debt file is not one,
+# since a run also removes its entries.
+append_records() { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; learning_log_rel; }
+union_merge_files() { { append_records; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
 # Only files git tracks ever merge, so an ignored record (kept local) needs no rule.
 union_merge_targets() {
   local f
@@ -1377,6 +1387,69 @@ copy_report() {
   native_path "$dst"
 }
 
+# The first sign in the repo that its software has been released, as evidence for a doctor line, or
+# nothing: a release tag; a manifest a package registry would take; a workflow that publishes a
+# package or deploys to production; a production server in an API contract. Only committed files are
+# read, so a local experiment is not a release, and each sign is read strictly enough that what a new
+# project's tools write by default is not one.
+release_sign() {
+  local tag f t hosts files
+  tag="$("${G[@]}" tag -l --sort=-creatordate 'v[0-9]*' '[0-9]*.[0-9]*' 2>/dev/null | sed -n 1p)"
+  if [ -n "$tag" ]; then echo "a release tag ($tag)"; return 0; fi
+  # package.json: not private, named and versioned, and saying what a registry publishes
+  t="$({ "${G[@]}" show HEAD:package.json 2>/dev/null || true; } | tr -d '\r')"
+  if [ -n "$t" ] && ! grep -Eq '"private"[[:space:]]*:[[:space:]]*true' <<< "$t" && grep -Eq '"name"[[:space:]]*:' <<< "$t" \
+     && grep -Eq '"version"[[:space:]]*:' <<< "$t" && grep -Eq '"(publishConfig|files)"[[:space:]]*:' <<< "$t"; then
+    echo "a package.json a registry publishes (named, versioned, not private, with publishConfig or files)"; return 0
+  fi
+  # Cargo.toml: what crates.io asks of a crate (a version, a description and a licence), publish not off
+  t="$({ "${G[@]}" show HEAD:Cargo.toml 2>/dev/null || true; } | tr -d '\r')"
+  if [ -n "$t" ] && grep -Eq '^\[package\]' <<< "$t" && grep -Eq '^version[[:space:]]*=' <<< "$t" && grep -Eq '^description[[:space:]]*=' <<< "$t" \
+     && grep -Eq '^license(-file)?[[:space:]]*=' <<< "$t" && ! grep -Eq '^publish[[:space:]]*=[[:space:]]*false' <<< "$t"; then
+    echo "a Cargo.toml crates.io takes (versioned, described, licensed, publish not false)"; return 0
+  fi
+  files="$("${G[@]}" ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' .gitlab-ci.yml 2>/dev/null || true)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    # its lines without comments
+    t="$({ "${G[@]}" show "HEAD:$f" 2>/dev/null || true; } | tr -d '\r' | { grep -Ev '^[[:space:]]*#' || true; })"
+    # a publish command that is not a dry run
+    if { grep -E '(npm|pnpm|yarn) publish|cargo publish|twine upload|pypa/gh-action-pypi-publish|gem push|poetry publish|uv publish' <<< "$t" || true; } \
+       | grep -Ev -- '--dry-run' >/dev/null; then
+      echo "a workflow that publishes a package ($f)"; return 0
+    fi
+    # a production environment, in either form, or a production flag on a deploy command
+    if grep -Eiq '^[[:space:]-]*environment[[:space:]]*:[[:space:]]*["'"'"']?prod(uction)?["'"'"']?[[:space:]]*(#.*)?$' <<< "$t" \
+       || grep -Eiq 'environment[[:space:]]*:[[:space:]]*(\{[^}]*)?name[[:space:]]*:[[:space:]]*["'"'"']?prod(uction)?["'"'"']?[[:space:]]*([,}]|[[:space:]]|$)' <<< "$(tr '\n' ' ' <<< "$t")" \
+       || grep -Ei -- '--prod(uction)?([[:space:]=]|$)' <<< "$t" | grep -Ei '(^|[^a-z])(deploy|vercel|netlify|firebase|flyctl|fly|surge|wrangler|gcloud app|eb|serverless)([^a-z]|$)' >/dev/null; then
+      echo "a workflow that deploys to production ($f)"; return 0
+    fi
+  done <<< "$files"
+  # an API contract's own servers: the url entries under servers, or Swagger 2's host
+  files="$({ "${G[@]}" ls-files 2>/dev/null || true; } | { grep -Ei '(^|/)[^/]*(openapi|swagger)[^/]*\.(json|ya?ml)$' || true; })"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    t="$({ "${G[@]}" show "HEAD:$f" 2>/dev/null || true; } | tr -d '\r')"
+    hosts="$(printf '%s\n' "$t" | awk '
+      # YAML: url values inside the top-level servers list; a top-level host
+      /^servers:/ { sv = 1; next }
+      /^[A-Za-z]/ { sv = 0 }
+      sv && /^[ \t-]*url:/ { v = $0; sub(/^[ \t-]*url:[ \t]*/, "", v); gsub(/["'"'"']/, "", v); print v; next }
+      /^host:/ { v = $0; sub(/^host:[ \t]*/, "", v); gsub(/["'"'"']/, "", v); print v }
+      # JSON: the urls of the servers array, and a host
+      { j = j $0 }
+      END {
+        if (match(j, /"servers"[ \t]*:[ \t]*\[[^]]*\]/)) { a = substr(j, RSTART, RLENGTH)
+          while (match(a, /"url"[ \t]*:[ \t]*"[^"]*"/)) { u = substr(a, RSTART, RLENGTH); sub(/^"url"[ \t]*:[ \t]*"/, "", u); sub(/"$/, "", u); print u; a = substr(a, RSTART + RLENGTH) } }
+        if (match(j, /"host"[ \t]*:[ \t]*"[^"]*"/)) { u = substr(j, RSTART, RLENGTH); sub(/^"host"[ \t]*:[ \t]*"/, "", u); sub(/"$/, "", u); print u }
+      }' | sed 's#^[a-zA-Z]*://##; s#[/:].*##' \
+      | { grep -Eiv '^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[|.*\.(local|test|example|invalid|localhost|internal)$|(.*\.)?example\.(com|org|net)$|\{.*)' || true; } \
+      | { grep -E '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$' || true; })"
+    if [ -n "$hosts" ]; then echo "a production server in its API contract ($f: $(printf '%s' "$hosts" | head -n 1))"; return 0; fi
+  done <<< "$files"
+  return 0
+}
+
 # The run keeps its own copy of what the conventions say about commands and shared files, so the
 # conventions can change on main mid-run without changing this run. The copy is taken at `new` and
 # again at the snapshot that ends setup (R1–R6 write and commit conventions after `new`), as long as
@@ -1605,9 +1678,13 @@ vocab_check() { # vocab_check <vocabulary file> <file>...
 
 # A lesson line: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope, up to the first `) `, is a
 # comma-separated list of path globs (an item holding `/`, `*`, `?` or `.`), matched as the ownership
-# guard matches them, and area words; a line with no scope applies everywhere.
+# guard matches them, and area words; a line with no scope applies everywhere. A word the lookup is
+# given matches an area word exactly, and the lesson's text only as a whole word, so a short word never
+# matches inside a longer one.
 lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words in $LESSON_WORDS
   local fold=""; command -v cygpath >/dev/null 2>&1 && fold=1
+  # the typographic quotes in the program are characters it matches, not shell quoting
+  # shellcheck disable=SC1112
   awk -v mode="$1" -v words="${LESSON_WORDS:-}" -v all="${LESSON_ALL:-}" -v fold="$fold" -v pf="$3" '
     function rx(g,   r, i, c) {
       r = ""
@@ -1622,6 +1699,15 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
         else r = r "[" c "]"
       }
       return "^" r "$"
+    }
+    function wordchar(c) { return c != "" && (c ~ /[a-z0-9]/ || c > "~") }
+    function wordin(t, w,   o, i, b) {
+      # every place w occurs in t, until one has no letter or digit right before and after it
+      for (o = 0; (i = index(substr(t, o + 1), w)) > 0; o += i) {
+        b = (o + i > 1) ? substr(t, o + i - 1, 1) : ""
+        if (!wordchar(b) && !wordchar(substr(t, o + i + length(w), 1))) return 1
+      }
+      return 0
     }
     function globhit(g, p,   b) {
       if (p ~ rx(g)) return 1
@@ -1661,7 +1747,11 @@ lessons_scan() { # lessons_scan <find|check> <lessons file> <paths file>; words 
           } else for (k = 1; k <= np; k++) if (globhit(it, paths[k])) hit = 1
         } else for (k = 1; k <= nw; k++) if (w[k] != "" && tolower(it) == w[k]) hit = 1
       }
-      if (mode == "find" && !hit) for (k = 1; k <= nw; k++) if (w[k] != "" && index(tolower(text), w[k])) hit = 1
+      if (mode == "find" && !hit) {
+        # typographic quotes, dashes, ellipses and no-break spaces bound a word as ASCII punctuation does
+        lt = tolower(text); gsub(/“|”|‘|’|„|‚|‹|›|—|–|‑|…|«|»|·|•|¡|¿|「|」| /, " ", lt)
+        for (k = 1; k <= nw; k++) if (w[k] != "" && wordin(lt, w[k])) hit = 1
+      }
       if (mode == "find" && (hit || all != "")) printf "%d\t%d\t%s\n", seen, FNR, line
     }' "$3" "$2"
 }
@@ -1904,6 +1994,11 @@ JSON
       *) echo "[idleflow] asking: '$asking' is not pair, normal or autopilot; using normal" >&2; asking=normal;; esac
     case "$care" in ""|unset) care=normal;; blitz|normal|strict) ;;
       *) echo "[idleflow] care: '$care' is not blitz, normal or strict; using normal" >&2; care=normal;; esac
+    # shadow has the human build each task of a plan, one at a time; a blitz run has no plan and no task.
+    # An audit run builds nothing, so its care stays as it is.
+    if [ "$care" = blitz ] && [ "$(run_learning)" = shadow ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ]; then
+      echo "[idleflow] care: blitz has no tasks for learning: shadow to hand the human, so this run uses normal" >&2; care=normal
+    fi
     if [ -f "$ACTIVE/run.json" ]; then
       idleflow_rt set "$ACTIVE/run.json" asking "\"$asking\""
       idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
@@ -1915,6 +2010,7 @@ JSON
     # A blitz run builds in the main checkout, on a branch of its own from the human's branch, so
     # nothing it commits lands where the human works until they merge it.
     id="$(active_id)"
+    [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     br="idleflow/$id/blitz"
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
@@ -2173,10 +2269,17 @@ JSON
     cmd="$(idleflow_rt get "$ACTIVE/run.json" component_add 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "component-add: the run has no component_add" >&2; exit 1;; esac
     command_approved component_add "$cmd" || { echo "component_add is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
-    # ASCII only, whatever the locale: a range such as A-Z can take in other letters elsewhere
-    if [ -n "$(printf '%s' "$cname" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@./-')" ] \
-       || [[ "$cname" == [-./]* ]] || [[ "$cname" == *..* ]]; then
-      echo "component-add: not a component name: '$cname' (ASCII letters, digits, @ . / -)" >&2; exit 2
+    # One component's name, with an optional @scope/ before it and nothing else: an installer reads a
+    # slash or an @ anywhere else as a repository, an address or a version to fetch. Each part is
+    # checked byte by byte, whatever the locale, since a range such as a-z can take in other letters.
+    seg_ok() { [ -n "$1" ] && [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d 'abcdefghijklmnopqrstuvwxyz0123456789._-')" ] && case "$1" in [._-]*|*..*) false;; *) true;; esac; }
+    case "$cname" in
+      @*/*) cscope="${cname#@}"; cscope="${cscope%%/*}"; cbase="${cname#*/}";;
+      @*) cscope=""; cbase="";;
+      *) cscope="none"; cbase="$cname";;
+    esac
+    if ! seg_ok "$cbase" || ! seg_ok "$cscope"; then
+      echo "component-add: not a component name: '$cname' (lowercase letters, digits, . _ -, with an optional @scope/ before it)" >&2; exit 2
     fi
     case "$cmd" in *"<name>"*) ;; *) echo "component-add: component_add has no <name> to fill in: $cmd" >&2; exit 1;; esac
     exec bash "$0" exec "$tid" -- bash -c "${cmd//<name>/$cname}"
@@ -3682,7 +3785,7 @@ Task: $tid")
     # only files that exist yet: a log no run has written cannot conflict, and snapshot adds its rule anyway
     attrs="$(attributes_file)"
     while IFS= read -r f; do [ -e "$REPO/$f" ] || continue; grep -qxF "$f merge=union" "$attrs" 2>/dev/null || union_missing="$union_missing $f"; done < <(union_merge_targets)
-    if [ -n "$union_missing" ]; then check_line warn merges "no union merge for:$union_missing, so concurrent entries conflict" "run.sh snapshot"; else check_line ok merges "lessons, progress and suggestions merge without conflicts"; fi
+    if [ -n "$union_missing" ]; then check_line warn merges "no union merge for:$union_missing, so concurrent entries conflict" "run.sh snapshot"; else check_line ok merges "lessons, progress, suggestions, the time log and the learning log merge without conflicts"; fi
 
     while IFS= read -r line; do
       case "$line" in
@@ -3756,6 +3859,22 @@ Task: $tid")
       if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
 
+    # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
+    # is checked here; procedures, rules for one area and rules that need a hook take judgement
+    cm_found=""; cm_warn=""
+    while IFS= read -r cm; do
+      if [ -z "$cm" ] || [ ! -f "$REPO/$cm" ]; then continue; fi
+      cm_found=1
+      n="$(wc -l < "$REPO/$cm" | tr -d ' ')"
+      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit CLAUDE.md"; }
+      caps="$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && /(^|[^A-Za-z])(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|DO NOT)([^A-Za-z]|$)/ { n++ } END { print n + 0 }' "$REPO/$cm")"
+      [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit CLAUDE.md"; }
+      if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then
+        cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the CLAUDE.md block"
+      fi
+    done <<< "$({ "${G[@]}" ls-files -- 'CLAUDE.md' '*/CLAUDE.md' 2>/dev/null; [ -f "$REPO/CLAUDE.md" ] && echo CLAUDE.md; } | awk '!seen[$0]++')"
+    [ -z "$cm_found" ] || [ -n "$cm_warn" ] || check_line ok claude-md "every CLAUDE.md is short, plain and in the current shape"
+
     # a large repo with no code map is told once; a declined suggestion stays quiet
     case "$(conventions_value code_map)" in ""|none|unset) cm_none=1;; *) cm_none="";; esac
     if [ -n "$cm_none" ]; then
@@ -3781,10 +3900,10 @@ Task: $tid")
       else check_line warn design "the repo has a UI ($ui_file) and no design system file ($(design_system_rel))" "/idleflow:setup"; fi
     fi
 
-    # unreleased software skips compatibility work; a release tag says that may no longer hold
+    # unreleased software skips compatibility work; a sign of a release says that may no longer hold
     if [ "$(conventions_value release)" = unreleased ] && ! grep -qF -- "- declined: release -> live " "$IDLE/suggestions.md" 2>/dev/null; then
-      tag="$("${G[@]}" tag -l --sort=-creatordate 'v[0-9]*' '[0-9]*.[0-9]*' 2>/dev/null | sed -n 1p)"
-      if [ -n "$tag" ]; then check_line suggest release "conventions say release: unreleased, but the repo has a release tag ($tag)" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
+      sign="$(release_sign)"
+      if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
     fi
     ;;
   conf)

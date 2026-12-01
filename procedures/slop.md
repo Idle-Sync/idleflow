@@ -155,7 +155,7 @@ Whether a page reads as made by people or as generated has no clear line. It is 
 
 ## Fix levels
 
-The human chooses one, after the report. The smallest level that moves every page read as generated toward made by people is recommended. A note is fixed only when the human asks for it.
+The human chooses one, after the report. The smallest level that moves every page read as generated toward made by people is recommended. The one mix of levels is polish or restyle on every page with redesign on the named screens, offered when it beats every single level. A note is fixed only when the human asks for it.
 
 - **report**: nothing changes.
 - **polish**: only the scored default hits, each removed or moved onto an existing token or component. No token, layout or copy changes beyond the hit's own line.

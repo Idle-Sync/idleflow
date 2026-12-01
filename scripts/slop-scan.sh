@@ -5,7 +5,9 @@
 #   slop-scan.sh [--repo <dir>] [<file>...]
 #
 # Scans the tracked UI source files of the repo (the current directory unless --repo), or only the
-# files named. Prints one hit per line, tab-separated: <pattern id> <path:line> <the line, trimmed>.
+# files named. A folder outside a git repository, or one git tracks nothing in, is scanned too:
+# its files, less what an ignore file would usually leave out (dependencies, build output,
+# caches), which it says on stderr. Prints one hit per line, tab-separated: <pattern id> <path:line> <the line, trimmed>.
 # A pattern found for the whole repo rather than one line prints `-` as its place, and one found
 # for a whole file prints line 0. Prints nothing
 # when nothing is found. A hit is a lead for the auditor, never a verdict: whether the repo chose it
@@ -19,7 +21,20 @@ export LC_ALL=C
 repo=.
 if [ "${1:-}" = --repo ]; then repo="${2:?--repo needs a folder}"; shift 2; fi
 cd "$repo" 2>/dev/null || { echo "slop-scan: no folder $repo" >&2; exit 2; }
-git rev-parse --git-dir >/dev/null 2>&1 || { echo "slop-scan: $repo is not a git repository; the scan reads its tracked files" >&2; exit 2; }
+# the files the scan reads: git's tracked files, or, outside a repository, the folder's own
+ingit=1; git rev-parse --git-dir >/dev/null 2>&1 || ingit=0
+if [ "$ingit" = 1 ] && [ -z "$(git ls-files -- . 2>/dev/null | head -n 1)" ]; then ingit=0; untracked=1; else untracked=0; fi
+SKIPPED_DIRS="node_modules bower_components jspm_packages vendor dist build out .next .nuxt .svelte-kit .output .cache .parcel-cache .turbo .vercel coverage target .venv venv __pycache__ .git .idleflow"
+list_files() { # NUL-separated paths relative to the folder
+  if [ "$ingit" = 1 ]; then git ls-files -z 2>/dev/null; return 0; fi
+  local prune=() d
+  for d in $SKIPPED_DIRS; do prune+=(-name "$d" -o); done
+  find . \( -type d \( "${prune[@]}" -false \) -prune \) -o -type f -print0 2>/dev/null | while IFS= read -r -d '' f; do printf '%s\0' "${f#./}"; done
+}
+if [ "$ingit" = 0 ]; then
+  if [ "$untracked" = 1 ]; then why="git tracks no file in $repo"; else why="$repo is not a git repository"; fi
+  echo "slop-scan: $why, so its files were scanned, leaving out: $SKIPPED_DIRS" >&2
+fi
 
 is_ui_file() {
   case "$1" in
@@ -34,7 +49,7 @@ files=()
 if [ "$#" -gt 0 ]; then
   for f in "$@"; do [ -f "$f" ] && is_ui_file "$f" && files+=("$f"); done
 else
-  while IFS= read -r -d '' f; do is_ui_file "$f" && files+=("$f"); done < <(git ls-files -z 2>/dev/null)
+  while IFS= read -r -d '' f; do is_ui_file "$f" && files+=("$f"); done < <(list_files)
 fi
 [ "${#files[@]}" -gt 0 ] || exit 0
 skip="$(printf '%s\0' "${files[@]}" | xargs -0 grep -l 'slop-ignore-file' 2>/dev/null || true)"
@@ -50,7 +65,7 @@ done
 # whether the project has a reduced-motion rule is a fact about the whole repo, even when only some
 # files are scanned
 all=()
-while IFS= read -r -d '' f; do is_ui_file "$f" && all+=("$f"); done < <(git ls-files -z)
+while IFS= read -r -d '' f; do is_ui_file "$f" && all+=("$f"); done < <(list_files)
 rm_hits=""
 [ "${#all[@]}" -eq 0 ] || rm_hits="$(printf '%s\0' "${all[@]}" | xargs -0 grep -lE 'prefers-reduced-motion|motion-reduce|motion-safe|useReducedMotion|reducedMotion' 2>/dev/null || true)"
 reduced=0; [ -z "$rm_hits" ] || reduced=1

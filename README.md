@@ -22,7 +22,7 @@ Around the pipeline, five things that keep a repo honest:
 - **No meta commentary, ever.** The generated `CLAUDE.md` and `.idleflow/conventions.md` ban process narration ("the user asked", "as requested", "I'll now") from every doc, commit, PR, comment and note in the repo, and record whether commits carry a `Co-Authored-By: Claude` trailer (`co_author_claude: yes|no`; footers never). The conformance reviewer rejects on both. <!-- vocab: allow -->
 - **The right tooling, not hand-rolled.** A tooling advisor inventories installed plugins and skills, checks the [Idle-Sync/skills](https://github.com/Idle-Sync/skills) catalogue against what is installed, and proposes the skills, marketplace plugins and workflows the project will use often; accepted items are installed, missing ones become `/idleflow:skills-feedback` requests. `/idleflow:plugin-feedback` reports idleflow's own bugs with the run's evidence attached, written to the same blueprint as every other issue ([ISSUES.md](ISSUES.md)).
 - **It reports its own gaps.** Any agent that finds the plugin lacks an input, step, tool or config knob it needed appends a `plugin_gap:` line to `.idleflow/runs/active/gaps.md` instead of working around it. At the end of a run the orchestrator lists them and asks once whether to open them as issues on Idle-Sync/idleflow from the human's GitHub account; nothing is filed without that yes. On greenfield runs the stack advisor always proposes quality tooling per language (ruff, mypy or pyright, pytest and pre-commit for Python; biome or eslint plus prettier, strict tsc and vitest for TypeScript; gofmt and golangci-lint for Go; rustfmt and clippy for Rust, and so on), grounded by the researcher like every other proposal.
-- **No doc goes stale.** With project docs on (automatic for greenfield), the repo gets `prd.md` (the product), `progress.md` (milestones as checkboxes the retro ticks, plus the log), `index.md`, `vocabulary.md` (one term per concept, which every run checks the docs it changes against), a `CLAUDE.md` block and `docs/sessions/`. A **doc-keeper** runs before every run, checks each claim in those docs against the code, fixes what is stale and commits. The retro writes a session note and updates progress and index after every run. The generated `CLAUDE.md` makes plain Claude Code sessions follow the same start-and-end protocol, and `/idleflow:endsession` closes a working session with a note whose "Next" lists, in order, what the next session does first: push, CI, release, restarts, open deviations.
+- **No doc goes stale.** With project docs on (automatic for greenfield), the repo gets `prd.md` (the product), `progress.md` (milestones as checkboxes the retro ticks, plus the log), `index.md`, `vocabulary.md` (one term per concept, which every run checks the docs it changes against), a `CLAUDE.md` block and `docs/sessions/`. A **doc-keeper** runs before every run, checks each claim in those docs against the code, fixes what is stale and commits. The retro writes a session note and updates progress and index after every run. The generated `CLAUDE.md` block holds only rules and commands, as Anthropic's guidance for it says: plain Claude Code sessions start with `/idleflow:session-start` (the same reading and grounding), reuse before building with `/idleflow:reuse`, propose releases with `/idleflow:release`, and a hook refuses a commit or pull request that credits an assistant under `co_author_claude: no`. Setup and init draft the whole file to that guidance and offer Claude Code's `/init` as a second opinion; the doctor audits every `CLAUDE.md` and, on a yes, moves procedures to skills, rules for one area to `.claude/rules/`, rules with no exception to hooks and lessons to the lessons file (`procedures/claude-md.md`); and `/idleflow:endsession` closes a working session with a note whose "Next" lists, in order, what the next session does first: push, CI, release, restarts, open deviations.
 
 ## Frontend design, built in
 
@@ -83,13 +83,17 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   its licence (`run.sh launch-check`); nothing is posted or published, the human does that.
 - **`/idleflow:unslopify`** audits any project's UI for what makes it read as AI-generated, against a cited
   catalogue (`procedures/slop.md`; the research is `docs/research/ui-slop.md`). `scripts/slop-scan.sh` finds the
-  patterns in the source, `scripts/slop-page.js` measures them in the rendered page, and the
-  **`idleflow:slop-auditor`** judges the rest from screenshots. A pattern the project's design system or a recorded
-  waiver chose is reported as chosen and never fixed; pages are scored on how many patterns occur together, not on
-  any single one, and a palette is only a note. The verdict on each page, made by people, mixed or generated, is a
-  judgement of craft (choices that follow from the page's own subject) calibrated against researched human-made
-  sites (`docs/research/human-made.md`), never of taste. The human picks report, polish, restyle or redesign; the fix runs as an idleflow run with the
-  project's own tokens, and the fixed pages are checked again so one generic look is not traded for another.
+  patterns in the source (a plain folder's files too, with no git), `scripts/slop-page.js` measures them in the
+  rendered page, `scripts/slop-frames.sh` turns a video into frames at each scene so rendered media (videos, HTML
+  compositions, images, slides) is audited like pages, each finding with its scene and time, and the
+  **`idleflow:slop-auditor`** judges the rest from screenshots. The audit runs in any folder or on a site's
+  address, with no git and no setup, its files kept outside the target; only a fix needs a git repository. A
+  pattern the project's design system or a recorded waiver chose is reported as chosen and never fixed; pages are
+  scored on how many patterns occur together, not on any single one, and a palette is only a note. The verdict on
+  each page, made by people, mixed or generated, is a judgement of craft (choices that follow from the page's own
+  subject) calibrated against researched human-made sites (`docs/research/human-made.md`), never of taste. The
+  human picks report, polish, restyle or redesign; the fix runs as an idleflow run with the project's own tokens,
+  and the fixed pages are checked again so one generic look is not traded for another.
 - **`idleflow:review-ux`** uses the app the way its end users would, journey by journey, at phone and desktop
   widths, asking at each step whether an end user would know what to do, find it, connect it with their goal and
   see that it worked (`procedures/ux-review.md`). Each place an end user gets stuck, confused or misled is a
@@ -182,8 +186,8 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 `.idleflow/` (conventions, lessons, settings, declined suggestions), `progress.md` and the session notes
 are committed, so everyone who pulls plans with the same rules and lessons. What would otherwise collide:
 
-- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`
-  and `.idleflow/suggestions.md`, so two people's new lines merge instead of conflicting. The trade: when
+- **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`,
+  `.idleflow/suggestions.md`, the time log and the learning log, so two people's new lines merge instead of conflicting. The trade: when
   both edit the same lines (two people ticking neighbouring milestone boxes), union keeps both versions;
   the doctor reports a milestone item listed twice so one line can be kept.
 - **Session notes.** Named `s_<YYYYMMDD-HHMM>-<author>.md` (`run.sh session-name`), never by a running
@@ -310,19 +314,24 @@ skills/quick/SKILL.md           the light form of feature and fix: preview, spik
 skills/design-quick/SKILL.md    one screen as a rendered mock at both widths, then kept as an artifact or built
 skills/ux-quick/SKILL.md        one page or journey walked; the top findings with their fixes, kept as an artifact or built
 skills/unslopify-quick/SKILL.md one pass over a UI in any project: fixes built in a scratch copy, shown against the current pages, applied on a pick
+skills/session-start/SKILL.md   the start of a session: where the last ones left off, the docs grounded against the code, the conventions
+skills/reuse/SKILL.md           before building a capability: research already settled, a dependency the project has, then researched libraries
+skills/release/SKILL.md         the version, notes and commands for a completed milestone, proposed for the human to run
 agents/                         one file per role; frontmatter sets the model
-hooks/hooks.json                PreToolUse → ownership-guard
+hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
                                 reword / findings / session-name / behind / team-install / custom / agent / vocab / ui (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
+scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit or pull request that credits an assistant
 scripts/rt.sh                   picks Python or Node, whichever is installed
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
 scripts/idleflow.js             the same program in Node; keep the two in sync
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
+scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at each scene cut and one mid-scene, with their times
 scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
