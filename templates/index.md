@@ -6,9 +6,16 @@ and checked by `/idleflow:doctor`; edit only the one-line descriptions after the
 everything outside the markers.
 
 ## Start here
-- `prd.md` — what this project is and is not
-- `progress.md` — milestones and what has landed
-- `.idleflow/conventions.md` — how code is written here
+- [prd.md](prd.md) — what this project is and is not
+- [progress.md](progress.md) — milestones and what has landed
+- [.idleflow/conventions.md](../.idleflow/conventions.md) — how code is written here
+- [.idleflow/lessons.md](../.idleflow/lessons.md) — lessons from past runs, each scoped to the code it applies to
+
+## idleflow's files
+- `idleflow-docs/` — the docs idleflow writes for people to read: this index, the PRD, progress,
+  the vocabulary, the session notes, the design system, the market research and the research
+- `.idleflow/` — idleflow's records, read by its scripts and agents: the conventions, the lessons,
+  the time log, the debt file and the runs
 
 ## Layout
 <!-- idleflow:generated files -->

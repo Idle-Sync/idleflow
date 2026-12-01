@@ -16,7 +16,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may c
 
 When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/procedures/repo-setup.md` first. Then read `api_docs:` under "Repo fit".
 
-When it is `unset` or missing, find what the repo already has among its tracked files: a machine-readable contract for its API, and a folder of reference docs. Ask once where the reference lives: **Use <what was found>** for each find (first when there is one), **A new `docs/api/` folder**, and the human's own path typed in. Write the answer as `api_docs: <folder>` under "Repo fit" (for a contract file, the folder that holds it). When it is `none`, the repo has decided to go without: say so and stop.
+When it is `unset` or missing, find what the repo already has among its tracked files: a machine-readable contract for its API, and a folder of reference docs. Ask once where the reference lives: **Use <what was found>** for each find (first when there is one), **A new `idleflow-docs/api/` folder**, and the human's own path typed in. Write the answer as `api_docs: <folder>` under "Repo fit" (for a contract file, the folder that holds it). When it is `none`, the repo has decided to go without: say so and stop.
 
 ## 2. Check, or write
 

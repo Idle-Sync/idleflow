@@ -9,10 +9,10 @@ project. Procedures are skills, loaded when needed; a rule with no exception is 
 - A change that makes a sentence in a `.md` file wrong updates that sentence in the same commit.
   Docs describe the code as it is; plans live in `prd.md` and `progress.md`.
 - Before writing code for a capability: `/idleflow:reuse <the capability>`.
-- When a request conflicts with the code, the tests, `docs/research/` or a source you can cite,
+- When a request conflicts with the code, the tests, idleflow's research notes or a source you can cite,
   say so once with the evidence and a better option, then do what the human decides.
 - How code is written here: `.idleflow/conventions.md`. Tooling chosen for this project:
-  `docs/research/tooling.md`. Lessons from past runs: `/idleflow:lessons`, never this file.
+  the tooling note in idleflow's research. Lessons from past runs: `/idleflow:lessons`, never this file.
 - No file, commit, pull request or comment narrates how it came to be or who asked for it:
   write the fact, the decision or the reason.
 
