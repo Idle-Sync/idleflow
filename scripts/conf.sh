@@ -57,6 +57,7 @@ idleflow_conf_valid() {
     SERVICES_START_SECONDS) _idleflow_number_in "$2" 1 300 ;;
     PORT_BASE) _idleflow_number_in "$2" 1024 62535 ;;
     EXEC_WAIT_SECONDS) _idleflow_number_in "$2" 1 110 ;;
+    LOCK_WAIT_SECONDS) _idleflow_number_in "$2" 1 86400 ;;
     CI_EVIDENCE_MINUTES) _idleflow_number_in "$2" 1 720 ;;
     CI_EVIDENCE_TRIES) _idleflow_number_in "$2" 1 5 ;;
     STEP_DEBATE|STEP_STACK|STEP_LIBRARIES|STEP_TOOLING|STEP_DOC_KEEPER|STEP_TEST_DESIGN|STEP_MUTATION|STEP_DESIGN|STEP_DESIGN_OPTIONS|STEP_UX)
