@@ -17,6 +17,9 @@ issue: <link or one-line reference>
 ## Interfaces (serial, land first — omit if none)
 <Shared types, signatures, schema changes every parallel task depends on. This is task T0 if present.>
 
+## Shared resources
+<What the tasks' commands use that cannot be given to each task on its own and that `shared_resources` in conventions does not already name. One line each: `- <name> — <what uses it, and why it cannot be split per task>`, with a name of `[a-z0-9-]`, or `none`.>
+
 ## Tasks
 <One section per task, headed `### T<n>: <title>`. The id names the task's worktree folder and branch, so it is `T` and a number, nothing else.>
 
@@ -33,6 +36,7 @@ ui: true | false              # touches what an end user sees; gets the design s
 api: true | false             # changes a surface other programs or developers call; gets the API reviewer
 cause: none                   # for a bug: source <file>:<function> | with <task-id> | symptom — <why the source cannot be fixed>
 from: none                    # for a sub-task of a split: the split task's id (T<n>)
+uses: none                    # or [<name>, ...]: shared resources its commands use (the gate's included), from conventions' shared_resources or ## Shared resources
 estimate_lines: <N>           # hand-written code lines, added+deleted
 estimate_minutes: <N>         # from the time log's rows for similar tasks; say so in notes when there are none
 owns:                         # globs; no overlap with other tasks in the same group

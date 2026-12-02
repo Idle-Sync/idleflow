@@ -171,6 +171,7 @@ preview_url: unset
 preview_in: worktree
 services: unset
 services_start: unset
+shared_resources: unset
 while_waiting: work
 rereview: touched
 care: normal
@@ -225,6 +226,15 @@ api_docs: unset
   foreground. When the check fails, the run asks before running it, runs it once from the main checkout,
   then checks again for up to `SERVICES_START_SECONDS`. The run never stops what it started, since other
   sessions on the machine may be using it; its final message says what it started. Same approval rule as `gate`.
+- `shared_resources`: what the repo's commands use that cannot be given to each task on its own, as
+  `<name> — <what uses it>` parts separated by `;` (`integration-db — the suites under tests/integration,
+  which process every due row`); a name is `[a-z0-9-]`. A task whose plan section names one under `uses:`
+  holds it while each of its commands runs through `run.sh exec`, and the gate holds all of them, so
+  two tasks' suites never meet on it; every command of the holding task goes on, and others wait up to
+  `LOCK_WAIT_SECONDS`. The hold is per machine, so other runs and clones naming it wait too. Declare a
+  resource only when it cannot be split: one a command can be pointed at per task (a database named
+  `$IDLEFLOW_DB` on `$IDLEFLOW_PORT_DB`, a folder under `$IDLEFLOW_TMP`) keeps tasks parallel instead.
+  `none`: the repo's commands share nothing.
 - `preview_in`: `worktree` serves each task's worktree before review; `main` is for an app that runs only
   from the main checkout (a dev stack whose containers mount it): the screens are then checked once,
   from the main checkout, after the last merge, and the plan writes a browser criterion as

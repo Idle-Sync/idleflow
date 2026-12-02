@@ -1103,6 +1103,62 @@ rm -f .idleflow/idleflow.conf; [ ! -f "$scratch/conf.bak" ] || mv "$scratch/conf
 git remote remove origin; git config --unset url."$scratch/ci-remote.git".insteadOf; git rm -rq .github && commit -q -m "no workflows"
 check "a task blocked until a CI job is planned, asked, pushed and read as the run says" 'grep -q "write \`blocked_until: ci <job> — <what it waits to learn>\`" "$HERE/../agents/planner.md" && grep -q "or: ci <job> — " "$HERE/../templates/plan.md" && grep -q "^   \*\*CI evidence\.\*\* A field \`ci <job> — …\`" "$HERE/../commands/feature.md" && grep -qF "**Push and wait** / **I'"'"'ll paste the evidence** / **Stop the run**" "$HERE/../commands/feature.md" && grep -q "^   - Exit 3 (the job ended \`cancelled\`" "$HERE/../commands/feature.md" && grep -q "^   - Exit 1 (no \`gh\`" "$HERE/../commands/feature.md" && grep -q "\`ci push\` exits 2 once \`CI_EVIDENCE_TRIES\` are used up" "$HERE/../commands/feature.md" && grep -q "^- Never push, tag, open a pull request or start a workflow yourself\." "$HERE/../commands/feature.md" && grep -q "^CI_EVIDENCE_MINUTES=30$" "$HERE/../config/idleflow.conf" && grep -q "^CI_EVIDENCE_TRIES=2$" "$HERE/../config/idleflow.conf" && grep -q "CI_EVIDENCE_TRIES)" "$HERE/conf.sh" && grep -q "\`CI_EVIDENCE_MINUTES\` (1–720), \`CI_EVIDENCE_TRIES\` (1–5)" "$HERE/../commands/customize.md" && [ -n "$(bash "$RUN" conf | grep -x "CI_EVIDENCE_TRIES=2")" ] && grep -q "^| CI evidence |" "$HERE/../README.md"'
 
+echo "--- shared resources parallel tasks take turns on"
+git add -u && commit -q -m "tidy before shared resources"
+cp .idleflow/conventions.md "$d-conv.bak"
+printf 'shared_resources: integration-db — the integration suites; `scratch-dir` — the shared fixture folder; they reset it\n' >> .idleflow/conventions.md
+git add .idleflow/conventions.md && commit -q -m "shared resources"
+bash "$RUN" new shared >/dev/null 2>&1
+printf '%s\n' '## Shared resources' '- device — the one test device' '## Tasks' '### T1: one' 'uses: [integration-db]' 'owns: [a/**]' '### T2: two' 'uses: [`integration-db`, device]   # both' 'owns: [b/**]' \
+  '### T3: three' 'uses: none' 'owns: [c/**]' '### T4: four' 'uses: [ghost, Bad_Name]' 'owns: [e/**]' '### T5: five' 'uses:' '  - device' 'owns: [f/**]' > .idleflow/runs/active/plan.md
+pc="$(bash "$RUN" plan-check 2>&1)"
+check "plan-check accepts uses: naming resources conventions or the plan declare" '! echo "$pc" | has "T1 uses\|T2 uses\|T3 uses\|scratch-dir"'
+check "a part of shared_resources that is not <name> — <what uses it> names nothing, and plan-check says so" '! echo "$pc" | has "uses they" && echo "$pc" | has -F "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'"'
+check "plan-check names a resource nothing declares, a bad name and uses: on lines of their own" 'echo "$pc" | has -F "plan-check: T4 uses ghost, which neither shared_resources in conventions nor the plan" && echo "$pc" | has -F "plan-check: T4 uses '"'"'Bad_Name'"'"', which is not a resource name" && echo "$pc" | has -F "plan-check: T5 lists its uses: on lines of their own"'
+for t in T1 T2 T3; do bash "$RUN" wt add "$t" >/dev/null 2>&1; done
+sr="$d-tmp/shared-order"; : > "$sr"
+bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; sleep 6; echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
+for _ in $(seq 1 50); do grep -q T1-start "$sr" && break; sleep 0.1; done
+bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1
+bash "$RUN" exec T3 -- sh -c "echo T3 >> '$sr'" > /dev/null 2>&1
+t2err="$(bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" 2>&1)"; order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
+wait "$e1"
+check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
+check "a job's command file keeps the command as asked, without the hold" '! grep -q " lock " .idleflow/runs/active/tasks/T2/jobs/1/command'
+check "the resources are free once their commands end" '[ -z "$(ls -A "$utmp/resources" 2>/dev/null)" ]'
+mkdir -p "$utmp/resources/device/pids"; printf 'elsewhere\tr0\tT9\n' > "$utmp/resources/device/owner"; : > "$utmp/resources/device/pids/999999"
+check "a resource whose holder has died is taken" 'bash "$RUN" exec T2 -- true >/dev/null 2>&1 && [ ! -d "$utmp/resources/device" ]'
+bash "$RUN" exec T1 --limit 1 -- sleep 30 > /dev/null 2>&1
+check "a job stopped at its limit gives its resources back" 'bash "$RUN" lock --wait 1 integration-db -- true 2>/dev/null'
+bash "$RUN" lock device -- sleep 3 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
+wait "$lk"
+check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
+mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
+check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
+check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
+for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
+bash "$RUN" finish "done" >/dev/null 2>&1
+printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
+bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
+bash "$RUN" lock scratch-dir -- sleep 3 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
+wait "$lk"
+check "the gate holds every declared resource, so it waits for one another holds" '[ "$grc" = 0 ] && echo "$glog" | has "waiting for the shared resource scratch-dir" && echo "$glog" | has -x gate-ran'
+check "the time a gate waited is not counted as its own" '[ "$(bash "$RUN" get gate_seconds_max)" -lt 2 ]'
+bash "$RUN" custom set LOCK_WAIT_SECONDS 1 >/dev/null
+bash "$RUN" lock scratch-dir -- sleep 4 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?
+wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
+check "a gate whose resource stays held is not run and exits 69, never as a red gate" '[ "$grc" = 69 ] && echo "$gout" | has "^repo gate base: not run, a shared resource stayed held (exit 69)"'
+bash "$RUN" finish "done" >/dev/null 2>&1; git config --local --unset idleflow.approved-gate
+check "LOCK_WAIT_SECONDS is a setting with a bound" 'grep -q "^LOCK_WAIT_SECONDS=1800$" "$HERE/../config/idleflow.conf" && grep -q "LOCK_WAIT_SECONDS)" "$HERE/conf.sh" && grep -q "\`LOCK_WAIT_SECONDS\` (1–86400)" "$HERE/../commands/customize.md"'
+check "the planner, the implementers and the reviewer know uses: and never add locks of their own" 'has -F "list it in the \`uses:\` of every task whose commands use it" "$HERE/../agents/planner.md" && [ -z "$(for a in implementer implementer-hard review-correct; do has -F "never add a lock of your own" "$HERE/../agents/$a.md" || echo "$a"; done)" ] && has "^uses: none " "$HERE/../templates/plan.md" && has "^## Shared resources" "$HERE/../templates/plan.md" && has "^shared_resources: unset$" "$HERE/../templates/conventions.md" && has -F "**Shared resources proposal**" "$HERE/../commands/feature.md"'
+cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+
 echo "--- the repo's gate"
 git add -u && commit -q -m "tidy before the gate"
 cp .idleflow/conventions.md "$d-conv.bak"

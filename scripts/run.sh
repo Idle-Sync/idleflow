@@ -46,7 +46,15 @@
 #                                            says which: `ended with exit code <c>`, `is still running`, `passed its limit`
 #                                            or `was stopped`, since a command can exit 75 or 124 itself. With --base, it runs
 #                                            in a checkout of the task's base commit instead, to show a failure is already there
-#                                            Python bytecode of the checkout's own code is cleared first, so the source runs as it is
+#                                            Python bytecode of the checkout's own code is cleared first, so the source runs as it is.
+#                                            A task whose plan section has uses: [<resource>...] holds those shared resources
+#                                            while the job runs, waiting for another task that holds one (the wait counts in --limit)
+#   run.sh lock [--wait <s>] <resource>... -- <command...> -> runs a command while holding shared resources, waiting up
+#                                            to LOCK_WAIT_SECONDS (or <s>) for whoever holds one; exit 69 without running it when
+#                                            the wait runs out (repo-gate and group-gate then exit 69 too, never as a red gate).
+#                                            exec and the gates use it; every command of one task shares a hold, which lasts
+#                                            while the command itself runs (a server job holds it until stopped), not for
+#                                            processes it leaves behind
 #   run.sh wait <task-id> <job>           -> waits for a job again, the same way
 #   run.sh stop <task-id> <job>           -> ends a job and every process it started
 #   run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
@@ -708,7 +716,7 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 }
 gen_settings() {
   local k v
-  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
+  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files shared_resources generated_docs \
            worktrees_in worktree_setup commit_format gate gate_quick gate_runs coverage mutation preview preview_url preview_in services services_start language tone explain asking care report learning while_waiting rereview component_add; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
@@ -1038,6 +1046,118 @@ release_ports() { # release_ports [<task-id>]
     if [ "$(cut -f"$fields" "$f")" = "$mine" ]; then rm -f "$f"; fi
     unlock_dir "$f.lock"
   done
+}
+# A shared resource is something the repo's commands use that cannot be given to each task on its
+# own the way a port or a temp folder is: a database whose tests read every row, a device, one
+# account of an outside service. Its name is declared in conventions (`shared_resources:`) or in the
+# plan's "## Shared resources" section, and each task's plan section names the ones its commands use
+# (`uses:`). While a command of a task that uses one runs, that task holds it: a command of another
+# task (or another run, or another repo on this machine naming the same resource) waits for it, and
+# every command of the holding task goes on, so a server a task started never blocks the task's own
+# tests. A gate holds every declared resource.
+# Each resource is a folder of the user's temp folder, resources/<name>, holding its owner
+# (`<repo>\t<run id>\t<task>`) and one file per process holding it, named by its pid, under the short
+# lock resources/<name>.mutex. A holder that has died, or whose pid now names a later process, is
+# dropped, and a resource with no holder left is free.
+resource_name_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; }
+# The names conventions and the plan declare, one per line: conventions' `shared_resources:` is
+# `<name> — <what uses it>` parts separated by `;`; the plan's section has `- <name> — <what uses it>`.
+# A part of conventions' line not in that form (a description holding a `;`) names nothing; with
+# --bad, those parts are printed instead, for plan-check.
+declared_resources() {
+  local v bad=0; v="$(conventions_value shared_resources)"; [ "${1:-}" = --bad ] && bad=1
+  if [ "$bad" = 1 ]; then
+    case "$v" in ""|unset|none) ;; *) printf '%s\n' "$v" | tr ';' '\n' | awk '{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") } NF && !($2 == "—" && NF > 2)';; esac
+    return 0
+  fi
+  {
+    case "$v" in ""|unset|none) ;; *) printf '%s\n' "$v" | tr ';' '\n' | awk '$2 == "—" && NF > 2 { x = $1; gsub(/`/, "", x); print x }';; esac
+    if [ -f "$ACTIVE/plan.md" ]; then
+      tr -d '\r' < "$ACTIVE/plan.md" | awk '/^(```|~~~)/ { f = !f; next } f { next }
+        /^## / { s = ($0 ~ /^## Shared resources[[:space:]]*$/); next } /^#/ { s = 0 }
+        s && /^- / { x = $2; gsub(/`/, "", x); if (x != "none") print x }'
+    fi
+  } | awk 'NF && !seen[$0]++'
+}
+# Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
+gate_resources() {
+  local r out; out="$(declared_resources)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
+  done <<< "$out"
+  printf '%s\n' "$out"
+}
+# The resources a task's plan section says its commands use (`uses: [a, b]`), one per line.
+task_uses() { # task_uses <task-id>
+  local v; v="$(plan_field "$1" uses)"; v="${v//\`/}"
+  case "$v" in ""|none|"[]"|"[none]") return 0;; esac
+  v="${v#[}"; v="${v%]}"
+  printf '%s\n' "$v" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && $0 != "none" && !seen[$0]++'
+}
+resource_dir() { local u; u="$(user_tmp)" || return 1; echo "$u/resources"; }
+# drops the holders that are gone, and the resource with them when none is left; under its mutex
+resource_prune() { # resource_prune <resource folder>
+  local f p
+  [ -d "$1" ] || return 0
+  for f in "$1"/pids/*; do
+    [ -e "$f" ] || continue
+    p="${f##*/}"
+    if ! kill -0 "$p" 2>/dev/null || [ "$(pid_state "$p" "$f")" = later ]; then rm -f "$f"; fi
+  done
+  if [ -z "$(ls -A "$1/pids" 2>/dev/null)" ]; then rm -f "$1/owner"; rmdir "$1/pids" "$1" 2>/dev/null || true; fi
+}
+# The mutex is held for a few file operations. One that names no holder and is older than that (its
+# taker was killed between the mkdir and writing its pid, or between removing the pid and the
+# folder) is left by a process that is gone, and is cleared; so is a takeover lock left the same way.
+# Only one process clears at a time, under <folder>.mutex.clear, and it looks again once it holds
+# that: a mutex another process has just made is fresh, so it is never the one removed.
+mutex_stale() { [ -d "$1" ] && [ ! -e "$1/pid" ] && [ $(( $(date +%s) - $(file_mtime "$1") )) -gt 10 ]; }
+resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <folder>.mutex, within about 5 s
+  local m="$1.mutex" n=0 f
+  while ! lock_dir "$m"; do
+    if { mutex_stale "$m" || mutex_stale "$m.takeover"; } && mkdir "$m.clear" 2>/dev/null; then
+      for f in "$m" "$m.takeover"; do if mutex_stale "$f"; then rmdir "$f" 2>/dev/null || true; fi; done
+      rmdir "$m.clear" 2>/dev/null || true
+    fi
+    n=$((n + 1)); [ "$n" -lt 50 ] || return 1; sleep 0.1
+  done
+}
+take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
+  local d="$1/$2" rc=1
+  resource_mutex "$d" || return 1
+  resource_prune "$d"
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && : > "$d/pids/${BASHPID:-$$}" && rc=0
+  elif [ "$(cat "$d/owner" 2>/dev/null || true)" = "$3" ]; then
+    : > "$d/pids/${BASHPID:-$$}" && rc=0
+  fi
+  unlock_dir "$d.mutex"
+  return "$rc"
+}
+give_resource() { # give_resource <dir> <name>
+  local d="$1/$2"
+  rm -f "$d/pids/${BASHPID:-$$}"
+  # a dropped pid file is enough: the next taker prunes what is left
+  resource_mutex "$d" || return 0
+  resource_prune "$d"
+  unlock_dir "$d.mutex"
+}
+# who holds a resource, for a message: its owner's run and task, and its repo
+resource_holder() { # resource_holder <dir> <name>
+  local o r i t; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
+  [ -n "$o" ] || { echo "a command that has just ended"; return 0; }
+  IFS=$'\t' read -r r i t <<< "$o"
+  echo "$t of run $i in $(native_path "$r")"
+}
+# Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
+# it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
+# stayed held for LOCK_WAIT_SECONDS and the command never ran.
+LOCK_BUSY=69
+with_resources() { # with_resources <owner> <waited file> <command...>, the names one per line in NAMES_IN
+  local owner="$1" waited="$2" names=() r; shift 2
+  while IFS= read -r r; do [ -z "$r" ] || names+=("$r"); done <<< "$NAMES_IN"
+  if [ "${#names[@]}" = 0 ]; then "$@"; return; fi
+  bash "$HERE/run.sh" lock --owner "$owner" --waited "$waited" --wait "${LOCK_WAIT_SECONDS:-1800}" "${names[@]}" -- "$@"
 }
 # The repo's own commands (setup, gate, tests, preview) run as they would for a person or in CI.
 # Tools change behaviour when they see they run under an agent (Astro's preview detaches, for one),
@@ -2186,11 +2306,17 @@ JSON
     rid="$(active_id)"
     dir="$(wt_path "$tid")"; [ -d "$dir" ] || { echo "exec: no worktree for $tid (run.sh wt add $tid first)" >&2; exit 1; }
     if [ -n "$on_base" ]; then dir="$(base_worktree "$tid")" || exit $?; fi
+    # the shared resources the plan says the task uses are held while the job runs (with_resources)
+    uses=(); while IFS= read -r r; do [ -z "$r" ] || uses+=("$r"); done < <(task_uses "$tid")
+    for r in "${uses[@]+"${uses[@]}"}"; do resource_name_ok "$r" || { echo "exec: $tid's uses: names '$r', which is not a resource name; run.sh plan-check says what to fix" >&2; exit 1; }; done
     jobs="$ACTIVE/tasks/$tid/jobs"; mkdir -p "$jobs"
     n=1; while ! mkdir "$jobs/$n" 2>/dev/null; do n=$((n + 1)); done
     jd="$jobs/$n"; printf -v q '%q ' "$@"; printf -v st '%q' "$jd/status"
     # what ran and where, so a job cited as evidence can be checked: "base <sha>" or "task"
     printf '%s\n' "$q" > "$jd/command"
+    if [ "${#uses[@]}" -gt 0 ]; then
+      printf -v q '%q ' bash "$HERE/run.sh" lock --owner "$(printf '%s\t%s\t%s' "$REPO" "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
+    fi
     if [ -n "$on_base" ]; then echo "base $(task_base "$tid")" > "$jd/checkout"; else echo task > "$jd/checkout"; fi
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
     date +%s > "$jd/started"
@@ -2380,6 +2506,60 @@ JSON
     key="${1:?key}"; n="${2:-1}"; active_id >/dev/null
     idleflow_rt inc "$ACTIVE/run.json" "$key" "$n"
     ;;
+  lock)
+    # Holds shared resources while a command runs (see with_resources); exec and the gates call it
+    # with the owner of the task, and a person may run a command by hand with it.
+    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+      case "$1" in
+        --owner) owner="${2:-}"; shift 2 || shift;;
+        --waited) waited_file="${2:-}"; shift 2 || shift;;
+        --wait) wait_s="${2:-}"; shift 2 || shift
+          [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "lock: --wait takes whole seconds, 1 or more" >&2; exit 2; };;
+        *) resource_name_ok "$1" || { echo "lock: '$1' is not a resource name ([a-z0-9-], 40 characters at most, starting with a letter or digit)" >&2; exit 2; }
+           names+=("$1"); shift;;
+      esac
+    done
+    [ "${1:-}" = -- ] && shift
+    if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: run.sh lock [--wait <seconds>] <resource>... -- <command...>" >&2; exit 2; fi
+    [ -n "$owner" ] || owner="$(printf '%s\t%s\t%s' "$REPO" "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
+    dir="$(resource_dir)" || exit 1; mkdir -p "$dir"
+    # taken in one order, all or none at a time, so two holders never each wait on the other
+    sorted=(); while IFS= read -r r; do sorted+=("$r"); done < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort -u); names=("${sorted[@]}")
+    LOCK_TAKEN=()
+    lock_release() { local r; for r in "${LOCK_TAKEN[@]+"${LOCK_TAKEN[@]}"}"; do give_resource "$dir" "$r"; done; LOCK_TAKEN=(); }
+    trap lock_release EXIT
+    # A signal that lands while the holders' folders are being changed waits until the change is
+    # whole, so a stopped command never leaves a mutex or a holder half written.
+    LOCK_SIG=""; LOCK_BUSY_FILES=""
+    # shellcheck disable=SC2317 # called from the traps below
+    lock_signal() { if [ -n "$LOCK_BUSY_FILES" ]; then LOCK_SIG="$1"; else exit "$1"; fi; }
+    lock_sig_check() { LOCK_BUSY_FILES=""; [ -z "$LOCK_SIG" ] || exit "$LOCK_SIG"; }
+    trap 'lock_signal 143' TERM; trap 'lock_signal 130' INT; trap 'lock_signal 129' HUP
+    started="$(date +%s)"; waited=""
+    while :; do
+      busy=""
+      LOCK_BUSY_FILES=1
+      for r in "${names[@]}"; do
+        if take_resource "$dir" "$r" "$owner"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
+      done
+      [ -z "$busy" ] || lock_release
+      lock_sig_check
+      [ -n "$busy" ] || break
+      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy")" >&2; waited=1; fi
+      if [ $(( $(date +%s) - started )) -ge "$wait_s" ]; then
+        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
+        trap - EXIT; exit "$LOCK_BUSY"
+      fi
+      sleep 1
+    done
+    [ -z "$waited" ] || echo "[idleflow] holding ${names[*]} after waiting $(( $(date +%s) - started ))s" >&2
+    [ -z "$waited_file" ] || echo "$(( $(date +%s) - started ))" > "$waited_file"
+    # the release on exit changes the folders too
+    trap 'LOCK_BUSY_FILES=1; lock_release' EXIT
+    rc=0; "$@" || rc=$?
+    exit "$rc"
+    ;;
   plan-field)
     tid="${1:?task-id}"; check_task_id "$tid"; active_id >/dev/null
     plan_field "$tid" "${2:?field name}"
@@ -2420,12 +2600,13 @@ JSON
         if (key == "cause") { gsub(/`/, "", rest); sub(/[[:space:]]+$/, "", rest); print tid "\tcause\t" rest }
         # from: is read as wt add reads it: backticks dropped, its first word
         if (key == "from") { gsub(/`/, "", rest); sub(/^[[:space:]]+/, "", rest); sub(/[[:space:]].*/, "", rest); print tid "\tfrom\t" rest }
+        if (key == "uses") print tid "\tuses\t" rest
         if (rest ~ /^\[.*\]$/ && (key == "owns" || key == "entry_points")) {
           rest = substr(rest, 2, length(rest) - 2); n = split(rest, items, ","); for (i = 1; i <= n; i++) emit(key, items[i])
         }
         next
       }
-      /^[[:space:]]+- / { flush(); item = $0; sub(/^[[:space:]]+- /, "", item); if (key == "acceptance") acc = item; else emit(key, item); next }
+      /^[[:space:]]+- / { flush(); item = $0; sub(/^[[:space:]]+- /, "", item); if (key == "acceptance") acc = item; else if (key == "uses") print tid "\tuseslist\t" item; else emit(key, item); next }
       /^[[:space:]]+[^[:space:]]/ { if (acc != "") { line = $0; sub(/^[[:space:]]+/, "", line); acc = acc " " line }; next }
       { flush() }
       END { flush() }')"
@@ -2433,6 +2614,25 @@ JSON
     printf '%s\n' "$facts" | awk -F'\t' '$2 == "badhead" { print "plan-check: \"" $3 "\" is not a task heading; write it ### T<n>: <title>" }' >> "$problems"
     printf '%s\n' "$facts" | awk -F'\t' '$2 == "own" || $2 == "entry" || $2 == "accept"' | grep . >/dev/null || echo "plan-check: plan.md has no task with owns:, entry_points: or acceptance: under ## Tasks" >> "$problems"
     facts="$(printf '%s\n' "$facts" | awk -F'\t' '$2 != "badhead"')"
+    # A task's uses: names shared resources that conventions' shared_resources or the plan's
+    # "## Shared resources" declare, on its own line, since exec reads that line to hold them.
+    declared="$(declared_resources)"
+    while IFS= read -r r; do
+      [ -z "$r" ] || echo "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none" >> "$problems"
+    done < <(declared_resources --bad)
+    while IFS= read -r r; do
+      [ -z "$r" ] || resource_name_ok "$r" || echo "plan-check: the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; use [a-z0-9-], 40 characters at most" >> "$problems"
+    done <<< "$declared"
+    printf '%s\n' "$facts" | awk -F'\t' '$2 == "useslist" && !seen[$1]++ { print "plan-check: " $1 " lists its uses: on lines of their own; write them on the uses: line, as uses: [<name>, <name>]" }' >> "$problems"
+    for tid in $(printf '%s\n' "$facts" | awk -F'\t' '$2 == "uses" && !seen[$1]++ { print $1 }'); do
+      while IFS= read -r r; do
+        [ -n "$r" ] || continue
+        if ! resource_name_ok "$r"; then echo "plan-check: $tid uses '$r', which is not a resource name; use [a-z0-9-], 40 characters at most" >> "$problems"
+        elif ! printf '%s\n' "$declared" | grep -Fx -- "$r" >/dev/null; then
+          echo "plan-check: $tid uses $r, which neither shared_resources in conventions nor the plan's ## Shared resources declares; declare it there as - $r — <what uses it>" >> "$problems"
+        fi
+      done < <(task_uses "$tid")
+    done
     shared="$(shared_files)"
     # the guard folds case only on Windows, where file names do
     fold() { if command -v cygpath >/dev/null 2>&1; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
@@ -3594,15 +3794,23 @@ Task: $tid")
          [ -d "$dir" ] || { echo "repo-gate: no worktree for $target" >&2; exit 1; };;
     esac
     echo "repo $key ($target): $cmd" >&2
+    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
+    NAMES_IN="$(gate_resources)" || exit 2
+    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
     case "$target" in
-      base|main) (cd "$dir" && without_agent_markers && clear_bytecode . && MAIN="$REPO" bash -c "$cmd") > "$log" 2>&1;;
-      *) in_task "$target" "$dir" bash -c "$cmd" > "$log" 2>&1;;
+      base|main) (cd "$dir" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" "$waited" bash -c "$cmd") > "$log" 2>&1;;
+      *) in_task "$target" "$dir" with_resources "$owner" "$waited" bash -c "$cmd" > "$log" 2>&1;;
     esac
     rc=$?
     set -e
-    secs=$(( $(date +%s) - started ))
+    secs=$(( $(date +%s) - started - $(cat "$waited" 2>/dev/null || echo 0) )); rm -f "$waited"
+    if [ "$rc" = "$LOCK_BUSY" ] && grep "gave up after .* waiting for the shared resource" "$log" >/dev/null; then
+      [ -z "$tmp_base" ] || "${G[@]}" worktree remove --force "$tmp_base" 2>/dev/null || true
+      echo "repo $key $target: not run, a shared resource stayed held (exit $LOCK_BUSY): $(grep "gave up after" "$log" | tail -1)"
+      exit "$LOCK_BUSY"
+    fi
     [ -z "$tmp_base" ] || "${G[@]}" worktree remove --force "$tmp_base" 2>/dev/null || true
     if [ "$key" = gate ]; then
       most="$(idleflow_rt get "$ACTIVE/run.json" gate_seconds_max 2>/dev/null || true)"
@@ -3670,8 +3878,16 @@ Task: $tid")
       done
       ( run_worktree_setup _group-gate "$tmp" )
     }
-    gg_run() { # gg_run <log>
-      ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" bash -c "$cmd" ) > "$1" 2>&1
+    NAMES_IN="$(gate_resources)" || exit 2
+    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" _group-gate)"
+    gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
+      local grc=0
+      ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" /dev/null bash -c "$cmd" ) > "$1" 2>&1 || grc=$?
+      if [ "$grc" = "$LOCK_BUSY" ] && grep "gave up after .* waiting for the shared resource" "$1" >/dev/null; then
+        echo "group-gate: not run, a shared resource stayed held (exit $LOCK_BUSY): $(grep "gave up after" "$1" | tail -1)" >&2
+        exit "$LOCK_BUSY"
+      fi
+      return "$grc"
     }
     GG_IDS=("$@"); n="$#"; log="$ACTIVE/repo-$key-group-${GG_IDS[$((n - 1))]}.log"
     rc=0; gg_merge "$n" || rc=$?
@@ -4391,7 +4607,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"
