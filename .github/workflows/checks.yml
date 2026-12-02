@@ -40,13 +40,16 @@ jobs:
   selftest-windows:
     # Git Bash: jobs and their process groups behave differently there (#143), and native programs
     # (python.exe, node.exe) are not Git Bash processes
-    name: selftest (windows, ${{ matrix.runtime }})
+    # The suite runs about six times slower under Git Bash, so each runtime's run is split across three
+    # jobs by the suite's groups (SELFTEST_GROUPS); the selftest checks that they cover every group once
+    name: selftest (windows, ${{ matrix.runtime }}, groups ${{ matrix.groups }})
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         runtime: [python, node]
+        groups: ["1 2", "3 4", "5 6 7"]
     defaults:
       run:
         shell: bash
@@ -61,6 +64,7 @@ jobs:
       - name: scripts/selftest.sh
         env:
           IDLEFLOW_RUNTIME: ${{ matrix.runtime }}
+          SELFTEST_GROUPS: ${{ matrix.groups }}
         run: |
           bash --version | head -1
           bash scripts/selftest.sh

@@ -83,6 +83,40 @@ trap cleanup EXIT
 # the suite's own root for task temp folders and port claims, so a suite running beside it never meets it
 export IDLEFLOW_TMP_ROOT="$d-tmp"; mkdir -p "$IDLEFLOW_TMP_ROOT"; utmp="$IDLEFLOW_TMP_ROOT/idleflow-$(id -u)"
 
+scratch="$d/.idleflow/runs"   # gitignored, so scratch files never become tracked
+# Helpers more than one group uses.
+# Python reuses bytecode while a source keeps its size and whole-second mtime (pinned here to a stamp);
+# -I ignores PYTHON* variables, as tox's environments do, so only clearing the bytecode helps
+py_ok=no; _idleflow_py_ok python3 && py_ok=yes
+import_m=(python3 -I -c "import sys; sys.path.insert(0, '.'); import m; print(m.x)")
+pin_m() { [ -e "$scratch/stamp" ] || { mkdir -p "$scratch" && touch "$scratch/stamp"; }; echo "x = $2" > "$1/m.py"; touch -r "$scratch/stamp" "$1/m.py"; }
+unpin_m() { rm -f "$1/m.py" "$1"/__pycache__/m.*.pyc; rmdir "$1/__pycache__" 2>/dev/null || true; }
+jstr() { local v="${1//\\/\\\\}"; v="${v//\"/\\\"}"; v="${v//$'\n'/\\n}"; printf '"%s"' "$v"; }
+
+# The suite runs in seven groups (SELFTEST_GROUPS picks some, as CI's Windows jobs do; all by default).
+# A group run on its own starts from the state the groups before it leave, built by these only when
+# it is missing, so a full run is unchanged and every group also runs alone.
+# fx_mig: the repo migrated from the .claude/ layout that groups 2 to 5 run in (built in group 1);
+# with keep, also src/keep.py, which group 2 commits and groups 3 to 5 build on.
+fx_mig() {
+  m="$d-mig"
+  if [ ! -d "$m/.git" ]; then
+    mkdir -p "$m" && cd "$m" && git init -q && git config user.name "Human" && git config user.email "human@example.com"
+    mkdir -p .claude/runs/20260101-x && printf 'mode: repo\n' > .claude/conventions.md && printf '# Lessons\n' > .claude/lessons.md
+    printf '{}' > .claude/settings.json && printf 'Read `.claude/lessons.md` first.\n' > CLAUDE.md && mkdir -p docs/notes && printf 'see .claude/runs/log.jsonl\n' > docs/notes/x.md && printf '.claude/runs/\n' > .gitignore
+    printf '{"id":"x"}\n' > .claude/runs/log.jsonl && printf '.claude-run/\n' >> .git/info/exclude
+    git add -A && commit -m old && bash "$RUN" migrate >/dev/null
+  fi
+  cd "$m" || exit 1
+  if [ "${1:-}" = keep ] && [ ! -f src/keep.py ]; then mkdir -p src && echo x > src/keep.py && git add src/keep.py && commit -q -m "add src"; fi
+  return 0
+}
+# fx_other: the other repo with an active run that group 2 makes and group 4 reads
+fx_other() { [ -n "${o:-}" ] || o="$d-tmp/other"; mkdir -p "$o/.idleflow/runs/active"; }
+# fx_plain: a git repo in $d with a scratch folder, all groups 6 and 7 need
+fx_plain() { cd "$d" || exit 1; [ -d .git ] || git init -q; mkdir -p "$scratch"; }
+
+group_1() {
 echo "--- git missing"
 # PATH holds only dirname, which sourcing conf.sh needs, so the code and the message are the wrapper's
 nogit_bin="$(mktemp -d)"
@@ -148,7 +182,6 @@ for v in '"abc"' '[]' '{}' 'true' '"Infinity"' '"0x10"' '"1_000"'; do
   check "inc rejects $v"               '! bash "$RUN" inc gate_trips 2>/dev/null'
 done
 bash "$RUN" set gate_trips 0
-scratch="$d/.idleflow/runs"   # gitignored, so scratch files never become tracked
 cp .idleflow/runs/active/run.json "$scratch/run.bak"; bash "$RUN" set id '""'
 check "finish refuses an empty id"     '! bash "$RUN" finish x 2>/dev/null && [ -d .idleflow/runs/active ]'
 cp "$scratch/run.bak" .idleflow/runs/active/run.json
@@ -506,6 +539,9 @@ check "doctor names unanswered settings"  'echo "$doc" | has "^warn conventions:
 check "update-check is silent offline"    '[ -z "$(bash "$RUN" update-check)" ]'
 check "migrate again is a no-op"          '[ "$(bash "$RUN" migrate)" = "migrate: nothing to move" ]'
 
+}
+group_2() {
+fx_mig
 echo "--- a design system file only for a repo with a UI"
 cp .idleflow/conventions.md "$d-conv-ds.bak"
 check "a repo with no UI has no design line in the doctor" '[ "$(bash "$RUN" ui)" = no ] && ! bash "$RUN" doctor | has "^[a-z]* design:"'
@@ -753,11 +789,7 @@ else
 fi
 # Python reuses bytecode while a source keeps its size and whole-second mtime (pinned here to a stamp);
 # -I ignores PYTHON* variables, as tox's environments do, so only clearing the bytecode helps
-py_ok=no; _idleflow_py_ok python3 && py_ok=yes
-import_m=(python3 -I -c "import sys; sys.path.insert(0, '.'); import m; print(m.x)")
 touch "$scratch/stamp"
-pin_m() { echo "x = $2" > "$1/m.py"; touch -r "$scratch/stamp" "$1/m.py"; }
-unpin_m() { rm -f "$1/m.py" "$1"/__pycache__/m.*.pyc; rmdir "$1/__pycache__" 2>/dev/null || true; }
 if [ "$py_ok" = yes ]; then
   pin_m "$wa" 1; ( cd "$wa" && "${import_m[@]}" >/dev/null ); pin_m "$wa" 2
   check "a same-size edit runs stale bytecode outside exec (the case below is real)" '[ "$(cd "$wa" && "${import_m[@]}")" = 1 ]'
@@ -946,6 +978,9 @@ bash "$RUN" wt rm TA; bash "$RUN" wt rm TB; bash "$RUN" wt rm TC; bash "$RUN" wt
 check "finish removes the run's temp folders" '[ -n "$run_tmp_dir" ] && [ ! -e "$run_tmp_dir" ]'
 check "finish gives back the run's port claims and no other" '! grep -qs "	$iso_id	" "$utmp"/ports/* && [ "$(cut -f2,3 "$utmp/ports/4402")" = "r1	T9" ]'
 
+}
+group_3() {
+fx_mig keep
 echo "--- a run started in a linked checkout"
 hw="$d-human"; git worktree add -q -b human-work "$hw" 2>/dev/null
 ( cd "$hw" && bash "$RUN" new linked >/dev/null 2>&1 )
@@ -1269,6 +1304,9 @@ if [ "$py_ok" = yes ]; then
   cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
 fi
 
+}
+group_4() {
+fx_mig keep; fx_other
 echo "--- preview for screenshots"
 cp .idleflow/conventions.md "$d-conv.bak"
 printf 'preview: sh -c '"'"'echo "$IDLEFLOW_PORT_API $IDLEFLOW_PORT_DB $IDLEFLOW_DB" > "$IDLEFLOW_TMP/stack.txt"; sleep 30'"'"'\npreview_url: http://example.com:4173\n' >> .idleflow/conventions.md
@@ -1706,6 +1744,9 @@ bash "$RUN" rereview T1 --start; ( cd "$wf" && git commit -q --amend -m "small, 
 check "rereview refuses once the commits were rewritten since the round began" '! bash "$RUN" rereview T1 2>"$scratch/rr.err" && has -F "were rewritten since the fix round began" "$scratch/rr.err"'
 check "the procedure re-runs only what rereview names after an edit round" 'has -F "each reviewer \`bash \"\$RUN\" rereview <id>\` says to \`run\`" "$HERE/../commands/feature.md" && has -F "each \`keep <kind>\` review stands as it is" "$HERE/../commands/feature.md" && has -x "rereview: touched" "$HERE/../templates/conventions.md"'
 bash "$RUN" wt rm T1; bash "$RUN" finish "done" >/dev/null
+}
+group_5() {
+fx_mig keep
 echo "--- asking and care modes, blitz and the debt file"
 bash "$RUN" new modes >/dev/null 2>&1
 cp .idleflow/conventions.md "$d-conv-md.bak"
@@ -2025,6 +2066,9 @@ printf 'x\n' > .claude/conventions.md
 check "migrate refuses two copies"        '! bash "$RUN" migrate 2>/dev/null'
 cd "$d"
 
+}
+group_6() {
+fx_plain
 echo "--- detect: settings a repo with its own rules needs"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name H && git config user.email h@h \
   && mkdir -p .idleflow docs/sessions tools && printf 'mode: repo\n' > .idleflow/conventions.md && echo l > lessons.md \
@@ -2239,7 +2283,6 @@ check "attribution is one rule every commit writer gets" '( for a in implementer
 # the attribution guard: under co_author_claude: no, a commit, tag, release or pull request never credits an assistant
 ag="$scratch/attrfx"; mkdir -p "$ag" && git -C "$ag" init -q && printf 'co_author_claude: no\n' > "$ag/CLAUDE.md"
 printf 'fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' > "$ag/msg.txt"; printf 'fix: y\n\nthe body names a `Claude-Session:` trailer in a sentence\n' > "$ag/ok.txt"
-jstr() { local v="${1//\\/\\\\}"; v="${v//\"/\\\"}"; v="${v//$'\n'/\\n}"; printf '"%s"' "$v"; }
 attr() { printf '{"tool_input":{"command":%s},"cwd":%s}' "$(jstr "$1")" "$(jstr "$ag")" | bash "$HERE/attribution-guard.sh" 2>/dev/null; }
 check "the attribution guard refuses a credit line in a commit message, a message file or a pull request body" '! attr "git commit -am \"fix\" -m \"Claude-Session: abc\"" && ! attr "git -c user.name=t commit -F msg.txt" && ! attr "gh pr create -t t --body \"Generated with [Claude Code](https://claude.com/claude-code)\"" && ! attr "gh pr merge 3 --squash --body \"Claude-Session: abc\"" && ! attr "cat msg.txt | git commit -F -" && ! (ag="$scratch" attr "cd attrfx && git commit -F msg.txt") && ! (ag="$scratch" attr "git -C attrfx commit -F msg.txt")'
 printf 'fix: z\n\nhttps://claude.ai/code/session_01abc\n' > "$ag/sess.txt"; printf 'Preview:\nhttps://claude.ai/code/artifact/1234-abcd\n' > "$ag/art.txt"
@@ -2507,6 +2550,9 @@ check "the design data gives units, type, motion and components for native and c
 check "a chosen style family keeps its rule set in the design system, from the ux-craft styles file when it exists" 'has -x "### Style family" "$HERE/../templates/design-system.md" && [ "$(sed -n "/^### Style family/,/^## /p" "$HERE/../templates/design-system.md" | grep -c -E "^- \*\*(Type|Colour use|Space|Shape|Depth|Motion):\*\*")" = 6 ] && has -F "**A chosen style stays chosen.**" "$HERE/../procedures/design.md" && has -F "skills/ux-craft/reference/styles.md" "$HERE/../procedures/design.md" && has -F "skills/ux-craft/reference/styles.md" "$HERE/../agents/designer.md"'
 check "the designer shows versions of an open component side by side, and the pick goes into the design system" 'has -x "## Variants mode" "$HERE/../agents/designer.md" && has -F "design variants: <slug> — <n> versions" "$HERE/../agents/designer.md" && has -F "Variant chosen: <slug> <n>" "$HERE/../agents/designer.md" && has -F "\`variants: <slug> — <what is open>\`" "$HERE/../agents/designer.md" && has -F "\`design-variants\` (one run" "$HERE/../procedures/design.md" && has -F "**Showing something visual** says" "$HERE/../procedures/design.md" && has -F "chose from side-by-side variants" "$HERE/../templates/design-system.md"'
 check "installed design skills are found and reconciled, and the design system wins" 'ta="$HERE/../agents/tooling-advisor.md"; has -x "## 1b. Installed design skills (at most 6 more tool calls)" "$ta" && has -x "## Design skills installed" "$ta" && has -F "Which wins: the design system, then procedures/design.md, then an installed skill." "$ta" && has -F "\"design_skills\":N" "$ta" && has -F "claude plugin list --json" "$ta" && has -F "**One set of rules.**" "$HERE/../procedures/design.md" && has -F "**Installed design skills.**" "$HERE/../agents/designer.md" && has -F "\"Rules from installed skills\"" "$HERE/../agents/designer.md"'
+}
+group_7() {
+fx_plain
 echo "--- the rules a screenshot cannot show, and motion, read from code"
 UIR="$HERE/ui-rules-scan.sh"; ux="$scratch/uirfx"; T="$(printf '\t')"
 mkdir -p "$ux/src" && git -C "$ux" init -q
@@ -2807,5 +2853,18 @@ check "remove keeps the folder of a run that stopped before done, so it can be r
 check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
 check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
 
+}
+
+groups="${SELFTEST_GROUPS:-1 2 3 4 5 6 7}"
+for g in $groups; do
+  case "$g" in [1-7]) "group_$g";; *) echo "selftest: no group $g (SELFTEST_GROUPS takes 1 to 7)" >&2; exit 2;; esac
+done
+cd "$d" 2>/dev/null || cd /
+echo "--- groups"
+# every section sits in one group, and CI's Windows jobs run every group exactly once between them
+gsec="$(awk '/^group_1\(\) \{$/ { in_g = 1 } /^groups="/ { in_g = 0 } /^echo "--- / && $0 !~ /--- groups"$/ { if (in_g) inside++; else outside++ } END { print inside + 0, outside + 0 }' "$HERE/selftest.sh")"
+wgroups="$(sed -n 's/^ *groups: *\[\(.*\)\]$/\1/p' "$HERE/../.github/workflows/checks.yml" | tr -d '",' | tr ' ' '\n' | grep . | sort | tr '\n' ' ')"
+check "every section belongs to a group, and the Windows CI jobs run each group exactly once" '[ "${gsec#* }" = 0 ] && [ "${gsec% *}" -gt 40 ] && [ "$wgroups" = "1 2 3 4 5 6 7 " ]'
+[ "$groups" = "1 2 3 4 5 6 7" ] || echo "groups run: $groups"
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
