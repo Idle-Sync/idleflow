@@ -24,7 +24,7 @@ Need: $ARGUMENTS
 
 ## Project context
 - Stack: <from .idleflow/conventions.md "Stack decisions", or "not recorded">
-- Tools in use: <from docs/research/tooling.md "Already have", or "not recorded">
+- Tools in use: <from the research folder's tooling.md "Already have", or "not recorded">
 
 ## What exists today
 <what the tooling advisor or the human found that almost fits, and why it does not>
@@ -34,4 +34,4 @@ No meta commentary: nothing that narrates how the request came to be. No secrets
 
 4. Show the draft and ask with AskUserQuestion: **Open the issue** / **Edit first** (free text, apply, show again) / **Cancel**.
 5. `gh issue create --repo Idle-Sync/skills --title "<title>" --body-file <tmpfile>`. Then `gh issue edit <url> --add-label skill-request` and ignore the error if the label does not exist.
-6. Reply with one line: the issue URL, or `cancelled`. If `docs/research/tooling.md` exists, append `- requested: <title> — <url>` under "Skills that do not exist yet".
+6. Reply with one line: the issue URL, or `cancelled`. If `tooling.md` exists in the research folder (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" path research`), append `- requested: <title> — <url>` under "Skills that do not exist yet".

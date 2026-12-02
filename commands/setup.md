@@ -16,7 +16,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may c
 
 Project: $ARGUMENTS
 
-Record paths: where this file names `progress.md`, `index.md`, `docs/sessions/`, the lessons file or the time log, use the path `bash "$RUN" path progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
+Record paths: where this file names `prd.md`, `progress.md`, `index.md`, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
 
 Pushback applies throughout, as in `procedures/repo-setup.md`.
 
@@ -30,7 +30,7 @@ Pushback applies throughout, as in `procedures/repo-setup.md`.
 
 `ID=$(bash "$RUN" new setup)`. When it refuses because a run left active may still be built by another session, show its message and stop; run `new --park` only when the human says that run is over. `LESSONS=$(bash "$RUN" path lessons)`. Tell the human: `Setting up idleflow in <repo name>. Mapping the code first.`
 
-## 1. Map the code (Sonnet)
+## 1. Map the code (standard tier)
 
 Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Map it for the project docs: what it does, its entry points, how to install, test and run it, its conventions.` plus `$ARGUMENTS` when given. Spawn `idleflow:explorer` with that issue path, the `$LESSONS` path, `Lessons: bash "<absolute path of run.sh>" lessons`, the output path `.idleflow/runs/active/context.md` and the template path. Wait.
 
@@ -38,7 +38,7 @@ Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Ma
 
 Run **R1** (readability mode, ignore file, commit subjects) for whatever is unanswered.
 
-**Project docs**, when `docs:` is `unset` in `.idleflow/conventions.md` (ask; do not infer it the way R2 does for a feature run): **Yes (Recommended for teams)** — `prd.md`, `progress.md`, `index.md`, a `CLAUDE.md` block and `docs/` keep every session and every teammate on the same page, and the doc-keeper keeps them true; cons: more files to keep current. **No** — idleflow runs without project docs; cons: no shared progress or handoff. Write the answer, then run **R2** (it asks `docs_in_git` and `lessons_in` when they apply). Ensure `$LESSONS` exists after R2 (`bash "$RUN" path lessons` again: the answer may have moved it), copying `templates/lessons.md` if not, and the time log at `bash "$RUN" path time-log`, copying `templates/time-log.md` if not.
+**Project docs**, when `docs:` is `unset` in `.idleflow/conventions.md` (ask; do not infer it the way R2 does for a feature run): **Yes (Recommended for teams)** — `prd.md`, `progress.md`, `index.md`, the research and the session notes in `idleflow-docs/` and a `CLAUDE.md` block keep every session and every teammate on the same page, and the doc-keeper keeps them true; cons: more files to keep current. **No** — idleflow runs without project docs; cons: no shared progress or handoff. Write the answer, then run **R2** (it asks `docs_in_git` when it applies, and whether to move idleflow's files from the places an older setup used). Ensure `$LESSONS` exists after R2 (`bash "$RUN" path lessons` again: a `lessons_in:` R2 wrote decides it), copying `templates/lessons.md` if not, and the time log at `bash "$RUN" path time-log`, copying `templates/time-log.md` if not.
 
 ## 2b. Fit the repo's own rules
 
@@ -88,7 +88,7 @@ R6 commits the design-system file and `.idleflow/design-streamline.md`.
 
 **Team.** Unless `.claude/settings.json` already names `idleflow@idlesync`, ask once: **Recommend idleflow to everyone who opens this repo (Recommended when others work here)** — `bash "$RUN" team-install` adds it to the committed `.claude/settings.json` (Claude Code then loads it for a teammate once they trust the folder) and adds an install note to `CLAUDE.md` for sessions that have not loaded it; cons: it changes the team's Claude Code settings file, so say that in review. **Just me for now** — nothing changes; `/idleflow:doctor` suggests it once a second human commits. On yes, commit those two files alone: `chore: recommend idleflow to the team`.
 
-Run **R6** (snapshot): it commits `.idleflow/`, `CLAUDE.md`, the project docs and `docs/`, so every teammate who pulls gets the same setup. Then the approvals from step 2b.5; each teammate approves the commands on their own clone the first time a run asks.
+Run **R6** (snapshot): it commits `.idleflow/`, `CLAUDE.md` and the project docs in `idleflow-docs/`, so every teammate who pulls gets the same setup. Then the approvals from step 2b.5; each teammate approves the commands on their own clone the first time a run asks.
 
 **Plugin gaps** as in `commands/feature.md` step 9, then `bash "$RUN" finish done`.
 

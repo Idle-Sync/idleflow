@@ -16,7 +16,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may c
 
 Idea: $ARGUMENTS
 
-Record paths: where this file names `progress.md`, `index.md`, `docs/sessions/`, the lessons file or the time log, use the path `bash "$RUN" path progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
+Record paths: where this file names `prd.md`, `progress.md`, `index.md`, the market research, the research folder, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|market-research|research|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
 
 **Push back when an answer is wrong.** You are not a yes machine. Whenever an answer conflicts with something you can point at, an earlier answer and the research files from steps 2 and 4 included, say so before moving on: the conflict in one sentence, the evidence, a better option with its cost. Once. If the human keeps their answer, write both the answer and the reason into `brainstorm.md` and move on. No pushback without something to cite.
 
@@ -58,9 +58,9 @@ Round D — future-proofing
 
 After the rounds, write a ten-line summary at the top of `brainstorm.md` (what, who, core job, platform, data, integrations, stack vetoes, constraints, growth paths, success signal) and show it to the human. Ask: **Looks right** / **Change something** (free text) / **Start over**. Loop on "Change something" until "Looks right".
 
-## 2. Market research (Sonnet)
+## 2. Market research (standard tier)
 
-Spawn `idleflow:market-researcher` with the brainstorm path, output path `docs/market-research.md` (create `docs/`) and `${CLAUDE_PLUGIN_ROOT}/procedures/research-sources.md`. Wait. Tell the human the verdict line and the top three complaints verbatim from its JSON. Then ask: **Continue as planned** / **Adjust the scope** (free text; append the change to brainstorm.md under "Adjusted after research") / **Stop here** (run the **Plugin gaps** question from step 7, then `bash "$RUN" finish stopped`, leave `docs/market-research.md` and `brainstorm.md` in place, end).
+Spawn `idleflow:market-researcher` with the brainstorm path, the output path `bash "$RUN" path market-research` prints (create its folder) and `${CLAUDE_PLUGIN_ROOT}/procedures/research-sources.md`. Wait. Tell the human the verdict line and the top three complaints verbatim from its JSON. Then ask: **Continue as planned** / **Adjust the scope** (free text; append the change to brainstorm.md under "Adjusted after research") / **Stop here** (run the **Plugin gaps** question from step 7, then `bash "$RUN" finish stopped`, leave the market research and `brainstorm.md` in place, end).
 
 ## 3. Repo rules
 
@@ -69,19 +69,19 @@ Ask in one AskUserQuestion call (four questions):
 1. **Readability mode**: the three options and pros/cons from R1, Balanced first and marked Recommended (the folder has no code, so R1's **Match this repo** is not offered).
 2. **Co-author Claude on commits?** **No (Recommended)**: commits carry only the human's identity, no `Co-Authored-By: Claude` trailer, no "Generated with Claude Code" footers anywhere; cons: no record in git history of which commits an agent wrote. **Yes**: every commit an agent makes ends with `Co-Authored-By: Claude <noreply@anthropic.com>`; cons: every commit shows it.
 3. **Versioned, tagged releases on GitHub?** **Yes, public repo**: semantic versions, a `vX.Y.Z` tag and a GitHub release with notes when a milestone in `progress.md` completes; cons: the code is public from the first push. **Yes, private repo**: same, visible to collaborators only. **Not now**: local git only; a repo can be added later.
-4. **Keep docs/ in git?** **Yes (Recommended)**: research, market research and session notes are shared with everyone who clones. **No, keep it local**: notes stay on this machine; cons: the next human starts blind.
+4. **Keep idleflow-docs/ in git?** **Yes (Recommended)**: the PRD, progress, research, market research and session notes are shared with everyone who clones. **No, keep it local**: notes stay on this machine; cons: the next human starts blind.
 
 Then, in a second call, R1's **Ignore file** and **Commit subjects** questions with their options and a **Team** question: **Recommend idleflow to everyone who opens this repo** (`bash "$RUN" team-install` in step 6: the committed `.claude/settings.json` offers it to teammates and `CLAUDE.md` carries an install note) / **Just me for now** (`/idleflow:doctor` suggests it once a second human commits).
 
-Write `mode:`, `docs: yes`, `docs_in_git:`, `ignore_in:` and `commit_format:` into `.idleflow/conventions.md`, then `bash "$RUN" ignore .idleflow/runs/` and, on "No, keep it local", `bash "$RUN" ignore docs/`. Keep `co_author_claude:` and `releases:` for step 6. R1 and the `docs_in_git` question of R2 are now answered; do not ask them again.
+Write `mode:`, `docs: yes`, `docs_in_git:`, `ignore_in:` and `commit_format:` into `.idleflow/conventions.md`, then `bash "$RUN" ignore .idleflow/runs/` and, on "No, keep it local", `bash "$RUN" ignore <folder>/` with the folder `bash "$RUN" path --relative docs` prints. Keep `co_author_claude:` and `releases:` for step 6. R1 and the `docs_in_git` question of R2 are now answered; do not ask them again.
 
 ## 4. Stack, libraries, tooling
 
-Run **R3**, **R4** and **R5** from `procedures/repo-setup.md` with `greenfield` true and `brainstorm.md` as the project description, issue and context. The stack advisor scans an empty folder, so its proposals come from the brainstorm and from the tools the machine has; the researcher grounds them; the human accepts or declines. The library scout researches the capabilities the core job needs. The tooling advisor proposes skills, plugins and workflows and checks the Idle-Sync/skills catalogue. All three write under `docs/research/`.
+Run **R3**, **R4** and **R5** from `procedures/repo-setup.md` with `greenfield` true and `brainstorm.md` as the project description, issue and context. The stack advisor scans an empty folder, so its proposals come from the brainstorm and from the tools the machine has; the researcher grounds them; the human accepts or declines. The library scout researches the capabilities the core job needs. The tooling advisor proposes skills, plugins and workflows and checks the Idle-Sync/skills catalogue. All three write into the research folder (`bash "$RUN" path research`).
 
-## 5. PRD (Fable)
+## 5. PRD (planner tier)
 
-Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, `docs/market-research.md`, `.idleflow/conventions.md`, `templates/prd.md`, output `prd.md` at the repo root. Wait.
+Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market research (`bash "$RUN" path market-research`), `.idleflow/conventions.md`, `templates/prd.md`, and the output path `bash "$RUN" path prd` prints. Wait.
 
 Show the human the PRD's "Must do (v1)" and "Two-year shape" sections and the "Milestones" section of `progress.md` (paste only those). Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 
@@ -93,7 +93,7 @@ Show the human the PRD's "Must do (v1)" and "Two-year shape" sections and the "M
 
 Write the answer into the `care:` line of `.idleflow/conventions.md`. Moving up later is a promotion run (`/idleflow:feature promote <mode>`), and moving down a change of that line. With no human present, take `mvp`.
 
-## 5b. Design system (Opus), for a project people look at
+## 5b. Design system (frontier tier), for a project people look at
 
 Only when the brainstorm says the project has screens people see: a website or web app, a mobile or desktop app, or a game. An API, a backend service, a CLI, a library, a script or a pipeline gets no design system file; skip this step for them, and for a project with both, the file covers its frontend only. `DESIGN_SYSTEM` is the path `bash "$RUN" path design-system` prints.
 
@@ -102,13 +102,13 @@ Only when the brainstorm says the project has screens people see: a website or w
 
 ## 6. Scaffold the docs and rules
 
-1. Run **R2** steps 1 and 2 (`progress.md`, `index.md`, the vocabulary file, `docs/sessions/TEMPLATE.md`, `CLAUDE.md`). Fill `co_author_claude:` and `releases:` in `CLAUDE.md` from step 3. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4 (`/init` as a second opinion). Leave the "Commands" block empty: it is generated, and `bash "$RUN" docs` fills it from the lockfile and scripts once the first feature run has created them (that run regenerates it after its merge).
-2. `index.md`: list what exists now (`prd.md`, `progress.md`, `CLAUDE.md`, the design system file when step 5b wrote it, `.idleflow/`, `docs/`), nothing imagined.
+1. Run **R2** steps 1 and 2 (`progress.md`, `index.md`, the vocabulary file, `TEMPLATE.md` in the sessions folder, `CLAUDE.md`). Fill `co_author_claude:` and `releases:` in `CLAUDE.md` from step 3. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4 (`/init` as a second opinion). Leave the "Commands" block empty: it is generated, and `bash "$RUN" docs` fills it from the lockfile and scripts once the first feature run has created them (that run regenerates it after its merge).
+2. `index.md`: list what exists now (`idleflow-docs/` with `prd.md`, `progress.md`, the vocabulary file, the market research, the research folder, the sessions folder and the design system file when step 5b wrote it; `.idleflow/` with the conventions and the lessons file; `CLAUDE.md`), nothing imagined. It keeps the template's links to `.idleflow/conventions.md` and the lessons file.
 3. `progress.md` (its "Milestones" section is already written): first "Log" entry: `## <date> — project initialised (run <ID>)` with: brainstorm done, market research verdict, N stack decisions, N library decisions, N tooling items, PRD approved, next: milestone 1 from `progress.md` "Milestones".
 4. The note at `$(bash "$RUN" session-name)` from the template: what this session decided, the files it created, next = milestone 1.
 5. On the **Team** answer "Recommend", `bash "$RUN" team-install`.
 6. `.gitignore`: add the usual ignore entries of each accepted stack, the files that hold local secrets included, and of no other; every clone needs them, so they go here whatever `ignore_in:` says. idleflow's own entries were placed in step 3.
-7. `README.md` if absent: the project name, the one-sentence "what", the one-line "who", and `See prd.md`. Nothing else; it grows with the code.
+7. `README.md` if absent: the project name, the one-sentence "what", the one-line "who", and a link to the PRD, `See [the PRD](<path>).`, with the path `bash "$RUN" path --relative prd` prints. Nothing else; it grows with the code.
 
 ## 7. First commit and, if chosen, the GitHub repo
 
@@ -117,7 +117,7 @@ git add -A
 git commit -m "chore: start <project name>"   # add the Co-Authored-By trailer only if co_author_claude is yes
 ```
 
-`.idleflow/runs/` is ignored (in the file `ignore_in:` names), so `brainstorm.md` and the run files stay local; `docs/` is committed unless the human chose otherwise.
+`.idleflow/runs/` is ignored (in the file `ignore_in:` names), so `brainstorm.md` and the run files stay local; `idleflow-docs/` is committed unless the human chose otherwise.
 
 If releases were chosen: confirm the repo name (default: the folder name) and owner with one AskUserQuestion (options: `<your login>/<name>`, `<each org gh lists>/<name>`), then `gh repo create <owner>/<name> --<public|private> --source . --push`. If `gh` is missing or not logged in, say so, print the exact command for later, and continue. Do not tag anything now; the first tag comes when milestone 1 completes, proposed by `/idleflow:release`.
 

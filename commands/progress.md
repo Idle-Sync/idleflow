@@ -12,7 +12,7 @@ You report; you change nothing. Everything you state comes from a file or a git 
 RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
 ```
 
-Record paths: where this file names `progress.md`, `index.md`, `docs/sessions/`, the lessons file or the time log, use the path `bash "$RUN" path progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
+Record paths: where this file names `prd.md`, `progress.md`, `index.md`, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
 
 Focus: $ARGUMENTS (a milestone `M<n>`, a human's name, or a number of days; default 14 days, everything)
 
@@ -26,6 +26,8 @@ The committed files are the team's shared record; `.idleflow/runs/` holds only t
 - **Next.** The "Next" list of the newest note in `docs/sessions/` by name, and the latest "next" bullet in `progress.md`.
 - **Debt.** The `## ` entries of the debt file (`bash "$RUN" path debt`), what blitz, MVP and quick runs skipped or let through: each heading and its `where:`.
 - **Care.** The `care:` line of `.idleflow/conventions.md` (a missing line is `mvp`), and `bash "$RUN" care-record`, one line per run in this clone's runs log: `<run id> <care> <status> <files>`. Count the runs under each care, leaving out those whose care is `-`. The care line of `bash "$RUN" doctor` says whether runs built under a lower care than the conventions' are still to be brought up.
+- **Next.** The "Next" list of the newest note in the sessions folder by name, and the latest "next" bullet in `progress.md`.
+- **Debt.** The `## ` entries of the debt file (`bash "$RUN" path debt`), what blitz runs skipped or let through: each heading and its `where:`.
 - **Waiting on a human.** Runs in `.idleflow/runs/log.jsonl` with status `needs-human` newer than the last `done`; the decisions made for a human not present in the runs this report covers (`bash "$RUN" decided --list <their run ids>`); the `fail`, `warn` and `suggest` lines of `bash "$RUN" doctor` (count them, name the `fail` ones); `bash "$RUN" behind` when it prints a number.
 
 ## Report
