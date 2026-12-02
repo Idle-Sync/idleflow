@@ -24,6 +24,12 @@
 #                                            with that task's changes to the files it owns, as one commit
 #   run.sh wt rm <task-id>                -> removes the worktree (keeps the branch); works with or without an active run
 #   run.sh wt list                        -> lists idleflow worktrees
+#   run.sh wt audit                       -> every worktree of the repo but the main checkout, with its state:
+#                                            locked, moved, active, dirty, history, new, merged, ignored, unpushed or
+#                                            open (wt_audit)
+#   run.sh wt clean [--with-ignored]      -> removes the merged ones that hold nothing uncommitted (branches stay), with
+#                                            --with-ignored also those holding ignored files, which go with them; names
+#                                            every other with why it stays
 #   run.sh own <task-id> '<globs json>'   -> registers file ownership for the guard hook
 #   run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
@@ -117,8 +123,13 @@
 #                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
 #   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
-#   run.sh path <name>                    -> where a record lives here: conventions, lessons, progress, index, sessions, time-log, design-system, runs, blueprints (the personal library)
-#   run.sh path --relative <name>         -> the same, relative to the repo root: progress, index, sessions, time-log, design-system
+#   run.sh path <name>                    -> where a record lives here: conventions, lessons, prd, progress, index, vocabulary, sessions, time-log,
+#                                            design-system, debt, learning, market-research, research, docs (the idleflow-docs folder),
+#                                            runs, blueprints (the personal library)
+#   run.sh path --relative <name>         -> the same, relative to the repo root (not conventions, lessons, runs or blueprints)
+#   run.sh layout [move|keep]             -> idleflow's files still in a place the idleflow-docs/ and .idleflow/ layout moved
+#                                            them from, as "<old> -> <new>" lines (none: nothing printed); `move` moves them,
+#                                            rewrites links to them and commits that alone; `keep` records `layout: old`
 #   run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
 #   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each
 #   run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
@@ -284,23 +295,92 @@ record_path() { # record_path <conventions key> <default>
 }
 lessons_rel() {
   case "$(conventions_value lessons_in)" in
-    docs) echo docs/lessons.md;;
+    # a lessons file the layout move took to .idleflow/ is found there before the conventions say so
+    docs) if [ ! -e "$REPO/docs/lessons.md" ] && [ -e "$REPO/.idleflow/lessons.md" ]; then echo .idleflow/lessons.md; else echo docs/lessons.md; fi;;
     *.md) record_path lessons_in .idleflow/lessons.md;;
     *) echo .idleflow/lessons.md;;
   esac
 }
 lessons_path() { echo "$REPO/$(lessons_rel)"; }
-progress_rel() { record_path progress_file progress.md; }
-index_rel() { record_path index_file index.md; }
-vocabulary_rel() { record_path vocabulary_file vocabulary.md; }
-sessions_rel() { record_path sessions_dir docs/sessions; }
+# idleflow's files live in two folders: idleflow-docs/ holds the docs it writes for people to read,
+# .idleflow/ the records its scripts and agents read. The repo root keeps only README.md and
+# CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
+DOCS_DIR=idleflow-docs
+# Each moved file: <name> <conventions key or -> <new place> <old place>. A repo set up before the
+# layout keeps working from the old place until the human moves it (`run.sh layout move`), or keeps
+# it there for good (`layout: old` in conventions, written by `run.sh layout keep`).
+LAYOUT_MOVES="prd prd_file $DOCS_DIR/prd.md prd.md
+progress progress_file $DOCS_DIR/progress.md progress.md
+index index_file $DOCS_DIR/index.md index.md
+vocabulary vocabulary_file $DOCS_DIR/vocabulary.md vocabulary.md
+learning learning_log $DOCS_DIR/learning.md learning.md
+debt debt_file .idleflow/debt.md debt.md
+sessions sessions_dir $DOCS_DIR/sessions docs/sessions
+design-system - $DOCS_DIR/design-system.md docs/design-system.md
+market-research - $DOCS_DIR/market-research.md docs/market-research.md
+research - $DOCS_DIR/research docs/research"
+# layout_path <name>: a value the human set in conventions wins (a value equal to the old place counts
+# as the old default the template once wrote, not a choice); else the new place, unless only the old
+# one exists or the repo keeps the old layout
+layout_path() {
+  local name key new old v
+  read -r name key new old <<< "$(printf '%s\n' "$LAYOUT_MOVES" | awk -v n="$1" '$1 == n')"
+  [ -n "$name" ] || { echo "layout_path: unknown name $1" >&2; return 1; }
+  if [ "$key" != - ]; then
+    v="$(conventions_value "$key")"
+    case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
+  fi
+  if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
+}
+# the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
+# conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
+# which the move refuses). Nothing under `layout: old`, unless asked with `all` (the move, the doctor's
+# later suggestion). A lessons file the human put in docs/ moves to .idleflow/ with the rest.
+# layout_ours <name> <old place>: 0 when the file there is one idleflow wrote, never a project's own
+# file that happens to share the name: the project docs exist only under `docs: yes`, the debt file
+# carries the template's opening text, the learning log a learning mode or its own heading, and session
+# notes carry idleflow's names
+layout_ours() {
+  case "$1" in
+    prd|progress|index|vocabulary|research|market-research|design-system) [ "$(conventions_value docs)" = yes ];;
+    sessions) [ "$(conventions_value docs)" = yes ] || compgen -G "$REPO/$2/s_*.md" >/dev/null;;
+    debt) head -5 "$REPO/$2" 2>/dev/null | grep -E 'idleflow:quick|care: blitz' >/dev/null;;
+    learning) case "$(conventions_value learning)" in teach|shadow) return 0;; esac; head -1 "$REPO/$2" 2>/dev/null | grep -x '# Learning log' >/dev/null;;
+    *) return 1;;
+  esac
+}
+layout_pending() {
+  local name key new old v
+  [ "${1:-}" = all ] || [ "$(conventions_value layout)" != old ] || return 0
+  while read -r name key new old; do
+    if [ -z "$name" ] || [ ! -e "$REPO/$old" ]; then continue; fi
+    layout_ours "$name" "$old" || continue
+    if [ "$key" != - ]; then
+      v="$(conventions_value "$key")"
+      case "$v" in ""|unset|"$old"|"$new") ;; *) continue;; esac
+    fi
+    printf '%s %s\n' "$old" "$new"
+  done <<< "$LAYOUT_MOVES"
+  if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ]; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
+  return 0
+}
+# the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
+docs_dir_rel() { if [ "$(conventions_value layout)" = old ]; then echo docs; else echo "$DOCS_DIR"; fi; }
+prd_rel() { layout_path prd; }
+progress_rel() { layout_path progress; }
+index_rel() { layout_path index; }
+vocabulary_rel() { layout_path vocabulary; }
+sessions_rel() { layout_path sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
 # What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
-debt_rel() { record_path debt_file debt.md; }
-learning_log_rel() { record_path learning_log learning.md; }
+debt_rel() { layout_path debt; }
+learning_log_rel() { layout_path learning; }
+market_research_rel() { layout_path market-research; }
+research_rel() { layout_path research; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
-design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo docs/design-system.md; else echo .idleflow/design-system.md; fi; }
+design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
 # The tracked file that shows the repo has a UI (a screen, page, stylesheet, view or game scene) or
 # nothing: what decides whether it keeps a design system file. A UI framework's or game engine's project
 # file counts wherever it sits; it is looked for apart from DIFF_EXCLUDE, which drops some of their types.
@@ -352,6 +432,11 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
+# set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
+set_conventions_value() {
+  [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
+  KEY="$1" VAL="$2" awk 'index($0, ENVIRON["KEY"] ":") == 1 && !done { print ENVIRON["KEY"] ": " ENVIRON["VAL"]; done = 1; next } { print } END { if (!done) print ENVIRON["KEY"] ": " ENVIRON["VAL"] }' "$CONVENTIONS" > "$CONVENTIONS.$$.tmp" && mv "$CONVENTIONS.$$.tmp" "$CONVENTIONS"
+}
 check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
 # A task's reviews, gate result and (with `report`) report, moved aside as <name>.<n>.md, when the
 # build they judged is gone or its commits were rewritten
@@ -755,6 +840,158 @@ check_task_id() { # check_task_id <id>
 # inside the repo, for projects that forbid writing outside their own folder.
 wt_path() {
   if [ "$(conventions_value worktrees_in)" = inside ]; then echo "$IDLE/worktrees/$1"; else echo "${REPO}${SUFFIX}/$1"; fi
+}
+
+# The branch work merges into: the remote's default branch (origin's, or the only remote's), else a
+# local main or master; empty when there is none.
+default_ref() {
+  local r d
+  r="$(ci_remote 2>/dev/null || true)"
+  if [ -n "$r" ]; then
+    d="$("${G[@]}" symbolic-ref -q --short "refs/remotes/$r/HEAD" 2>/dev/null || true)"
+    [ -n "$d" ] && { echo "$d"; return 0; }
+    for d in main master; do "${G[@]}" rev-parse -q --verify "refs/remotes/$r/$d" >/dev/null && { echo "$r/$d"; return 0; }; done
+  fi
+  for d in main master; do "${G[@]}" rev-parse -q --verify "refs/heads/$d" >/dev/null && { echo "$d"; return 0; }; done
+  return 0
+}
+# Whether a worktree's work is in the default branch and nowhere else to lose: every commit of it is
+# on a remote branch (with no remote, in the local default branch), and the commit is in the default
+# branch, or, on a branch, every file the branch changed since they parted reads the same there, as
+# after a squash or rebase merge. Renames count as a delete and an add, and a file the default branch
+# changed again since counts as not merged, so the answer errs towards keeping. A detached HEAD is
+# merged only when the default branch holds the commit itself, as nothing else keeps it reachable.
+work_merged() { # work_merged <sha> <default ref> <branch, empty when detached>
+  local h="$1" d="$2" br="$3" mb changed differ
+  [ -n "$d" ] || return 1
+  if [ -n "$("${G[@]}" remote)" ] && [ "$("${G[@]}" rev-list --count "$h" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then return 1; fi
+  "${G[@]}" merge-base --is-ancestor "$h" "$d" 2>/dev/null && return 0
+  [ -n "$br" ] || return 1
+  mb="$("${G[@]}" merge-base "$h" "$d" 2>/dev/null)" || return 1
+  changed="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$mb" "$h" | sort)"
+  [ -n "$changed" ] || return 1
+  differ="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$h" "$d" | sort)"
+  [ -z "$(comm -12 <(printf '%s\n' "$changed") <(printf '%s\n' "$differ"))" ]
+}
+# Work in a worktree that its branch and the remotes do not hold, which removing the worktree loses:
+#   dirty    what git status shows (untracked files included, whatever status.showUntrackedFiles says),
+#            a status error or warning, an edit to a file marked assume-unchanged or skip-worktree that
+#            is on disk, or a rebase, merge, cherry-pick or bisect in progress
+#   history  a commit only the worktree's own HEAD history or its own refs (refs/worktree, refs/bisect)
+#            hold, whose change no commit of the default branch already makes (so the commits a rebase
+#            or a message-only amend leaves behind do not count)
+# git inside another worktree's folder: what is there may no longer be this repo's worktree (a
+# folder moved or replaced), so its config never runs a command (an fsmonitor or a hook)
+wg() { local p="$1"; shift; git -C "$p" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+# whether a folder is still a worktree of this repo: its git common dir is this repo's
+wt_ours() {
+  local theirs mine
+  theirs="$(wg "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$theirs" in /*|[A-Za-z]:*) ;; *) theirs="$1/$theirs";; esac
+  mine="$("${G[@]}" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$mine" in /*|[A-Za-z]:*) ;; *) mine="$REPO/$mine";; esac
+  [ "$(cd "$theirs" 2>/dev/null && pwd -P)" = "$(cd "$mine" 2>/dev/null && pwd -P)" ]
+}
+# Prints the first that applies, nothing when there is none.
+wt_work() {
+  local p="$1" st gd f c shas out def lost=""
+  st="$(wg "$p" status --porcelain --untracked-files=all 2>&1)" || { echo dirty; return 0; }
+  [ -z "$st" ] || { echo dirty; return 0; }
+  gd="$(wg "$p" rev-parse --absolute-git-dir 2>/dev/null)" || { echo dirty; return 0; }
+  for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ ! -e "$gd/$f" ] || { echo dirty; return 0; }
+  done
+  # a sparse checkout marks every file it leaves out skip-worktree: only a marked file on disk can hold an edit
+  while IFS= read -r f; do
+    [ ! -e "$p/$f" ] || { echo dirty; return 0; }
+  done < <(wg "$p" -c core.quotepath=off ls-files -v 2>/dev/null | sed -n 's/^[a-zS] //p')
+  shas="$( { wg "$p" reflog --format=%H HEAD 2>/dev/null; wg "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
+  [ -n "$shas" ] || return 0
+  def="$(default_ref)"
+  # a commit only the reflog holds is kept safe when a branch that stays makes the same change: the
+  # default branch (a merge or a squash), or the worktree's own branch and its upstream (a rebase
+  # not merged yet leaves its earlier commits in the reflog, their change on the rebased branch)
+  holders="$def $(wg "$p" rev-parse -q --verify HEAD 2>/dev/null || true) $(wg "$p" rev-parse -q --verify '@{upstream}' 2>/dev/null || true)"
+  # shellcheck disable=SC2086 # one sha per word
+  for c in $("${G[@]}" rev-list --no-merges $shas --not --branches --remotes 2>/dev/null || echo unreadable); do
+    if [ "$c" = unreadable ] || [ -z "$def" ]; then lost=1; break; fi
+    held=""
+    for h in $holders; do
+      # git cherry marks with + a commit whose change the holder has no equivalent of
+      out="$("${G[@]}" cherry "$h" "$c" "$c^" 2>/dev/null)" || continue
+      case "$out" in *"+ $c"*) ;; *) held=1; break;; esac
+    done
+    [ -n "$held" ] || { lost=1; break; }
+  done
+  [ -z "$lost" ] || echo history
+}
+# One line of wt_audit split into wt_state, wt_br and wt_p; the path keeps any space it ends with.
+wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_p="${wt_rest#* }"; }
+# The files git ignores in a worktree, which removing it deletes (build output, local settings,
+# secrets), less idleflow's own marker folder; one per line, a folder once.
+wt_ignored() {
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+}
+# A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
+# branch with no reflog counts as moved.
+never_committed() {
+  local log
+  log="$("${G[@]}" reflog show --format=%gs "refs/heads/$1" -- 2>/dev/null || true)"
+  [ -n "$log" ] && [ -z "$(printf '%s\n' "$log" | grep -v '^branch: Created from' || true)" ]
+}
+# Every worktree of the repo but the main checkout and this one, one line each:
+# <state> <branch, or detached@<sha>> <path>, where state is
+#   locked    git worktree lock holds it (its folder may be on a drive that is not attached), and it
+#             holds no work that can be seen
+#   moved     its folder is missing, was moved without git worktree move, or lost its link to the repo;
+#             git worktree repair <new path> reconnects a moved one, and it is never removed here
+#   active    a task of the active run
+#   dirty     it has uncommitted changes, hidden edits or an operation in progress (wt_work)
+#   history   commits only its HEAD history or its own refs hold (wt_work)
+#   new       clean, on a branch that has had no commit of its own yet (work about to start)
+#   merged    clean, nothing ignored in it, and its work is in the default branch (work_merged)
+#   ignored   as merged, but it holds files git ignores, which removing it deletes
+#   unpushed  clean, with commits on no remote branch and not in the default branch
+#   open      clean, pushed, not merged yet
+wt_audit() {
+  local def path head br bname locked prunable first=1 line state work aid=""
+  def="$(default_ref)"
+  [ -f "$ACTIVE/run.json" ] && aid="$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)"
+  path=""; head=""; br=""; locked=""; prunable=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) path="${line#worktree }";;
+      "HEAD "*) head="${line#HEAD }";;
+      "branch "*) br="${line#branch refs/heads/}";;
+      locked*) locked=1;;
+      prunable*) prunable=1;;
+      "")
+        if [ -n "$path" ]; then
+          if [ -n "$first" ]; then first=""   # the main checkout
+          elif [ "$path" != "$(native_path "$REPO")" ] && [ "$path" != "$REPO" ]; then
+            bname="$br"
+            [ -n "$br" ] || br="detached@$(printf '%s' "$head" | cut -c1-12)"
+            work=""
+            # a folder that holds another repository now is not inspected: it counts as moved
+            [ -n "$prunable" ] || [ ! -d "$path" ] || wt_ours "$path" || prunable=1
+            [ -n "$prunable" ] || [ ! -d "$path" ] || work="$(wt_work "$path")"
+            if [ -n "$locked" ] && [ ! -d "$path" ]; then state=locked
+            elif [ -n "$prunable" ] || [ ! -d "$path" ]; then state=moved
+            elif [ -n "$aid" ] && case "$br" in "idleflow/$aid/"*) true;; *) false;; esac; then state=active
+            elif [ -n "$work" ]; then state="$work"
+            elif [ -n "$locked" ]; then state=locked
+            elif [ -n "$bname" ] && never_committed "$bname"; then state=new
+            elif work_merged "$head" "$def" "$bname"; then
+              if [ -n "$(wt_ignored "$path" | head -1)" ]; then state=ignored; else state=merged; fi
+            elif [ "$("${G[@]}" rev-list --count "$head" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then state=unpushed
+            else state=open; fi
+            printf '%s %s %s\n' "$state" "$br" "$path"
+          fi
+        fi
+        path=""; head=""; br=""; locked=""; prunable=""
+        ;;
+    esac
+  done < <("${G[@]}" worktree list --porcelain; echo)
 }
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
@@ -1911,7 +2148,7 @@ JSON
     echo "$id"
     ;;
   wt)
-    sub="${1:?add|rm|list}"; shift || true
+    sub="${1:?add|rm|list|audit|clean}"; shift || true
     case "$sub" in
       add)
         id="$(active_id)"
@@ -1980,6 +2217,37 @@ JSON
         ;;
       list)
         "${G[@]}" worktree list | grep '\[idleflow/' || true
+        ;;
+      audit) wt_audit;;
+      clean)
+        # removes the worktrees whose work is merged and that hold nothing uncommitted; their branches
+        # stay. Any other is kept and named with its reason.
+        # --with-ignored also removes merged ones holding ignored files, which go with them
+        with_ignored=""; [ "${1:-}" = --with-ignored ] && with_ignored=1
+        wt_audit | while IFS= read -r wl; do
+          wt_split "$wl"; state="$wt_state"; br="$wt_br"; p="$wt_p"
+          case "$br" in detached@*) what="no branch; its commit is in the default branch";; *) what="$br; the branch stays";; esac
+          case "$state" in
+            merged|ignored)
+              if [ "$state" = ignored ] && [ -z "$with_ignored" ]; then
+                echo "kept $p ($br): holds ignored files removal would delete: $(wt_ignored "$p" | head -5 | paste -sd, - | sed 's/,/, /g')"; continue
+              fi
+              top="$(wg "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+              # without --force git refuses a worktree that changed since the audit
+              if err="$("${G[@]}" worktree remove "$p" 2>&1)"; then
+                [ -z "$top" ] || "${G[@]}" config --local --remove-section "idleflow.worktree.$top" 2>/dev/null || true
+                echo "removed $p ($what)"
+              else echo "kept $p ($br): git would not remove it: $(printf '%s\n' "$err" | tail -1)"; fi;;
+            moved) echo "kept $p ($br): its folder is missing or moved; git worktree repair <its new path> reconnects it";;
+            dirty) echo "kept $p ($br): uncommitted changes, edits git status does not show, or an operation in progress";;
+            history) echo "kept $p ($br): commits only its own history holds; git -C <its path> log -g shows them";;
+            unpushed) echo "kept $p ($br): commits on no remote branch";;
+            open) echo "kept $p ($br): pushed, not merged yet";;
+            active) echo "kept $p ($br): a task of the active run";;
+            new) echo "kept $p ($br): no commit of its own yet";;
+            locked) echo "kept $p ($br): locked";;
+          esac
+        done
         ;;
       *) echo "unknown wt subcommand" >&2; exit 1;;
     esac
@@ -2339,7 +2607,7 @@ JSON
       # A protected file is owned when an owns: glob covers it. A folder is owned when a glob names
       # something inside it, or has a wildcard before the folder's name ends (*, **/*.md, .claude/*).
       owns_json="[$(printf '%s\n' "$owned" | as_json)]"
-      for p in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
+      for p in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
         hit=""
         case "$p" in
           */)
@@ -2798,7 +3066,7 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow CLAUDE.md prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" README.md .gitignore .gitattributes docs | awk '!seen[$0]++'); do
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -3097,14 +3365,19 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
+        prd) prd_rel;; progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
+        market-research) market_research_rel;; research) research_rel;; docs) docs_dir_rel;;
+        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning, market-research, research or docs" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
+    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|market-research|research|docs|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
+      prd) native_path "$REPO/$(prd_rel)";;
+      market-research) native_path "$REPO/$(market_research_rel)";;
+      research) native_path "$REPO/$(research_rel)";;
+      docs) native_path "$REPO/$(docs_dir_rel)";;
       progress) native_path "$REPO/$(progress_rel)";;
       index) native_path "$REPO/$(index_rel)";;
       vocabulary) native_path "$REPO/$(vocabulary_rel)";;
@@ -3117,6 +3390,151 @@ Task: $tid")
       # the human's own blueprint library, outside every repo, so any project can build from it
       blueprints) native_path "$HOME/.idleflow/blueprints";;
       *) echo "unknown path name: $1" >&2; exit 1;;
+    esac
+    ;;
+  layout)
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's own records; a repo set up
+    # before that keeps its files where they are until the human says to move them
+    pend="$(layout_pending)"
+    case "${1:-}" in
+      "")
+        [ -z "$pend" ] || printf '%s\n' "$pend" | awk '{ print $1 " -> " $2 }'
+        ;;
+      keep)
+        set_conventions_value layout old
+        echo "layout: kept the old places (layout: old in conventions); run.sh layout move moves them later"
+        ;;
+      move)
+        # a repo that kept the old places can still move them later
+        pend="$(layout_pending all)"
+        [ -n "$pend" ] || { echo "layout: nothing to move"; exit 0; }
+        # worktrees branch from HEAD; a move once they exist would meet the renames at every merge
+        if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
+          echo "layout: idleflow worktrees exist; move the files once their run has merged and removed them" >&2; exit 1
+        fi
+        [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "layout: a merge is in progress; finish or abort it first" >&2; exit 1; }
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          [ ! -e "$REPO/$new" ] || { echo "layout: both $old and $new exist; keep one by hand, then run this again" >&2; exit 1; }
+          [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- "$old")" ] || { echo "layout: $old has uncommitted changes; commit or discard them first" >&2; exit 1; }
+        done <<< "$pend"
+        # a file it rewrites that already holds uncommitted changes (the human's work, or setup's own
+        # lines written earlier in the same run) is rewritten but left out of the move's commit
+        dirty="$("${G[@]}" status --porcelain --untracked-files=no -- .idleflow/conventions.md README.md CLAUDE.md .gitignore "$DOCS_DIR" | cut -c4-)"
+        is_dirty() { printf '%s\n' "$dirty" | grep -xF -- "$1" >/dev/null; }
+        # what the human kept out of git stays out of git in its new place
+        kept_out=""
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if "${G[@]}" check-ignore -q --no-index -- "$old"; then kept_out="$kept_out $new"; fi
+        done <<< "$pend"
+        # docs/ kept local kept every idleflow doc made there later local too: so do their new places
+        if [ "$(conventions_value docs_in_git)" = no ] || "${G[@]}" check-ignore -q --no-index -- docs/; then
+          while read -r name key new old; do
+            case "$old" in docs/*) case " $kept_out " in *" $new "*) ;; *) kept_out="$kept_out $new";; esac;; esac
+          done <<< "$LAYOUT_MOVES"
+        fi
+        paths=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          mkdir -p "$(dirname "$REPO/$new")"
+          if [ -n "$("${G[@]}" ls-files -- "$old")" ]; then "${G[@]}" mv -- "$old" "$new"; paths+=("$old" "$new")
+          else mv "$REPO/$old" "$REPO/$new"; fi
+          echo "layout: $old -> $new"
+        done <<< "$pend"
+        rmdir "$REPO/docs" 2>/dev/null || true
+        for n in $kept_out; do
+          case "$n" in *.md) add_ignore "$(ignore_file)" "/$n" >/dev/null;; *) add_ignore "$(ignore_file)" "/$n/" >/dev/null;; esac
+          echo "layout: $n stays out of git, as its old place was"
+        done
+        if [ -n "$kept_out" ] && [ "$(ignore_file)" = "$REPO/.gitignore" ]; then
+          if is_dirty .gitignore; then echo "layout: .gitignore had uncommitted changes, so its new lines are left for you to commit with them"; else paths+=(.gitignore); fi
+        fi
+        # the conventions lines that named an old place as the template's default now name the new one
+        if [ -f "$CONVENTIONS" ]; then
+          while read -r name key new old; do
+            [ "$key" != - ] || continue
+            [ "$(conventions_value "$key")" = "$old" ] && set_conventions_value "$key" "$new"
+          done <<< "$LAYOUT_MOVES"
+          [ "$(conventions_value lessons_in)" != docs ] || [ -e "$REPO/docs/lessons.md" ] || set_conventions_value lessons_in idleflow
+          set_conventions_value layout new
+          if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+            if is_dirty .idleflow/conventions.md; then echo "layout: .idleflow/conventions.md had uncommitted changes, so its new lines are left for you to commit with them"
+            else paths+=(.idleflow/conventions.md); fi
+          fi
+        fi
+        # relative links follow the move: in the moved Markdown (read from where it was) and in the
+        # docs and top-level Markdown that point at a moved file
+        map="$(mktemp)"; printf '%s\n' "$pend" > "$map"
+        rewrite=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if [ -d "$REPO/$new" ]; then
+            while IFS= read -r f; do rewrite+=("$new/$f	$(dirname "$old/$f")"); done < <(cd "$REPO/$new" && find . -name '*.md' -type f | sed 's|^\./||')
+          else case "$new" in *.md) rewrite+=("$new	$(dirname "$old")");; esac; fi
+        done <<< "$pend"
+        for f in README.md CLAUDE.md "$DOCS_DIR"/*.md; do
+          [ -f "$REPO/$f" ] || continue
+          printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1 | grep -xF -- "$f" >/dev/null || rewrite+=("$f	$(dirname "$f")")
+        done
+        for r in ${rewrite[@]+"${rewrite[@]}"}; do
+          f="${r%%	*}"; from="${r#*	}"
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" awk '
+            function norm(p,  n, i, a, st, k, out, slash) {
+              slash = (p ~ /\/$/); n = split(p, a, "/"); k = 0
+              for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue; if (a[i] == ".." && k > 0 && st[k] != "..") { k--; continue } st[++k] = a[i] }
+              out = ""; for (i = 1; i <= k; i++) out = out (i > 1 ? "/" : "") st[i]
+              return (out == "" ? "." : out) (slash && out != "" ? "/" : "")
+            }
+            function rel(from, to,  fa, ta, nf, nt, i, j, out, slash) {
+              if (from == ".") return to
+              slash = (to ~ /\/$/); sub(/\/$/, "", to)
+              nf = split(from, fa, "/"); nt = split(to, ta, "/")
+              for (i = 1; i <= nf && i <= nt && fa[i] == ta[i]; i++) ;
+              out = ""; for (j = i; j <= nf; j++) out = out "../"
+              for (j = i; j <= nt; j++) out = out ta[j] (j < nt ? "/" : "")
+              return (out == "" ? "." : out) (slash ? "/" : "")
+            }
+            function moved(p,  k, rest) {
+              for (k = 1; k <= nm; k++) {
+                if (p == mo[k] || p == mo[k] "/") return mn[k] substr(p, length(mo[k]) + 1)
+                if (index(p, mo[k] "/") == 1) return mn[k] substr(p, length(mo[k]) + 1)
+              }
+              return p
+            }
+            BEGIN { while ((getline l < ENVIRON["MAP"]) > 0) if (split(l, m, " ") == 2) { nm++; mo[nm] = m[1]; mn[nm] = m[2] }
+                    from = ENVIRON["FROM"]; here = ENVIRON["HERE_DIR"]; hit = 0 }
+            /^ ? ? ?(```|~~~)/ { fence = !fence; print; next }
+            fence { print; next }
+            { line = $0; out = ""
+              while (match(line, /\]\([^)]*\)/)) {
+                t = substr(line, RSTART + 2, RLENGTH - 3); pre = substr(line, 1, RSTART + 1); line = substr(line, RSTART + RLENGTH)
+                title = ""; if (match(t, / +"[^"]*"$/)) { title = substr(t, RSTART); t = substr(t, 1, RSTART - 1) }
+                anchor = ""; if ((h = index(t, "#")) > 0) { anchor = substr(t, h); t = substr(t, 1, h - 1) }
+                if (t == "" || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/ || t ~ /^\// || t ~ /[ <>]/) { out = out pre t anchor title ")"; continue }
+                abs = norm((from == "." ? "" : from "/") t); nt = moved(abs)
+                r = (nt == abs && from == here) ? t : rel(here, nt)
+                if (r != t) hit = 1
+                out = out pre r anchor title ")"
+              }
+              print out line }
+            END { exit hit ? 0 : 3 }' "$REPO/$f" > "$REPO/$f.layout.tmp"; then
+            mv "$REPO/$f.layout.tmp" "$REPO/$f"
+            if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
+            elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
+            echo "layout: rewrote links in $f"
+          else
+            arc=$?; rm -f "$REPO/$f.layout.tmp"
+            [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map"; exit 1; }
+          fi
+        done
+        rm -f "$map"
+        if [ "${#paths[@]}" -gt 0 ]; then
+          uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
+          gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || { echo "layout: moved, but the commit failed; commit the moved files by hand" >&2; exit 1; }
+        fi
+        ;;
+      *) echo "layout: move, keep, or nothing to list" >&2; exit 1;;
     esac
     ;;
   migrate)
@@ -4179,11 +4597,24 @@ Task: $tid")
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi
 
     worktrees="$("${G[@]}" worktree list | grep '\[idleflow/' || true)"
+    audit="$(wt_audit)"
     if [ -f "$ACTIVE/run.json" ]; then
       check_line ok run "run $(idleflow_rt get "$ACTIVE/run.json" id) is active (status $(idleflow_rt get "$ACTIVE/run.json" status))"
     elif [ -n "$worktrees" ]; then
-      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')" "run.sh wt rm <task-id> for each"
-    else check_line ok worktrees "none left over"; fi
+      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')(their states are on the worktrees- lines)"
+    elif [ -z "$audit" ]; then check_line ok worktrees "none besides the main checkout"; fi
+    # every worktree of the repo, by what can be done with it
+    wt_lines() { printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; case " $1 " in *" $wt_state "*) printf '%s %s %s; ' "$wt_state" "$wt_br" "$wt_p";; esac; done; }
+    removable="$(wt_lines merged)"
+    [ -z "$removable" ] || check_line warn worktrees-merged "merged and clean: ${removable%; }" "run.sh wt clean"
+    ignoring="$(printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; [ "$wt_state" = ignored ] || continue; printf '%s %s (%s); ' "$wt_br" "$wt_p" "$(wt_ignored "$wt_p" | head -3 | paste -sd, - | sed 's/,/, /g')"; done)"
+    [ -z "$ignoring" ] || check_line warn worktrees-ignored "merged and clean, but removing them deletes the files git ignores in them: ${ignoring%; }" "run.sh wt clean --with-ignored"
+    holding="$(wt_lines "dirty history unpushed")"
+    [ -z "$holding" ] || check_line warn worktrees-held "hold work that is not merged (dirty: uncommitted or hidden changes, or an operation in progress; history: commits only the worktree's own history holds; unpushed: commits on no remote branch), so they stay: ${holding%; }"
+    moved="$(wt_lines moved)"
+    [ -z "$moved" ] || check_line warn worktrees-moved "folder missing or moved, so git cannot reach their work: ${moved%; }; git worktree repair <new path> reconnects a moved one, and git worktree prune forgets one whose folder is deleted"
+    others="$(wt_lines "active new open locked")"
+    [ -z "$others" ] || check_line ok worktrees-other "${others%; }"
 
     if [ -f "$PROJECT_CONF" ]; then
       bad="$(idleflow_load_conf "$REPO" 2>&1 >/dev/null | sed 's/^\[idleflow\] ignored in .idleflow\/idleflow.conf: //' | tr '\n' ';' || true)"
@@ -4273,7 +4704,7 @@ Task: $tid")
     fi
 
     progress="$REPO/$(progress_rel)"
-    if grep -q '^## Milestones' "$REPO/prd.md" 2>/dev/null; then check_line warn milestones "milestones are still in prd.md; progress.md now holds them and prd.md only the product" "move them as procedures/repo-setup.md R2 step 5 says"
+    if grep -q '^## Milestones' "$REPO/$(prd_rel)" 2>/dev/null; then check_line warn milestones "milestones are still in $(prd_rel); $(progress_rel) now holds them and $(prd_rel) only the product" "move them as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ] && ! grep -q '^## Milestones' "$progress"; then check_line warn milestones "$(progress_rel) has no Milestones section, so /idleflow:progress has nothing to count" "add one as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ]; then
       # union merge keeps both sides of a conflicting hunk, so two people ticking nearby boxes can leave an item twice
@@ -4284,10 +4715,16 @@ Task: $tid")
 
     if [ "$(conventions_value docs)" = yes ]; then
       gone=()
-      for f in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
+      for f in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
       grep -q '<!-- idleflow start -->' "$REPO/CLAUDE.md" 2>/dev/null || gone+=("CLAUDE.md block")
-      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
+      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "$(prd_rel), $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's records (run.sh layout)
+    pend="$(layout_pending)"
+    if [ -n "$pend" ]; then check_line warn docs-place "idleflow files still in the places the layout moved them from: $(printf '%s\n' "$pend" | awk '{ printf "%s%s -> %s", (NR > 1 ? ", " : ""), $1, $2 }')" "run.sh layout move (or run.sh layout keep to leave them)"
+    elif [ "$(conventions_value layout)" = old ] && [ -n "$(layout_pending all)" ]; then check_line suggest docs-place "kept in the old places (layout: old); idleflow's docs can still move to $DOCS_DIR/ and its records to .idleflow/" "run.sh layout move"
+    elif [ "$(conventions_value layout)" = old ]; then check_line ok docs-place "kept in the old places (layout: old)"
+    else check_line ok docs-place "docs in $DOCS_DIR/, records in .idleflow/"; fi
 
     # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
     # is checked here; procedures, rules for one area and rules that need a hook take judgement

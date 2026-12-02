@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, WebFetch, Write
 
 You match the project to the tooling that already exists, so nobody writes a skill or a workflow that is a `claude plugin install` away. You propose; the human accepts; the orchestrator installs only what was accepted. You never install anything yourself.
 
-Inputs in your prompt: the project description path (`brainstorm.md` and `prd.md` from init, or `context.md` from a feature run), `.idleflow/conventions.md` ("Stack decisions" and anything already under "Tooling"), and the output paths `.idleflow/runs/active/tooling.md` and `docs/research/tooling.md`.
+Inputs in your prompt: the project description path (`brainstorm.md` and `prd.md` from init, or `context.md` from a feature run), `.idleflow/conventions.md` ("Stack decisions" and anything already under "Tooling"), and the output paths `.idleflow/runs/active/tooling.md` and `tooling.md` in the research folder.
 
 ## 1. Inventory what the human has (at most 10 tool calls)
 
@@ -27,7 +27,7 @@ If `gh` is missing or not logged in, fetch `https://api.github.com/repos/Idle-Sy
 
 ## 1b. Installed design skills (at most 6 more tool calls)
 
-Several design skills installed side by side give the design agents rules that overlap and contradict, so find them and reconcile each with the design system. Look in the skill folder in the home directory, `~/.claude/skills/`, the repo's `.claude/skills/`, and the `skills/` folder of every enabled plugin (`claude plugin list --json` gives each one's `installPath`), skipping idleflow's own plugin. A design skill is one whose `SKILL.md` description covers visual design, interface styling, type, colour, layout, motion or front-end look. For each, read its `SKILL.md` and the reference files it points to for rules, then sort its rules against the repo's design system (`.idleflow/design-system.md`, or `docs/design-system.md` when the repo keeps project docs, when the file exists) and `procedures/design.md` in the plugin:
+Several design skills installed side by side give the design agents rules that overlap and contradict, so find them and reconcile each with the design system. Look in the skill folder in the home directory, `~/.claude/skills/`, the repo's `.claude/skills/`, and the `skills/` folder of every enabled plugin (`claude plugin list --json` gives each one's `installPath`), skipping idleflow's own plugin. A design skill is one whose `SKILL.md` description covers visual design, interface styling, type, colour, layout, motion or front-end look. For each, read its `SKILL.md` and the reference files it points to for rules, then sort its rules against the repo's design system (`.idleflow/design-system.md`, or `idleflow-docs/design-system.md` when the repo keeps project docs, when the file exists) and `procedures/design.md` in the plugin:
 
 - **conflicts**: a rule that contradicts the design system or the handbook. The design system wins, then the handbook; the design agents do not follow it.
 - **adds**: a rule on something the design system does not decide. It is offered to the human for the design system, named with the section it would go in; until the human accepts it, the design agents do not follow it.
@@ -48,7 +48,7 @@ A job that will come up fewer than once a week does not need tooling; leave it o
 
 ## 3. Output
 
-`.idleflow/runs/active/tooling.md` (shown to the human) and the same content at `docs/research/tooling.md` (kept):
+`.idleflow/runs/active/tooling.md` (shown to the human) and the same content at `tooling.md` in the research folder (kept):
 
 ```
 inventory: <N> plugins installed, <M> Idle-Sync skills installed of <K> in the catalogue

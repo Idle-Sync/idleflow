@@ -51,24 +51,27 @@ Whatever the mode: a construct that takes two readings to understand is wrong in
 
 docs: unset
 
-`yes` means the repo keeps `prd.md`, `progress.md`, `index.md` and a `CLAUDE.md` block at its
-root plus a `docs/` folder (`docs/research/` for library and stack research, `docs/sessions/`
-for end-of-session notes), the doc-keeper grounds every doc against the code at the start of
-each run, and the retro updates them after every run. Set to `yes` automatically for greenfield
-runs or when those files already exist. `no` leaves them out.
+`yes` means the repo keeps `prd.md`, `progress.md`, `index.md` and `vocabulary.md` in an
+`idleflow-docs/` folder (`idleflow-docs/research/` for library and stack research,
+`idleflow-docs/sessions/` for end-of-session notes) and a block in `CLAUDE.md`, the doc-keeper
+grounds every doc against the code at the start of each run, and the retro updates them after
+every run. Set to `yes` automatically for greenfield runs or when those files already exist. `no`
+leaves them out. idleflow's own records (this file, the lessons, the time log, the debt file) live
+in `.idleflow/` either way, the repo root keeps only `README.md` and `CLAUDE.md` of what idleflow
+writes, and idleflow writes nothing into the project's own `docs/`.
 
 docs_in_git: unset
 
-`yes` commits `docs/` so everyone shares the research and session notes. `no` keeps `docs/` out
-of git through the file `ignore_in:` names, so they stay local to this machine. Asked once, the
-first time docs are turned on.
+`yes` commits `idleflow-docs/` so everyone shares the research and session notes. `no` keeps
+`idleflow-docs/` out of git through the file `ignore_in:` names, so they stay local to this
+machine. Asked once, the first time docs are turned on.
 
 lessons_in: unset
 
 Where the lessons file lives. `idleflow` keeps it at `.idleflow/lessons.md`; `docs` keeps it at
-`docs/lessons.md`, next to the research and session notes; a path such as `lessons.md` uses a
-lessons file the repo already keeps. Either way it is committed and the whole team reads the same
-lessons. Unset means `.idleflow/`. Asked once, when docs are on.
+`docs/lessons.md` (setup does not offer it; a repo that set it keeps it); a
+path such as `lessons.md` uses a lessons file the repo already keeps. Either way it is committed
+and the whole team reads the same lessons. Unset means `.idleflow/`.
 
 ## Release
 
@@ -94,23 +97,30 @@ Where this repo keeps the records idleflow reads and writes. The defaults are id
 a repo that already keeps these somewhere points idleflow at them instead of getting a second set.
 `run.sh path <name>` resolves each one. Unset or missing lines mean the default.
 
-progress_file: progress.md
-index_file: index.md
-vocabulary_file: vocabulary.md
+prd_file: idleflow-docs/prd.md
+progress_file: idleflow-docs/progress.md
+index_file: idleflow-docs/index.md
+vocabulary_file: idleflow-docs/vocabulary.md
 index_rewrite: yes
-sessions_dir: docs/sessions
+sessions_dir: idleflow-docs/sessions
 session_names: time-author
 time_log: .idleflow/time-log.md
-debt_file: debt.md
-learning_log: learning.md
+debt_file: .idleflow/debt.md
+learning_log: idleflow-docs/learning.md
 shared_files: none
 generated_docs: unset
 
-- `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`, `debt_file`,
-  `learning_log`: relative paths inside the repo. The debt file holds what a quick or `care: blitz`
+- `prd_file`, `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`,
+  `debt_file`, `learning_log`: relative paths inside the repo. The debt file holds what a quick or `care: blitz`
   run skipped or let through, one `## ` entry per item, committed so every later run knows of it; the
   run that fixes an entry removes it in the same commit. `learning_log` is written only under `learning: teach`.
   The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
+- `layout`: `new` (the default) keeps the docs people read in `idleflow-docs/` and idleflow's
+  records in `.idleflow/`. `old` keeps the places a repo set up before that layout used: the PRD,
+  progress, index, vocabulary, debt and learning files at the repo root, and the sessions, design
+  system, market research and research under `docs/`. `run.sh layout keep` writes `old`;
+  `run.sh layout move` moves the files, writes `new` and points the lines above at the new places.
+  A line above whose value is one of those old places counts as that old default, not as a choice.
 - `generated_docs`: the Markdown files whose generated blocks `run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
   and `CLAUDE.md` even when they are kept out of git. Name the files when the repo also holds
@@ -262,7 +272,7 @@ api_docs: unset
 
 ignore_in: unset
 
-Where idleflow writes its own ignore rules (`.idleflow/runs/`, a local `docs/`) and the
+Where idleflow writes its own ignore rules (`.idleflow/runs/`, a local `idleflow-docs/`) and the
 `merge=union` rules for its records. `exclude` uses `.git/info/exclude` and `.git/info/attributes`:
 local to this clone, so nothing about idleflow appears in a committed file. `gitignore` uses
 `.gitignore` and `.gitattributes`: shared with every clone and visible to everyone who reads the repo.
@@ -278,8 +288,9 @@ stands and the reason is recorded. No pushback without evidence; no agreement wi
 ## Tooling
 
 Skills, plugins and workflows accepted from the tooling advisor, one line each, with the job
-they cover. Full detail in `docs/research/tooling.md`. Missing skills are requested with
-`/idleflow:skills-feedback`, idleflow problems reported with `/idleflow:plugin-feedback`.
+they cover. Full detail in `tooling.md` in the research folder (`run.sh path research`). Missing
+skills are requested with `/idleflow:skills-feedback`, idleflow problems reported with
+`/idleflow:plugin-feedback`.
 
 <!-- tooling start -->
 
