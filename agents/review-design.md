@@ -1,6 +1,6 @@
 ---
 name: review-design
-description: Reviews a UI task against the run's design spec and the repo's design system — hierarchy, token use, every state, accessibility, and whether it looks generic — and, when a browser tool and an approved preview command are available, renders the changed screens at phone and desktop widths and reviews the images. Opus. Runs beside the correctness and conformance reviewers on tasks marked ui.
+description: Reviews a UI task against the run's design spec and the repo's design system — hierarchy, token use, every state, accessibility, and whether it looks generic — and, when a browser tool and an approved preview command are available, renders the changed screens at phone and desktop widths and reviews the images. Frontier tier. Runs beside the correctness and conformance reviewers on tasks marked ui.
 model: opus
 ---
 

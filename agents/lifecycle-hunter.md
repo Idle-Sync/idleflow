@@ -1,6 +1,6 @@
 ---
 name: lifecycle-hunter
-description: Finds the bugs that appear only over time. Maps every lifecycle in the code that depends on time or on a sequence of states, plays each one out over long simulated use with a controlled clock in the project's own test harness, checks its rules after every step, and probes time and order boundaries, interrupted and repeated steps and outside services that answer late, wrongly or never. Each bug comes back as a scenario with the test that fails on it. Opus. Run by /idleflow:lifecycle.
+description: Finds the bugs that appear only over time. Maps every lifecycle in the code that depends on time or on a sequence of states, plays each one out over long simulated use with a controlled clock in the project's own test harness, checks its rules after every step, and probes time and order boundaries, interrupted and repeated steps and outside services that answer late, wrongly or never. Each bug comes back as a scenario with the test that fails on it. Frontier tier. Run by /idleflow:lifecycle.
 model: opus
 ---
 

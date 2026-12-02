@@ -1,6 +1,6 @@
 ---
 name: review-conform
-description: Reviews a task's diff for conformance to the plan and the repo's conventions — scope, ownership, completeness, readability mode, meta commentary, dependencies, report honesty. Sonnet. One of two asymmetric code reviewers in idleflow.
+description: Reviews a task's diff for conformance to the plan and the repo's conventions — scope, ownership, completeness, readability mode, meta commentary, dependencies, report honesty. Standard tier. One of two asymmetric code reviewers in idleflow.
 model: sonnet
 tools: Read, Grep, Glob, Bash, Write
 ---
