@@ -1,6 +1,6 @@
 ---
 name: vocab
-description: "Keep one term per concept in a repo's Markdown. Use when writing or editing Markdown in a repo that has a vocabulary file (vocabulary_file: in .idleflow/conventions.md, or vocabulary.md at the root), when run.sh vocab reports hits, or when asked to check, fix, regularise or backfill the docs' terms, or to add or ban a term. Usage: /idleflow:vocab [check | fix | backfill | add <term>] [files]"
+description: "Keep one term per concept in a repo's Markdown. Use when writing or editing Markdown in a repo that has a vocabulary file (vocabulary_file: in .idleflow/conventions.md, or vocabulary.md in idleflow-docs/), when run.sh vocab reports hits, or when asked to check, fix, regularise or backfill the docs' terms, or to add or ban a term. Usage: /idleflow:vocab [check | fix | backfill | add <term>] [files]"
 argument-hint: "[check | fix | backfill | add <term>] [files]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---

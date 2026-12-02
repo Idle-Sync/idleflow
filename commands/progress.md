@@ -12,7 +12,7 @@ You report; you change nothing. Everything you state comes from a file or a git 
 RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
 ```
 
-Record paths: where this file names `progress.md`, `index.md`, `docs/sessions/`, the lessons file or the time log, use the path `bash "$RUN" path progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
+Record paths: where this file names `prd.md`, `progress.md`, `index.md`, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|sessions|lessons|time-log` prints; a repo can keep its records elsewhere (conventions "Records"), and agents get the resolved paths in their prompts.
 
 Focus: $ARGUMENTS (a milestone `M<n>`, a human's name, or a number of days; default 14 days, everything)
 
@@ -23,7 +23,7 @@ The committed files are the team's shared record; `.idleflow/runs/` holds only t
 - **Milestones.** `progress.md` "Milestones": each `### M<n>` heading and its `- [x]` / `- [ ]` boxes. When milestones are still in `prd.md` (the layout before milestones moved), say so, point to `/idleflow:doctor` to move them, and report from `prd.md` as untracked.
 - **Landed work, the whole team's.** `git log --since="<days> days ago" --format='%h|%an|%ad|%s' --date=short` on the current branch, and among them the merge commits idleflow wrote, which show each run and who merged it: `git log --merges --since="<days> days ago" --format='%h|%an|%ad|%s|%(trailers:key=Run,valueonly,separator=)' --date=short`, keeping those with a `Run` value (every commit format writes one), plus older ones whose subject is `idleflow: merge <task> (<run id>)`. The newest entries of `progress.md`.
 - **In progress.** `.idleflow/runs/active/run.json` in this clone (id, `by`, status, tasks not yet approved). Teammates' active runs are not visible from here; say so once when the log shows more than one author.
-- **Next.** The "Next" list of the newest note in `docs/sessions/` by name, and the latest "next" bullet in `progress.md`.
+- **Next.** The "Next" list of the newest note in the sessions folder by name, and the latest "next" bullet in `progress.md`.
 - **Debt.** The `## ` entries of the debt file (`bash "$RUN" path debt`), what blitz runs skipped or let through: each heading and its `where:`.
 - **Waiting on a human.** Runs in `.idleflow/runs/log.jsonl` with status `needs-human` newer than the last `done`; the decisions made for a human not present in the runs this report covers (`bash "$RUN" decided --list <their run ids>`); the `fail`, `warn` and `suggest` lines of `bash "$RUN" doctor` (count them, name the `fail` ones); `bash "$RUN" behind` when it prints a number.
 

@@ -25,6 +25,6 @@ Then `bash "$RUN" blueprint-check "$LIBRARY/<name>.md"` yourself. Exit 2 means t
 
 ## 3. Save it
 
-Tell the human the blueprint's path, its counts from the reply, and its open questions. Ask: **Also keep a copy in this repo** (`docs/blueprints/<name>.md`, committed so the team has it) / **Library only**. For the copy: `mkdir -p docs/blueprints`, copy the file, stage it by name and commit `docs: blueprint of <the part>`.
+Tell the human the blueprint's path, its counts from the reply, and its open questions. Ask: **Also keep a copy in this repo** (`idleflow-docs/blueprints/<name>.md`, committed so the team has it) / **Library only**. For the copy: `mkdir -p "$(bash "$RUN" path docs)/blueprints"`, copy the file there, stage it by name and commit `docs: blueprint of <the part>`.
 
 Then say how to build from it later, in this project or another: `/idleflow:feature <the blueprint's path>`.

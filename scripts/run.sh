@@ -123,8 +123,13 @@
 #                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
 #   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
-#   run.sh path <name>                    -> where a record lives here: conventions, lessons, progress, index, sessions, time-log, design-system, runs, blueprints (the personal library)
-#   run.sh path --relative <name>         -> the same, relative to the repo root: progress, index, sessions, time-log, design-system
+#   run.sh path <name>                    -> where a record lives here: conventions, lessons, prd, progress, index, vocabulary, sessions, time-log,
+#                                            design-system, debt, learning, market-research, research, docs (the idleflow-docs folder),
+#                                            runs, blueprints (the personal library)
+#   run.sh path --relative <name>         -> the same, relative to the repo root (not conventions, lessons, runs or blueprints)
+#   run.sh layout [move|keep]             -> idleflow's files still in a place the idleflow-docs/ and .idleflow/ layout moved
+#                                            them from, as "<old> -> <new>" lines (none: nothing printed); `move` moves them,
+#                                            rewrites links to them and commits that alone; `keep` records `layout: old`
 #   run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
 #   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each
 #   run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
@@ -284,23 +289,92 @@ record_path() { # record_path <conventions key> <default>
 }
 lessons_rel() {
   case "$(conventions_value lessons_in)" in
-    docs) echo docs/lessons.md;;
+    # a lessons file the layout move took to .idleflow/ is found there before the conventions say so
+    docs) if [ ! -e "$REPO/docs/lessons.md" ] && [ -e "$REPO/.idleflow/lessons.md" ]; then echo .idleflow/lessons.md; else echo docs/lessons.md; fi;;
     *.md) record_path lessons_in .idleflow/lessons.md;;
     *) echo .idleflow/lessons.md;;
   esac
 }
 lessons_path() { echo "$REPO/$(lessons_rel)"; }
-progress_rel() { record_path progress_file progress.md; }
-index_rel() { record_path index_file index.md; }
-vocabulary_rel() { record_path vocabulary_file vocabulary.md; }
-sessions_rel() { record_path sessions_dir docs/sessions; }
+# idleflow's files live in two folders: idleflow-docs/ holds the docs it writes for people to read,
+# .idleflow/ the records its scripts and agents read. The repo root keeps only README.md and
+# CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
+DOCS_DIR=idleflow-docs
+# Each moved file: <name> <conventions key or -> <new place> <old place>. A repo set up before the
+# layout keeps working from the old place until the human moves it (`run.sh layout move`), or keeps
+# it there for good (`layout: old` in conventions, written by `run.sh layout keep`).
+LAYOUT_MOVES="prd prd_file $DOCS_DIR/prd.md prd.md
+progress progress_file $DOCS_DIR/progress.md progress.md
+index index_file $DOCS_DIR/index.md index.md
+vocabulary vocabulary_file $DOCS_DIR/vocabulary.md vocabulary.md
+learning learning_log $DOCS_DIR/learning.md learning.md
+debt debt_file .idleflow/debt.md debt.md
+sessions sessions_dir $DOCS_DIR/sessions docs/sessions
+design-system - $DOCS_DIR/design-system.md docs/design-system.md
+market-research - $DOCS_DIR/market-research.md docs/market-research.md
+research - $DOCS_DIR/research docs/research"
+# layout_path <name>: a value the human set in conventions wins (a value equal to the old place counts
+# as the old default the template once wrote, not a choice); else the new place, unless only the old
+# one exists or the repo keeps the old layout
+layout_path() {
+  local name key new old v
+  read -r name key new old <<< "$(printf '%s\n' "$LAYOUT_MOVES" | awk -v n="$1" '$1 == n')"
+  [ -n "$name" ] || { echo "layout_path: unknown name $1" >&2; return 1; }
+  if [ "$key" != - ]; then
+    v="$(conventions_value "$key")"
+    case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
+  fi
+  if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
+}
+# the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
+# conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
+# which the move refuses). Nothing under `layout: old`, unless asked with `all` (the move, the doctor's
+# later suggestion). A lessons file the human put in docs/ moves to .idleflow/ with the rest.
+# layout_ours <name> <old place>: 0 when the file there is one idleflow wrote, never a project's own
+# file that happens to share the name: the project docs exist only under `docs: yes`, the debt file
+# carries the template's opening text, the learning log a learning mode or its own heading, and session
+# notes carry idleflow's names
+layout_ours() {
+  case "$1" in
+    prd|progress|index|vocabulary|research|market-research|design-system) [ "$(conventions_value docs)" = yes ];;
+    sessions) [ "$(conventions_value docs)" = yes ] || compgen -G "$REPO/$2/s_*.md" >/dev/null;;
+    debt) head -5 "$REPO/$2" 2>/dev/null | grep -E 'idleflow:quick|care: blitz' >/dev/null;;
+    learning) case "$(conventions_value learning)" in teach|shadow) return 0;; esac; head -1 "$REPO/$2" 2>/dev/null | grep -x '# Learning log' >/dev/null;;
+    *) return 1;;
+  esac
+}
+layout_pending() {
+  local name key new old v
+  [ "${1:-}" = all ] || [ "$(conventions_value layout)" != old ] || return 0
+  while read -r name key new old; do
+    if [ -z "$name" ] || [ ! -e "$REPO/$old" ]; then continue; fi
+    layout_ours "$name" "$old" || continue
+    if [ "$key" != - ]; then
+      v="$(conventions_value "$key")"
+      case "$v" in ""|unset|"$old"|"$new") ;; *) continue;; esac
+    fi
+    printf '%s %s\n' "$old" "$new"
+  done <<< "$LAYOUT_MOVES"
+  if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ]; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
+  return 0
+}
+# the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
+docs_dir_rel() { if [ "$(conventions_value layout)" = old ]; then echo docs; else echo "$DOCS_DIR"; fi; }
+prd_rel() { layout_path prd; }
+progress_rel() { layout_path progress; }
+index_rel() { layout_path index; }
+vocabulary_rel() { layout_path vocabulary; }
+sessions_rel() { layout_path sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
 # What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
-debt_rel() { record_path debt_file debt.md; }
-learning_log_rel() { record_path learning_log learning.md; }
+debt_rel() { layout_path debt; }
+learning_log_rel() { layout_path learning; }
+market_research_rel() { layout_path market-research; }
+research_rel() { layout_path research; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
-design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo docs/design-system.md; else echo .idleflow/design-system.md; fi; }
+design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
 # The tracked file that shows the repo has a UI (a screen, page, stylesheet, view or game scene) or
 # nothing: what decides whether it keeps a design system file. A UI framework's or game engine's project
 # file counts wherever it sits; it is looked for apart from DIFF_EXCLUDE, which drops some of their types.
@@ -352,6 +426,11 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
+# set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
+set_conventions_value() {
+  [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
+  KEY="$1" VAL="$2" awk 'index($0, ENVIRON["KEY"] ":") == 1 && !done { print ENVIRON["KEY"] ": " ENVIRON["VAL"]; done = 1; next } { print } END { if (!done) print ENVIRON["KEY"] ": " ENVIRON["VAL"] }' "$CONVENTIONS" > "$CONVENTIONS.$$.tmp" && mv "$CONVENTIONS.$$.tmp" "$CONVENTIONS"
+}
 check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
 # A task's reviews, gate result and (with `report`) report, moved aside as <name>.<n>.md, when the
 # build they judged is gone or its commits were rewritten
@@ -2503,7 +2582,7 @@ JSON
       # A protected file is owned when an owns: glob covers it. A folder is owned when a glob names
       # something inside it, or has a wildcard before the folder's name ends (*, **/*.md, .claude/*).
       owns_json="[$(printf '%s\n' "$owned" | as_json)]"
-      for p in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
+      for p in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
         hit=""
         case "$p" in
           */)
@@ -2962,7 +3041,7 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow CLAUDE.md prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" README.md .gitignore .gitattributes docs | awk '!seen[$0]++'); do
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -3261,14 +3340,19 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
+        prd) prd_rel;; progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
+        market-research) market_research_rel;; research) research_rel;; docs) docs_dir_rel;;
+        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning, market-research, research or docs" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
+    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|market-research|research|docs|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
+      prd) native_path "$REPO/$(prd_rel)";;
+      market-research) native_path "$REPO/$(market_research_rel)";;
+      research) native_path "$REPO/$(research_rel)";;
+      docs) native_path "$REPO/$(docs_dir_rel)";;
       progress) native_path "$REPO/$(progress_rel)";;
       index) native_path "$REPO/$(index_rel)";;
       vocabulary) native_path "$REPO/$(vocabulary_rel)";;
@@ -3281,6 +3365,151 @@ Task: $tid")
       # the human's own blueprint library, outside every repo, so any project can build from it
       blueprints) native_path "$HOME/.idleflow/blueprints";;
       *) echo "unknown path name: $1" >&2; exit 1;;
+    esac
+    ;;
+  layout)
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's own records; a repo set up
+    # before that keeps its files where they are until the human says to move them
+    pend="$(layout_pending)"
+    case "${1:-}" in
+      "")
+        [ -z "$pend" ] || printf '%s\n' "$pend" | awk '{ print $1 " -> " $2 }'
+        ;;
+      keep)
+        set_conventions_value layout old
+        echo "layout: kept the old places (layout: old in conventions); run.sh layout move moves them later"
+        ;;
+      move)
+        # a repo that kept the old places can still move them later
+        pend="$(layout_pending all)"
+        [ -n "$pend" ] || { echo "layout: nothing to move"; exit 0; }
+        # worktrees branch from HEAD; a move once they exist would meet the renames at every merge
+        if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
+          echo "layout: idleflow worktrees exist; move the files once their run has merged and removed them" >&2; exit 1
+        fi
+        [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "layout: a merge is in progress; finish or abort it first" >&2; exit 1; }
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          [ ! -e "$REPO/$new" ] || { echo "layout: both $old and $new exist; keep one by hand, then run this again" >&2; exit 1; }
+          [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- "$old")" ] || { echo "layout: $old has uncommitted changes; commit or discard them first" >&2; exit 1; }
+        done <<< "$pend"
+        # a file it rewrites that already holds uncommitted changes (the human's work, or setup's own
+        # lines written earlier in the same run) is rewritten but left out of the move's commit
+        dirty="$("${G[@]}" status --porcelain --untracked-files=no -- .idleflow/conventions.md README.md CLAUDE.md .gitignore "$DOCS_DIR" | cut -c4-)"
+        is_dirty() { printf '%s\n' "$dirty" | grep -xF -- "$1" >/dev/null; }
+        # what the human kept out of git stays out of git in its new place
+        kept_out=""
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if "${G[@]}" check-ignore -q --no-index -- "$old"; then kept_out="$kept_out $new"; fi
+        done <<< "$pend"
+        # docs/ kept local kept every idleflow doc made there later local too: so do their new places
+        if [ "$(conventions_value docs_in_git)" = no ] || "${G[@]}" check-ignore -q --no-index -- docs/; then
+          while read -r name key new old; do
+            case "$old" in docs/*) case " $kept_out " in *" $new "*) ;; *) kept_out="$kept_out $new";; esac;; esac
+          done <<< "$LAYOUT_MOVES"
+        fi
+        paths=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          mkdir -p "$(dirname "$REPO/$new")"
+          if [ -n "$("${G[@]}" ls-files -- "$old")" ]; then "${G[@]}" mv -- "$old" "$new"; paths+=("$old" "$new")
+          else mv "$REPO/$old" "$REPO/$new"; fi
+          echo "layout: $old -> $new"
+        done <<< "$pend"
+        rmdir "$REPO/docs" 2>/dev/null || true
+        for n in $kept_out; do
+          case "$n" in *.md) add_ignore "$(ignore_file)" "/$n" >/dev/null;; *) add_ignore "$(ignore_file)" "/$n/" >/dev/null;; esac
+          echo "layout: $n stays out of git, as its old place was"
+        done
+        if [ -n "$kept_out" ] && [ "$(ignore_file)" = "$REPO/.gitignore" ]; then
+          if is_dirty .gitignore; then echo "layout: .gitignore had uncommitted changes, so its new lines are left for you to commit with them"; else paths+=(.gitignore); fi
+        fi
+        # the conventions lines that named an old place as the template's default now name the new one
+        if [ -f "$CONVENTIONS" ]; then
+          while read -r name key new old; do
+            [ "$key" != - ] || continue
+            [ "$(conventions_value "$key")" = "$old" ] && set_conventions_value "$key" "$new"
+          done <<< "$LAYOUT_MOVES"
+          [ "$(conventions_value lessons_in)" != docs ] || [ -e "$REPO/docs/lessons.md" ] || set_conventions_value lessons_in idleflow
+          set_conventions_value layout new
+          if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+            if is_dirty .idleflow/conventions.md; then echo "layout: .idleflow/conventions.md had uncommitted changes, so its new lines are left for you to commit with them"
+            else paths+=(.idleflow/conventions.md); fi
+          fi
+        fi
+        # relative links follow the move: in the moved Markdown (read from where it was) and in the
+        # docs and top-level Markdown that point at a moved file
+        map="$(mktemp)"; printf '%s\n' "$pend" > "$map"
+        rewrite=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if [ -d "$REPO/$new" ]; then
+            while IFS= read -r f; do rewrite+=("$new/$f	$(dirname "$old/$f")"); done < <(cd "$REPO/$new" && find . -name '*.md' -type f | sed 's|^\./||')
+          else case "$new" in *.md) rewrite+=("$new	$(dirname "$old")");; esac; fi
+        done <<< "$pend"
+        for f in README.md CLAUDE.md "$DOCS_DIR"/*.md; do
+          [ -f "$REPO/$f" ] || continue
+          printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1 | grep -xF -- "$f" >/dev/null || rewrite+=("$f	$(dirname "$f")")
+        done
+        for r in ${rewrite[@]+"${rewrite[@]}"}; do
+          f="${r%%	*}"; from="${r#*	}"
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" awk '
+            function norm(p,  n, i, a, st, k, out, slash) {
+              slash = (p ~ /\/$/); n = split(p, a, "/"); k = 0
+              for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue; if (a[i] == ".." && k > 0 && st[k] != "..") { k--; continue } st[++k] = a[i] }
+              out = ""; for (i = 1; i <= k; i++) out = out (i > 1 ? "/" : "") st[i]
+              return (out == "" ? "." : out) (slash && out != "" ? "/" : "")
+            }
+            function rel(from, to,  fa, ta, nf, nt, i, j, out, slash) {
+              if (from == ".") return to
+              slash = (to ~ /\/$/); sub(/\/$/, "", to)
+              nf = split(from, fa, "/"); nt = split(to, ta, "/")
+              for (i = 1; i <= nf && i <= nt && fa[i] == ta[i]; i++) ;
+              out = ""; for (j = i; j <= nf; j++) out = out "../"
+              for (j = i; j <= nt; j++) out = out ta[j] (j < nt ? "/" : "")
+              return (out == "" ? "." : out) (slash ? "/" : "")
+            }
+            function moved(p,  k, rest) {
+              for (k = 1; k <= nm; k++) {
+                if (p == mo[k] || p == mo[k] "/") return mn[k] substr(p, length(mo[k]) + 1)
+                if (index(p, mo[k] "/") == 1) return mn[k] substr(p, length(mo[k]) + 1)
+              }
+              return p
+            }
+            BEGIN { while ((getline l < ENVIRON["MAP"]) > 0) if (split(l, m, " ") == 2) { nm++; mo[nm] = m[1]; mn[nm] = m[2] }
+                    from = ENVIRON["FROM"]; here = ENVIRON["HERE_DIR"]; hit = 0 }
+            /^ ? ? ?(```|~~~)/ { fence = !fence; print; next }
+            fence { print; next }
+            { line = $0; out = ""
+              while (match(line, /\]\([^)]*\)/)) {
+                t = substr(line, RSTART + 2, RLENGTH - 3); pre = substr(line, 1, RSTART + 1); line = substr(line, RSTART + RLENGTH)
+                title = ""; if (match(t, / +"[^"]*"$/)) { title = substr(t, RSTART); t = substr(t, 1, RSTART - 1) }
+                anchor = ""; if ((h = index(t, "#")) > 0) { anchor = substr(t, h); t = substr(t, 1, h - 1) }
+                if (t == "" || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/ || t ~ /^\// || t ~ /[ <>]/) { out = out pre t anchor title ")"; continue }
+                abs = norm((from == "." ? "" : from "/") t); nt = moved(abs)
+                r = (nt == abs && from == here) ? t : rel(here, nt)
+                if (r != t) hit = 1
+                out = out pre r anchor title ")"
+              }
+              print out line }
+            END { exit hit ? 0 : 3 }' "$REPO/$f" > "$REPO/$f.layout.tmp"; then
+            mv "$REPO/$f.layout.tmp" "$REPO/$f"
+            if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
+            elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
+            echo "layout: rewrote links in $f"
+          else
+            arc=$?; rm -f "$REPO/$f.layout.tmp"
+            [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map"; exit 1; }
+          fi
+        done
+        rm -f "$map"
+        if [ "${#paths[@]}" -gt 0 ]; then
+          uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
+          gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || { echo "layout: moved, but the commit failed; commit the moved files by hand" >&2; exit 1; }
+        fi
+        ;;
+      *) echo "layout: move, keep, or nothing to list" >&2; exit 1;;
     esac
     ;;
   migrate)
@@ -4327,7 +4556,7 @@ Task: $tid")
     fi
 
     progress="$REPO/$(progress_rel)"
-    if grep -q '^## Milestones' "$REPO/prd.md" 2>/dev/null; then check_line warn milestones "milestones are still in prd.md; progress.md now holds them and prd.md only the product" "move them as procedures/repo-setup.md R2 step 5 says"
+    if grep -q '^## Milestones' "$REPO/$(prd_rel)" 2>/dev/null; then check_line warn milestones "milestones are still in $(prd_rel); $(progress_rel) now holds them and $(prd_rel) only the product" "move them as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ] && ! grep -q '^## Milestones' "$progress"; then check_line warn milestones "$(progress_rel) has no Milestones section, so /idleflow:progress has nothing to count" "add one as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ]; then
       # union merge keeps both sides of a conflicting hunk, so two people ticking nearby boxes can leave an item twice
@@ -4338,10 +4567,16 @@ Task: $tid")
 
     if [ "$(conventions_value docs)" = yes ]; then
       gone=()
-      for f in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
+      for f in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
       grep -q '<!-- idleflow start -->' "$REPO/CLAUDE.md" 2>/dev/null || gone+=("CLAUDE.md block")
-      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
+      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "$(prd_rel), $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's records (run.sh layout)
+    pend="$(layout_pending)"
+    if [ -n "$pend" ]; then check_line warn docs-place "idleflow files still in the places the layout moved them from: $(printf '%s\n' "$pend" | awk '{ printf "%s%s -> %s", (NR > 1 ? ", " : ""), $1, $2 }')" "run.sh layout move (or run.sh layout keep to leave them)"
+    elif [ "$(conventions_value layout)" = old ] && [ -n "$(layout_pending all)" ]; then check_line suggest docs-place "kept in the old places (layout: old); idleflow's docs can still move to $DOCS_DIR/ and its records to .idleflow/" "run.sh layout move"
+    elif [ "$(conventions_value layout)" = old ]; then check_line ok docs-place "kept in the old places (layout: old)"
+    else check_line ok docs-place "docs in $DOCS_DIR/, records in .idleflow/"; fi
 
     # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
     # is checked here; procedures, rules for one area and rules that need a hook take judgement
