@@ -1,6 +1,6 @@
 ---
 name: edge-researcher
-description: Researches the real-world edge cases of a product whose PRD is written, across several internet sources with a URL on every claim. Groups them by area, ranks them by how likely they are to hurt end users or the business, and marks each one planned when the PRD already covers it or new. Also researches a side-track the human raises, as an idea of its own. Sonnet. Run by /idleflow:refine.
+description: Researches and ranks a product's real-world edge cases with sources, for /idleflow:refine.
 model: sonnet
 tools: WebSearch, WebFetch, Read, Write, Bash
 ---

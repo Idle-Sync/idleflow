@@ -1,5 +1,6 @@
 ---
-description: "Save a blueprint of one reusable part of this project, a feature or mechanism worth having again later: what it does and for whom, its flows, rules, states over time, edge cases, what it keeps, the outside services it needs by role, the lessons learned building it, and plain-language test cases, with no code and no stack. Kept in your personal library for any project, and in the repo on your yes. Build from one later with /idleflow:feature <the blueprint's path>. Usage: /idleflow:blueprint <the part to save>"
+description: "Save a stack-free blueprint of one reusable feature or mechanism to your library, to build again in any project."
+disable-model-invocation: true
 argument-hint: "<the part to save>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Runs at the end of an idleflow run. Reads the run's reviews, gate results, retries and deviations, and appends at most one lesson to the lessons file plus optional config-change proposals. Fast tier.
+description: Adds at most one lesson from a finished run's reviews, gates and retries.
 model: haiku
 tools: Read, Write, Edit, Bash, Glob
 ---

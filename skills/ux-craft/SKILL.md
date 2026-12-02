@@ -1,6 +1,6 @@
 ---
 name: ux-craft
-description: "Working patterns for the details that make an interface feel crafted: visual details, space and colour, feedback, destructive actions, forms, navigation, animation, the laws of UX, Gestalt, flows and microcopy, and named visual styles with their tokens, to build from once the brief chooses one. Each practice has its numbers, when not to use it, a shadcn/ui example that works in Next.js, a plain HTML/CSS version where the technique is CSS-level, and the states to check. Use when designing, building or reviewing a screen, when a review finding names a practice, or when asked how to make an interaction feel right. Usage: /idleflow:ux-craft [practice or topic]"
+description: "Working patterns for interface craft (feedback, forms, navigation, motion, microcopy, visual styles) with numbers and code. Use when designing, building or reviewing a screen."
 argument-hint: "[practice or topic]"
 allowed-tools: Read, Grep, Glob
 ---

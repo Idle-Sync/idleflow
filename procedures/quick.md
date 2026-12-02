@@ -64,7 +64,7 @@ A light skill works on a branch of its own, never pushes, never touches secrets,
 
 ## Finishing
 
-Before every `finish` of a light skill's run, however it ends, ask the **Plugin gaps** question as `commands/feature.md` step 9 says.
+Before every `finish` of a light skill's run, however it ends, ask the **Plugin gaps** question as `commands/feature.md` step 9 (`procedures/feature-9-retro.md`) says.
 
 ## The trail
 

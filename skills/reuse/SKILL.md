@@ -1,6 +1,6 @@
 ---
 name: reuse
-description: "Before writing code for a capability, find what already provides it: what the repo's research settled, what the project already depends on, then an established library, written up with sources for the human to choose from. Use before building any general capability by hand in a repo idleflow manages, as its CLAUDE.md says. Usage: /idleflow:reuse <the capability>"
+description: "Before building a capability by hand, find what already provides it: the repo's research, its dependencies, then established libraries, with sources."
 argument-hint: "<the capability>"
 allowed-tools: Bash, Read, Write, Grep, Glob, WebSearch, WebFetch, AskUserQuestion
 ---

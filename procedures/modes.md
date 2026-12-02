@@ -6,13 +6,13 @@ Two independent settings change what a `/idleflow:feature` or `/idleflow:fix` ru
 
 - **`normal`**: the questions the steps ask, as they stand.
 - **`pair`**: besides every question `normal` asks, the run stops at each **checkpoint** below and asks **Go on (Recommended)** / **Change something** / **Stop the run**:
-  - once the plan is locked, before any worktree exists: this checkpoint is the plan review question of `commands/feature.md` step 4 (**The brief**), which shows the plan's "Brief for the human" and asks **Build it (Recommended)** / **Change something** / **Stop** in place of the three answers above;
+  - once the plan is locked, before any worktree exists: this checkpoint is the plan review question of `commands/feature.md` step 4 (**The brief**, `procedures/feature-4-brief.md`), which shows the plan's "Brief for the human" and asks **Build it (Recommended)** / **Change something** / **Stop** in place of the three answers above;
   - for each task, once its gate passed, before its reviewers;
   - for each task, once its reviews are in and decided, before its merge (approved) or its fix round (rejected);
   - after the last merge's verification, before the retro.
 
   **Change something** takes the human's words as they are:
-  - At the plan: they go to `decisions.md` and the planner revises the plan, its brief included, as **The brief** in `commands/feature.md` step 4 says; the plan check runs again and the brief is shown again, for at most two changes.
+  - At the plan: they go to `decisions.md` and the planner revises the plan, its brief included, as **The brief** in `commands/feature.md` step 4 (`procedures/feature-4-brief.md`) says; the plan check runs again and the brief is shown again, for at most two changes.
   - At other checkpoints: they are appended to `.idleflow/runs/active/steer.md` under a `## <checkpoint>` heading.
   - At a task: the task's implementer runs a fix round with its original prompt, `Fix mode: edit` and the `steer.md` path, then its report, its gate and every reviewer of the task again; the round counts as a fix, not a retry.
   - After the verification: the words become an entry of `after-merge.md` with its `/idleflow:fix` command; a run never edits merged code.
@@ -47,17 +47,17 @@ The ladder, lightest first: `blitz`, `mvp`, `normal`, `strict`. An unset or miss
 
 `care: blitz` is prototyping mode (`procedures/quick.md` **Prototyping mode**). A blitz run has no plan, no debate, no worktrees, no implementers and no second reviewer: it is `/idleflow:quick` (`${CLAUDE_PLUGIN_ROOT}/skills/quick/SKILL.md`), whose steps the orchestrator follows and whose build it writes itself. That is the one place idleflow's orchestrator writes code.
 
-Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal` (`procedures/learning.md` **Shadow**). A `/idleflow:feature` or `/idleflow:fix` run not under `care: blitz` may still go the light way for a small ask, as `commands/feature.md` **A small ask** says. A run under `care: blitz` decides at the end of step 0, once `issue.md` is written:
+Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal` (`procedures/learning.md` **Shadow**). A `/idleflow:feature` or `/idleflow:fix` run not under `care: blitz` may still go the light way for a small ask, as `commands/feature.md` step 0 **A small ask** (`procedures/feature-0-start.md`) says. A run under `care: blitz` decides at the end of step 0, once `issue.md` is written:
 - When the human named blitz, quick or a prototype for this run, follow `skills/quick/SKILL.md` from its step 2, with this run and the issue as the ask.
 - When blitz comes from the conventions, ask **The light version: /idleflow:quick (Recommended)** / **The full command**. The light version goes on as above. **The full command** runs `bash "$RUN" modes --care normal` (with the run's `--asking`) and goes on with step 1 as `normal`.
 
 ## MVP
 
-A `/idleflow:feature` or `/idleflow:fix` run under `care: mvp` explores and classifies as any run does, and decides right after the classifier (step 2 of `commands/feature.md`):
+A `/idleflow:feature` or `/idleflow:fix` run under `care: mvp` explores and classifies as any run does, and decides right after the classifier (step 2 of `commands/feature.md`, `procedures/feature-1-explore.md`):
 - **`risk: low`, `new_dependency: false` and size S or M**: the light way. Follow `skills/quick/SKILL.md` from its step 2, with this run and the issue as the ask, as **Blitz** says for a run the human named quick. Unlike `blitz` (the skill's steps say where): the build adds tests for each feature's main flows, the happy path and the obvious failure; and the one correctness check is required, its blocking findings fixed before the change is done. A blocking finding the fix cannot clear steps the change up to the full pipeline instead of going to the debt file. A task that changes screens (the classifier's `ui: true`) also gets the design review in quick mode.
 - **`risk: high`, `new_dependency: true` or size L**: work that moves money, touches security, can lose data, holds other people's data or cannot be undone, work that adds a dependency, and work too large for one pass on one branch go through the whole pipeline. Run `bash "$RUN" modes --care normal` (with the run's `--asking`) and go on with step 2 as `normal`: the plan, worktrees, edge cases, both reviewers, the security review where it applies, and, under routing, the stronger models routing gives risky work.
 
-Everything an MVP run knowingly skips goes to the debt file, with what fixing it takes. Under `learning: shadow`, `bash "$RUN" modes` turns `mvp` into `normal`. A small ask (`commands/feature.md` **A small ask**) is offered only under `care: normal` and never in a promotion run; under `care: mvp` the classifier decides.
+Everything an MVP run knowingly skips goes to the debt file, with what fixing it takes. Under `learning: shadow`, `bash "$RUN" modes` turns `mvp` into `normal`. A small ask (`commands/feature.md` step 0 **A small ask**, `procedures/feature-0-start.md`) is offered only under `care: normal` and never in a promotion run; under `care: mvp` the classifier decides.
 
 ## Moving between modes
 

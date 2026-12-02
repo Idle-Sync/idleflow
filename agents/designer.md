@@ -1,6 +1,6 @@
 ---
 name: designer
-description: Designs the interface before anyone builds it, for runs that touch a UI. Sets or extends the repo's lasting design system (direction, type, colour roles with measured contrast, spacing, motion, components) and writes a concrete spec for every screen the run changes, so parallel implementers build one product. Requirements that land where no screen shows them go to the plan, listed by surface. Where no design system exists yet, it first offers three directions with preview pages for the human to choose from. Proposes libraries; never installs them. Frontier tier.
+description: Sets the repo's design system and writes the design spec for every screen a run changes.
 model: opus
 tools: Read, Grep, Glob, Bash, Write
 ---

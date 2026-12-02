@@ -1,6 +1,6 @@
 ---
 name: test-designer
-description: Designs each task's tests before any code exists, from what can go wrong rather than from code already written. Reads the draft plan, the repo's lessons, the findings of its earlier runs and researched failures of the same class of feature elsewhere, and writes per task the cases its acceptance needs, the test level for each, and how their strength is measured (coverage of the changed lines, a mutation tool or the hand-made sweep). The planner writes the cases into each task's acceptance. Frontier tier. Runs after the first plan, before any worktree.
+description: Designs each task's test cases before any code exists.
 model: opus
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Write
 ---

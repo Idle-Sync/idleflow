@@ -1,5 +1,5 @@
 ---
-description: "Where the project stands, for one human or a whole team. Shows each milestone in progress.md with its boxes ticked and open, what landed recently and who landed it, the run in progress, what's next from the latest handoff, and what is waiting on a human. Read-only. Use when asked \"where are we\", \"project status\", \"what's left for the milestone\", \"what did the team do this week\", \"progress\". Usage: /idleflow:progress [milestone, human, or number of days]"
+description: "Read-only project status: milestones, recent work and who did it, the active run, what's next and what waits on a human. Use when asked \"where are we\"."
 argument-hint: "[milestone, human, or number of days]"
 allowed-tools: Bash, Read, Grep, Glob
 ---

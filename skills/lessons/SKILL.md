@@ -1,6 +1,6 @@
 ---
 name: lessons
-description: "Find and keep the lessons that apply to the files at hand, so the lessons file can grow without anyone reading all of it. Use before changing files in a repo that has an idleflow lessons file, inside a run or outside one: look up the lessons for those files and apply them. Use when a lesson is to be added, so it strengthens a lesson that says the same thing instead of adding a near-duplicate, and when /idleflow:doctor reports lessons with no scope or with paths that no longer exist. Usage: /idleflow:lessons [find <files or words> | add <lesson> | backfill]"
+description: "Find and apply the lessons for the files at hand, or add a lesson without duplicating one. Use before changing files in a repo with an idleflow lessons file."
 argument-hint: "[find <files or words> | add <lesson> | backfill]"
 allowed-tools: Bash, Read, Edit, Grep, Glob, AskUserQuestion
 ---

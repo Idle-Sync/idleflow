@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Propose the release for a completed milestone in a repo whose CLAUDE.md says releases: github-tagged: the semantic version to tag, the release notes from the milestone's progress entries, and the commands that tag and publish it, for the human to run. Use when a progress milestone completes, at the end of a run or a session. Usage: /idleflow:release [milestone]"
+description: "Propose the version tag, release notes and publish commands for a completed milestone, in a repo whose CLAUDE.md says releases: github-tagged."
 argument-hint: "[milestone]"
 allowed-tools: Bash, Read, Write, Grep
 ---

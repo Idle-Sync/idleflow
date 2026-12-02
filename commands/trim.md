@@ -1,5 +1,6 @@
 ---
-description: "Trim what agents read on every run: the project's CLAUDE.md and AGENTS.md files, its idleflow records and docs, and its own prompts. Measures the words, finds growth, duplicates, unused and stale text, judges each by who reads it, and proposes cuts with evidence; applies only the ones you pick, proves behaviour is unchanged, and records the new size so doctor shows the trend. Records are never deleted, only archived by date. Use after a milestone, when doctor suggests it, or when asked to \"trim\", \"cut the prompts\", \"the CLAUDE.md is too long\". Usage: /idleflow:trim [files or folders to look at]"
+description: "Trim what agents read on every run (CLAUDE.md, idleflow records, prompts), applying only the cuts you pick."
+disable-model-invocation: true
 argument-hint: "[files or folders to look at]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---

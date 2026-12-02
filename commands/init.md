@@ -1,5 +1,6 @@
 ---
-description: "Start a project from an empty or near-empty folder. Brainstorms with the human, researches the market and the stack, writes prd.md and the project docs, sets the repo's rules (readability mode, attribution, releases, no meta commentary) in CLAUDE.md, makes the first commit, and optionally creates the GitHub repo. Usage: /idleflow:init [one-line idea]"
+description: "Start a new project from an idea: brainstorm, market and stack research, PRD, project docs and the first commit."
+disable-model-invocation: true
 argument-hint: "[one-line idea]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
@@ -81,7 +82,7 @@ Run **R3**, **R4** and **R5** from `procedures/repo-setup.md` with `greenfield` 
 
 ## 5. PRD (planner tier)
 
-Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market research (`bash "$RUN" path market-research`), `.idleflow/conventions.md`, `templates/prd.md`, and the output path `bash "$RUN" path prd` prints. Wait.
+Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market research (`bash "$RUN" path market-research`), `.idleflow/conventions.md`, `${CLAUDE_PLUGIN_ROOT}/templates/prd.md`, and the output path `bash "$RUN" path prd` prints. Wait.
 
 Paste only the PRD's "Must do (v1)" and "Two-year shape" sections and `progress.md`'s "Milestones" section. Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 

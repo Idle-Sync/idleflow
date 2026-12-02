@@ -1,5 +1,6 @@
 ---
-description: "Request a skill from the IdleSync skills catalogue (github.com/Idle-Sync/skills). Drafts an issue describing the job the skill should do, shows it, and opens it with gh after you confirm. Usage: /idleflow:skills-feedback <what you need the skill to do>"
+description: "Request a new skill from the Idle-Sync skills catalogue as a GitHub issue, after you confirm the draft."
+disable-model-invocation: true
 argument-hint: "<what you need the skill to do>"
 allowed-tools: Bash, Read, Glob, Edit, AskUserQuestion
 ---

@@ -1,5 +1,6 @@
 ---
-description: "Prepare the launch of what this project shipped, from what idleflow recorded: a short launch video built on the app's real screens, a post for each channel written to that channel's rules, an Open Graph image, release notes, landing page copy, a store listing for a mobile app and a launch plan. Every claim is traced to what shipped. Nothing is posted or published; you publish. Usage: /idleflow:launch-video [what to launch]"
+description: "Prepare a launch kit from what shipped (video, channel posts, Open Graph image, release notes, landing copy); you publish it."
+disable-model-invocation: true
 argument-hint: "[what to launch]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion, Skill
 ---
@@ -26,7 +27,7 @@ From the PRD and market research, write two or three angles, one line each: the 
 
 ## 3. The screens
 
-`bash "$RUN" ui`. On `yes`: `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `commands/feature.md` **Repo commands** says. With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Go on without screens** (video from text cards in the design system's look; Open Graph image with no screen) / **Stop**. Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
+`bash "$RUN" ui`. On `yes`: `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Go on without screens** (video from text cards in the design system's look; Open Graph image with no screen) / **Stop**. Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
 
 With a browser tool in this session (any tool that opens a page, acts in it as an end user and takes a screenshot), walk the main journeys the PRD and progress file name as an end user, at 1440 px wide and again at 390 px: save into `launch/video/` a screenshot of each screen that matters to the angle, and a short clip of each main journey when the tool can record, named in the order met. Write one line per file on what it shows. Then `bash "$RUN" preview main stop` if you started it. Without a browser tool, say so, and that `og.png` will not be rendered (the kit keeps `og.html`); copy any screenshots or clips the human gives by path into `launch/video/`. With no screens (`no`, or **Go on without screens**), the video is built from text cards: the writer writes each card as a page in `launch/video/cards/`; step 6 renders them.
 

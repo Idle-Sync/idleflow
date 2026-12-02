@@ -1,6 +1,6 @@
 ---
 name: ux-quick
-description: "The light, fast form of /idleflow:ux, for one page or one journey. Walks it in the running app the way its end users would, at phone and desktop width, and shows the top findings as an artifact first, each with its screenshot, its fix and the ux-craft practice behind it; then you keep the findings or build the fixes on a branch of their own. No full journey audit and no fix run. Usage: /idleflow:ux-quick <the page or journey>"
+description: "The light form of /idleflow:ux for one page or journey: walks it as end users would and shows the top findings as an artifact."
 argument-hint: "<the page or journey>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
@@ -16,7 +16,7 @@ Read `$PLUGIN/procedures/quick.md` now: its rules apply at every step below. How
 
 ## 1. Start
 
-When `/idleflow:ux` passed this run on, it has started and `ID` is the id its `new` printed: go on from the next paragraph. Otherwise `bash "$RUN" ui`; on `no`, tell the human the repo has no end-user screens and stop. `ID=$(bash "$RUN" new --audit ux-quick)` (a run that builds nothing; `new` parks a run left active and refuses while another session may still build it, as `commands/feature.md` step 0 says), then `bash "$RUN" modes`; note whether the project is prototyping, as `procedures/quick.md` says.
+When `/idleflow:ux` passed this run on, it has started and `ID` is the id its `new` printed: go on from the next paragraph. Otherwise `bash "$RUN" ui`; on `no`, tell the human the repo has no end-user screens and stop. `ID=$(bash "$RUN" new --audit ux-quick)` (a run that builds nothing; `new` parks a run left active and refuses while another session may still build it, as `commands/feature.md` step 0 (`procedures/feature-0-start.md`) says), then `bash "$RUN" modes`; note whether the project is prototyping, as `procedures/quick.md` says.
 
 Where the app is served: as `commands/ux.md` step 2.1 says (an approved `preview`, started with `bash "$RUN" preview main start`, or the address of the app the human runs on this machine, `localhost` only).
 

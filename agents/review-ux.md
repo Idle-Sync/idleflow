@@ -1,6 +1,6 @@
 ---
 name: review-ux
-description: Uses the running app in a browser the way its end users would, journey by journey, and reports each place an end user gets stuck, confused or misled, with a screenshot, the step that caused it and the smallest change that removes it. Frontier tier. Runs after the design reviewer on UI tasks that have a preview, after the merge when the app runs only from the main checkout, and on its own from /idleflow:ux.
+description: Walks the running app as end users would and reports where they get stuck.
 model: opus
 ---
 

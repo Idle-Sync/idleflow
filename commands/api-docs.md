@@ -1,5 +1,5 @@
 ---
-description: "Write a project's API and service reference from its code in one step: every element callers use, its inputs, outputs, errors and authentication, and an example checked against the running service, in the repo's own docs format. Later runs that change the API update the docs in the same task, and `/idleflow:api-docs check` reports docs that no longer match the code. Usage: /idleflow:api-docs [check | the part of the API to document]"
+description: "Write or update a project's API reference from its code, with examples checked against the running service; `check` reports docs that no longer match the code."
 argument-hint: "[check | the part of the API to document]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
@@ -29,7 +29,7 @@ When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/pro
 
 ## 3. The docs
 
-1. **The service, for the examples.** `bash "$RUN" new --audit api-docs` (when it parks a run left active, repeat that line; when it refuses because one of that run's jobs or previews still runs, show its message and stop). `bash "$RUN" commands`; when `preview` is listed and unapproved, ask as `commands/feature.md` **Repo commands** says. With an approved preview, `bash "$RUN" preview main start` and keep the address. Without one, ask once: **Give the address of the service running on this machine** (the human starts it) / **Write the examples from the code** (marked as not run). Accept only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
+1. **The service, for the examples.** `bash "$RUN" new --audit api-docs` (when it parks a run left active, repeat that line; when it refuses because one of that run's jobs or previews still runs, show its message and stop). `bash "$RUN" commands`; when `preview` is listed and unapproved, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). With an approved preview, `bash "$RUN" preview main start` and keep the address. Without one, ask once: **Give the address of the service running on this machine** (the human starts it) / **Write the examples from the code** (marked as not run). Accept only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
 2. **Spawn `idleflow:api-docs`** with: the repo root, the `api_docs:` folder, the format (the contract or docs set found in step 1, or `none`), the scope, `${CLAUDE_PLUGIN_ROOT}/procedures/api-design.md`, the address (or `Service: none (<reason>)`), and `Stale: <the check's lines>` when step 2 sent them.
 3. `bash "$RUN" preview main stop` when step 1 started it. `bash "$RUN" api-docs check` must exit 0 now; send any printed line back to the agent once with `Stale:`, and report what is still listed after that.
 4. Tell the human what was documented, how many examples ran against the service and how many are written from the code, and each `unclear:` line as a question about the API. Ask **Commit the docs** / **Leave them uncommitted to review first**. On commit, stage the docs folder and `.idleflow/conventions.md` by name and commit `docs: API reference` (`docs: bring the API reference up to date` for an update).
@@ -37,4 +37,4 @@ When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/pro
 
 ## After this
 
-Once `api_docs:` names a folder with its source lists, every `/idleflow:feature` run keeps it true (`commands/feature.md` **API docs check**).
+Once `api_docs:` names a folder with its source lists, every `/idleflow:feature` run keeps it true (`commands/feature.md` step 6, **API docs check** in `procedures/feature-6-gate.md`).

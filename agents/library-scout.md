@@ -1,6 +1,6 @@
 ---
 name: library-scout
-description: Before the plan is written, finds the capabilities the issue needs that an established library already provides, researches the candidates across several internet sources with a URL on every claim, and writes <topic>.md in the project's research folder so the team never builds from scratch what exists. Standard tier. Runs on greenfield runs and when the classifier reports a new dependency.
+description: Finds established libraries for what an issue needs and writes the research with sources.
 model: sonnet
 tools: Read, Grep, Glob, WebSearch, WebFetch, Write, Bash
 ---

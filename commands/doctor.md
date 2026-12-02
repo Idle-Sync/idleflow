@@ -1,5 +1,5 @@
 ---
-description: "Check this repo's idleflow setup and whether a newer idleflow is out. Reports every check (layout, where idleflow's files live, conventions, lessons, what the team shares, ignore rules, leftover runs, every worktree and whether it can go, project docs, customizations, disk and memory use), then offers the safe fixes and cleanups. Use when idleflow behaves oddly, after updating the plugin, when a teammate joins, or when asked \"is idleflow set up right\", \"check idleflow\", \"idleflow doctor\". Usage: /idleflow:doctor"
+description: "Check this repo's idleflow setup and plugin version, then offer safe fixes and cleanups. Use when idleflow misbehaves, after an update, or when asked to check idleflow."
 argument-hint: ""
 allowed-tools: Bash, Read, Edit, AskUserQuestion
 ---

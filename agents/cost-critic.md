@@ -1,6 +1,6 @@
 ---
 name: cost-critic
-description: Finds the smaller plan that ships most of the value. Cuts tasks, merges tasks, downgrades models, questions parallelism. Frontier tier. One of two asymmetric plan critics in idleflow.
+description: Plan critic that finds the smaller plan shipping most of the value.
 model: opus
 tools: Read, Grep, Glob, Write, Bash
 ---

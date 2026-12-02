@@ -1,6 +1,6 @@
 # The design brief
 
-idleflow asks the human before the designer proposes directions. Read by `/idleflow:init` and `/idleflow:setup` (step 5b), by `/idleflow:feature` before **Directions first** (step 2c), and by `/idleflow:unslopify` before a restyle or a redesign. Only for a project with screens people see (a frontend or a game), as `procedures/design.md` §11 says; never for an API, backend, CLI or library.
+idleflow asks the human before the designer proposes directions. Read by `/idleflow:init` and `/idleflow:setup` (step 5b), by `/idleflow:feature` before **Directions first** (step 2c, `procedures/feature-2c-design.md`), and by `/idleflow:unslopify` before a restyle or a redesign. Only for a project with screens people see (a frontend or a game), as `procedures/design.md` §11 says; never for an API, backend, CLI or library.
 
 ## When it is asked
 

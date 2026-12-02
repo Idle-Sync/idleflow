@@ -1,6 +1,6 @@
 ---
 name: session-start
-description: "Start a working session in a repo idleflow manages: read where the last sessions left off, check every claim in the project docs against the code and fix what is stale, then read the repo's conventions. Use at the start of every session, before the task, as the repo's CLAUDE.md says. Usage: /idleflow:session-start"
+description: "Start a session in an idleflow repo: read where the last sessions left off, fix stale project docs and read the conventions. Use before the first task."
 allowed-tools: Bash, Read, Edit, Grep, Glob
 ---
 

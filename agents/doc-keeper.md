@@ -1,6 +1,6 @@
 ---
 name: doc-keeper
-description: Runs at the start of a run in repos that keep project docs. Reads progress.md and the latest session notes, checks every claim in the docs against the code, fixes what is stale so the docs match the code, and commits. Standard tier.
+description: Checks the project docs against the code at the start of a run and fixes what is stale.
 model: sonnet
 tools: Read, Grep, Glob, Bash, Edit
 ---

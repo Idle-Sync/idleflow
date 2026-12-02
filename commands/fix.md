@@ -1,5 +1,5 @@
 ---
-description: "Same pipeline as /idleflow:feature, biased for bug fixes — classifier leans S, explorer looks for the failing path and the regression test first. Usage: /idleflow:fix <bug description, issue URL, or failing test name>"
+description: "The /idleflow:feature pipeline biased for bug fixes: it finds the failing path and the regression test first."
 argument-hint: "<bug description or URL>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

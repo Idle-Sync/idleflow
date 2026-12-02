@@ -1,5 +1,5 @@
 ---
-description: "Design passes on built screens, run on their own outside a feature run. critique reviews named screens against the design handbook, the design system and the UX craft practices and reports. polish proposes a final craft pass (spacing rhythm, alignment, type details, every state); type, colour and motion do the same for one concern. Each proposal is shown current against proposed, kept as an artifact or applied through an idleflow run. live changes a screen in a scratch copy, shows it rendered and repeats on your words until you stop, then keeps or applies it. Usage: /idleflow:design <critique | polish | type | colour | motion | live> <screens>"
+description: "Design passes on built screens: critique, polish, type, colour, motion, or live changes in a scratch copy."
 argument-hint: "<critique | polish | type | colour | motion | live> <screens>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
@@ -36,7 +36,7 @@ Each pass looks only at its own concern. Every finding names the UX craft practi
 ## 3. The audit run and where the screens are served
 
 1. `bash "$RUN" new --audit design-<pass>`. When it parks an active run, repeat its line and that `/idleflow:feature resume <id>` brings it back. When it refuses (a job or preview of that run still runs), show its message and stop. Write everything below into `.idleflow/runs/active/design/` (create it).
-2. **Where the app is served.** `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `commands/feature.md` **Repo commands** says. For `live`, stop here: section 6 serves the scratch copy. With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Work from the code** (every finding only a rendered screen could confirm is reported as unverified). Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
+2. **Where the app is served.** `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). For `live`, stop here: section 6 serves the scratch copy. With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Work from the code** (every finding only a rendered screen could confirm is reported as unverified). Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
 
 ## 4. The review: every pass but live
 
@@ -70,7 +70,7 @@ Read the review. With no findings, say so with what it checked and anything unve
 Nothing in the project changes until the human chooses **Apply it**: every change is made in a scratch copy and shown from there.
 
 1. **The scratch copy needs its own preview**, served with the repo's approved preview from its own worktree. With no approved preview, or conventions saying `preview_in: main`, say why live cannot run here and ask: **Polish this screen instead** (section 4 with `polish`) / **Stop**.
-2. `bash "$RUN" wt add live` (exit 7: ask about `worktree_setup` as `commands/feature.md` **Repo commands** says; any other failure: show it and stop) gives the scratch copy's path. `bash "$RUN" own live '<JSON array of globs>'` with the files that build the screen and the style, token and component files it uses.
+2. `bash "$RUN" wt add live` (exit 7: ask about `worktree_setup` as `procedures/feature-0-start.md` **Repo commands** says; any other failure: show it and stop) gives the scratch copy's path. `bash "$RUN" own live '<JSON array of globs>'` with the files that build the screen and the style, token and component files it uses.
 3. **Round 0.** `bash "$RUN" preview live start`, then spawn `idleflow:review-design` as section 4 says with `live` as the pass and the copy's address, the output `.idleflow/runs/active/design/live-0.md` and the screenshots folder `.idleflow/runs/active/design/live-0/`. Show the screen at both widths as **Showing something visual** says, and ask what to change (typed text), unless the arguments already said.
 4. **Each round** `<n>`, on the human's words:
    - Write `.idleflow/runs/active/design/live-<n>-change.md`: the human's words, the screen, the tokens and components involved, and the practice and section the change follows. Spawn `idleflow:implementer` with: task id `live`, the copy's path, an extract with `owns:` the globs of step 2 and `ui: true`, the change as its acceptance plus that nothing else on the screen changes and every value comes from the design system's tokens; the design-system, handbook and UX craft skill paths; `.idleflow/conventions.md`; `Repo gate: none`; and the path of `run.sh`.
@@ -82,7 +82,7 @@ Nothing in the project changes until the human chooses **Apply it**: every chang
 
 ## 7. Inside a feature run
 
-`commands/feature.md` step 8 runs `polish` here after the browser check after merge, inside its own run, on the screens its `ui: true` tasks changed. Then:
+`commands/feature.md` step 8 (**Polish pass after merge** in `procedures/feature-8-ui-after-merge.md`) runs `polish` here after the browser check after merge, inside its own run, on the screens its `ui: true` tasks changed. Then:
 
 - Start no audit run, ask nothing about keeping or applying, and change nothing.
 - Spawn `idleflow:review-design` as section 4 says, with `polish` as the pass; in place of an address, the preview commands the browser check after merge used (`bash "<absolute path of run.sh>" preview main start` and `... preview main stop`, for it to start and stop), or `Screenshots: not taken (<why>)` when that check had none; the output path `.idleflow/runs/active/review/merged-polish.md` and the screenshots folder `.idleflow/runs/active/review/merged-polish/`.

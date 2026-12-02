@@ -1,6 +1,6 @@
 ---
 name: design-quick
-description: "The light, fast form of idleflow's design step, for one screen. Shows a rendered mock of the screen as an artifact first, at phone and desktop width, made from the design brief, the design system and the ux-craft practices, and changes it as you ask; then you keep it as an artifact or build it, and on your yes it writes a short spec for the screen naming the practices it uses. No directions, design system pass or full spec. Usage: /idleflow:design-quick <the screen>"
+description: "The light form of idleflow's design step for one screen: a rendered mock as an artifact, changed as you ask, then kept or built."
 argument-hint: "<the screen>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion
 ---
@@ -16,7 +16,7 @@ Read `$PLUGIN/procedures/quick.md` now: its rules apply at every step below. How
 
 ## 1. Start
 
-`bash "$RUN" ui`. On `no`, tell the human the repo has no screens and stop. `ID=$(bash "$RUN" new --audit design-quick)` (a run that builds nothing; `new` parks a run left active and refuses while another session may still build it, as `commands/feature.md` step 0 says), then `bash "$RUN" modes`; note whether the project is prototyping, as `procedures/quick.md` says. Write the mock into `.idleflow/runs/active/preview/`.
+`bash "$RUN" ui`. On `no`, tell the human the repo has no screens and stop. `ID=$(bash "$RUN" new --audit design-quick)` (a run that builds nothing; `new` parks a run left active and refuses while another session may still build it, as `commands/feature.md` step 0 (`procedures/feature-0-start.md`) says), then `bash "$RUN" modes`; note whether the project is prototyping, as `procedures/quick.md` says. Write the mock into `.idleflow/runs/active/preview/`.
 
 ## 2. What the screen is made from
 

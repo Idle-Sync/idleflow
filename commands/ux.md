@@ -1,5 +1,5 @@
 ---
-description: "Use the running app the way its end users would and report every place they get stuck, confused or misled, each with a screenshot, the step that caused it and the change that removes it. Walks the journeys you name, or the ones end users depend on most, at phone and desktop widths. On your yes, fixes the findings through an idleflow run and walks the journeys again. Usage: /idleflow:ux [journeys to walk]"
+description: "Walk the running app's journeys as end users would, at phone and desktop widths, and report every place they get stuck, with screenshots and fixes."
 argument-hint: "[journeys to walk]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
@@ -24,7 +24,7 @@ Spawn each `idleflow:<name>` agent as `commands/feature.md` **Spawning an agent*
 
 `bash "$RUN" modes`. In prototyping mode (`care: blitz`), offer the light version first, as `${CLAUDE_PLUGIN_ROOT}/procedures/quick.md` **Prototyping mode** says: **The light version: /idleflow:ux-quick (Recommended)** / **The full command**. The light version follows `${CLAUDE_PLUGIN_ROOT}/skills/ux-quick/SKILL.md` with this run, from its second paragraph of step 1, and nothing below runs.
 
-1. **Where the app is served.** `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `commands/feature.md` **Repo commands** says. With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Stop**. Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
+1. **Where the app is served.** `bash "$RUN" commands`. When `preview` is listed and unapproved, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). With an approved preview, `bash "$RUN" preview main start` and keep the address it prints. Without one, ask once: **Give the address of the app running on this machine** (the human starts the app) / **Stop**. Take only an `http` or `https` address on `localhost`, `127.0.0.1` or `[::1]`; ask again for any other, and never pass one on.
 2. **Spawn `idleflow:review-ux`** in audit mode with: the repo root, the address, the journeys named in the arguments (or `none`), the PRD when it exists (`bash "$RUN" path prd`), the design-system path when it exists (`bash "$RUN" path design-system`), `${CLAUDE_PLUGIN_ROOT}/procedures/ux-review.md`, the output path `.idleflow/runs/active/review/audit-ux.md` and the screenshots folder `.idleflow/runs/active/review/audit-ux/`.
 3. `bash "$RUN" preview main stop` when step 1 started it.
 

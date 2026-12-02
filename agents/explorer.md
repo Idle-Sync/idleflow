@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: Gathers the minimum repo context a planner needs for one issue and writes it to context.md. Read-only. Used by idleflow before planning.
+description: Gathers the minimum repo context a planner needs for one issue into context.md.
 model: sonnet
 tools: Read, Grep, Glob, Bash, Write
 ---

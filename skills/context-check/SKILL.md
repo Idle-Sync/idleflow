@@ -1,6 +1,6 @@
 ---
 name: context-check
-description: "Report how full this session's context window is, measured from the session's own transcript, never estimated. Use when asked to check the context, before deciding to wrap up or hand off to a fresh session, or when unsure how much room is left. Works in repos where idleflow is set up; installs the repo's context hook when it is missing, after asking. Usage: /idleflow:context-check"
+description: "Report how full this session's context window is, measured from the transcript. Use when asked to check context, or before deciding to wrap up or hand off."
 allowed-tools: Bash, AskUserQuestion
 ---
 

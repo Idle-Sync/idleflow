@@ -1,5 +1,6 @@
 ---
-description: "Walk a finished PRD's edge cases with you, one topic at a time. Researches the product's real-world edge cases with sources, grouped and ranked by how likely they are to hurt end users or the business, then for each topic says what can and cannot be done, the options and a recommendation, and asks one question per decision. A side-track you raise becomes a topic of its own and the walk returns to where it was. Each decision lands in the PRD and the milestones with your reason, in small commits, and a later run resumes at the current topic. Usage: /idleflow:refine [area]"
+description: "Walk a written PRD's researched edge cases with you, one topic at a time, recording each decision."
+disable-model-invocation: true
 argument-hint: "[area]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

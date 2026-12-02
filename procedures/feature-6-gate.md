@@ -1,0 +1,19 @@
+# Step 6 of /idleflow:feature: gate each task. The rules in `commands/feature.md` apply.
+
+For each done task: `bash "$RUN" gate <task-id> [limit]` → JSON (pass the greenfield limit when it applies). It counts the task's commits only (`<base>..HEAD`); `uncommitted` and `uncommitted_paths` name what the worktree holds outside them, which never merges.
+
+- `ok` → the vocabulary check below, then review. Under `asking: pair`, the task's checkpoint comes first.
+- `audit` or `split` → `bash "$RUN" inc gate_trips`; spawn `idleflow:diff-auditor` with the task's plan extract, the gate JSON, the worktree path and the task's base sha. Then:
+  - `accept` → the vocabulary check below, then review.
+  - `reject` → `bash "$RUN" set tasks.<id>.status '"building"'`, send the auditor's reason to the implementer as a retry (step 5's retry rule), re-gate.
+  - `split` → `bash "$RUN" set tasks.<id>.status '"split"'`, `bash "$RUN" wt rm <task-id>` (the branch and its commits stay). Send the auditor's sub-tasks and globs, the issue path and the files the task changed (`git diff --no-renames --name-only <its base_sha> idleflow/<run id>/<task-id>`) to `idleflow:planner` for a one-task revision that replaces the task with a new group, numbered after the plan's highest task id; each sub-task has `from: <task-id>`. Re-read the plan, then register ownership before any `wt add` of the new group (`wt add` starts each sub-task with the split task's changes to the files it owns; exit 9 as step 5 says). Pass the `[idleflow] wt add:` line it prints on stderr to the implementer. The new group runs steps 5 to 8 after the rest of the current group is merged and before the plan's next group. Never edit the task list yourself.
+
+**Vocabulary check**, before a task's review: `bash "$RUN" vocab --task <id>` (exit 0, nothing checked, when the repo has no vocabulary file). Exit 2: show its message and review without it. Exit 1: write its hits to `.idleflow/runs/active/tasks/<id>/vocab.txt` on every check. A hit is a small edit, never a retry, once per task:
+- When `bash "$RUN" get tasks.<id>.vocab_rounds` is unset or 0: `bash "$RUN" inc tasks.<id>.vocab_rounds`, re-spawn the task's implementer with its original prompt plus `Fix mode: edit`, that path and `${CLAUDE_PLUGIN_ROOT}/skills/vocab/SKILL.md`, then `bash "$RUN" report <id>` and re-gate. This is not one of step 7's fix rounds: it counts in neither `fixes` field, and its report's `unfixed:` decides nothing there.
+- Otherwise the remaining hits go to the review: `Vocabulary hits: <that path>` to the conformance reviewer, or at size S to the correctness reviewer.
+
+**API docs check**, before a task's review, after the vocabulary check: `bash "$RUN" api-docs check --task <id>` (exit 0, nothing checked, when `api_docs:` in conventions names no folder). Exit 2: show its message and review without it. Exit 1: write its lines to `.idleflow/runs/active/tasks/<id>/api-docs.txt` on every check. Once per task (`tasks.<id>.api_docs_rounds`, counted in neither `fixes` field): re-spawn the task's implementer with its original prompt plus `Fix mode: edit`, that path and `Bring the docs of these elements up to date from the code, or confirm they still hold, then run bash "<absolute path of run.sh>" api-docs stamp --task <id> <each source>` (only docs files and `.sources` lists the task owns), then `bash "$RUN" report <id>` and re-gate. Lines still listed go to the review as `API docs stale: <that path>`, to the conformance reviewer, or at size S to the correctness reviewer.
+
+**CI evidence for a task**, after the gate, before the review, for a task with a `verify: ci <job name>` criterion: read and follow `${CLAUDE_PLUGIN_ROOT}/procedures/feature-5-ci.md` **CI evidence for a task**.
+
+**Retroactive upgrade:** if size was S and any gate `total` exceeds `SIZE_S_OVERRUN`, set size to M so step 7 runs the conformance reviewer as well. The debate does not run after the fact.

@@ -2378,7 +2378,7 @@ conventions_to_run() {
 }
 run_has_tasks() { [ "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || echo '{}')" != "{}" ]; }
 
-# CI evidence (commands/feature.md step 5, a task blocked_until a CI job). Every push goes to the
+# CI evidence (procedures/feature-5-ci.md, a task blocked_until a CI job). Every push goes to the
 # run's own branch, so the default branch and the human's branches are never touched, and gh reads
 # the job from the repository that branch went to. The branch, the remote and the repository are
 # worked out again on every call, never read back from run.json, which an agent can write. A job is named as GitHub shows it,
@@ -5738,9 +5738,12 @@ Task: $tid")
       trend="$(awk -F'\t' 'NR > 1 && $1 != "" { p = c; c = $0 } END { if (c != "") print p "\n" c }' "$IDLE/trim.tsv")"
       was="$(printf '%s\n' "$trend" | sed -n 1p)"; now="$(printf '%s\n' "$trend" | sed -n 2p)"
       if [ -n "$now" ]; then
+        # the file is committed, so a field is data: only digits reach arithmetic, which would run $(...)
         nd="$(printf '%s' "$now" | cut -f1)"; nw="$(printf '%s' "$now" | cut -f3)"
+        case "$nw" in ''|*[!0-9]*) nw=0;; esac
         if [ -n "$was" ]; then
           wd="$(printf '%s' "$was" | cut -f1)"; ww="$(printf '%s' "$was" | cut -f3)"
+          case "$ww" in ''|*[!0-9]*) ww=0;; esac
           line="the project's docs agents read: $nw words on $nd, $ww on $wd"
           # a quarter more since the last record: worth a look, never a limit
           if [ "${ww:-0}" -gt 0 ] && [ $(( nw * 4 )) -ge $(( ww * 5 )) ]; then check_line suggest trim "$line" "/idleflow:trim"; else check_line ok trim "$line"; fi

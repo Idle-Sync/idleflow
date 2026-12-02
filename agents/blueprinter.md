@@ -1,6 +1,6 @@
 ---
 name: blueprinter
-description: Writes a blueprint of one reusable part of a project, a feature or mechanism worth having again later, as ideas with no code and no stack. Covers its purpose and end users, flows, rules, states over time, edge cases, what it keeps, the outside services it needs by role, the lessons learned building it, and plain-language test cases a rebuild must pass, so another project can build it again on any stack. Frontier tier. Run by /idleflow:blueprint.
+description: Writes a stack-free blueprint of one reusable part of a project, for /idleflow:blueprint.
 model: opus
 ---
 

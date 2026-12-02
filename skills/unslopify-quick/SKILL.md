@@ -1,6 +1,6 @@
 ---
 name: unslopify-quick
-description: "The light, fast form of /idleflow:unslopify, usable in any project with no idleflow setup, in a folder with no git, on a live site's address, or on rendered media (a video, an HTML composition, images or slides). In one pass it reads the UI, renders its main pages at phone and desktop width, finds what reads as generated against the slop catalogue, weighed against what the project chose, and builds the fixes (the look and the copy only) in a scratch copy. It shows current against proposed as an artifact before anything changes, then you keep the artifact, apply all, pick which, or apply none; chosen changes land on a new branch or stay uncommitted. Usage: /idleflow:unslopify-quick [pages, or a site's address]"
+description: "The light form of /idleflow:unslopify, in any folder, site or rendered media: finds what reads as AI-generated and shows fixes as an artifact before changing anything."
 argument-hint: "[pages, a site's address, or rendered media]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion, WebFetch
 ---
