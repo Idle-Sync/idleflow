@@ -4,19 +4,29 @@ Read by idleflow's agents at the start of every run. Commit this file; edit it b
 
 ## Code style (always on, every mode)
 
-- **Simplest thing that is correct and robust.** No abstraction, option or layer the acceptance criteria do not need today.
-- **Plain names, no jargon.** No abbreviations the codebase does not already use everywhere.
+- **Simplest thing that is correct and robust.** No abstraction, option or layer the acceptance
+  criteria do not need today. Three similar lines beat a helper used once.
+- **Plain names, no jargon.** A function reads from its name and first five lines to someone who
+  knows the language but not the codebase. `customers_without_orders` not `cust_filt`;
+  `retry_after_seconds` not `rsec`. No abbreviations the codebase does not already use everywhere.
 - **One idea per function.** If a docstring needs "and", split it.
 - **Early return over nesting.** Handle the error or edge case first, then the main path flat.
-- **Comments say why, not what.** Rewrite code that needs a "what" comment.
-- **Boring over clever.** Standard library before a dependency; a loop before metaprogramming; a plain dict before a class.
-- **Handle failures where they happen.** No bare `except`/`catch`, no swallowed errors, no silent fallbacks.
-- **Match the repo.** Inside an existing module the surrounding code wins over this file; for new modules this file wins.
+- **Comments say why, not what.** Code that needs a "what" comment gets rewritten.
+- **Boring over clever.** Standard library before a dependency; a loop before metaprogramming;
+  a plain dict before a class, until there is behaviour to attach.
+- **Handle failures where they happen.** No bare `except`/`catch`, no swallowed errors, no
+  silent fallbacks. If something can be missing, say what happens then.
+- **Match the repo.** Inside an existing module the surrounding code wins over this file; for new
+  modules this file wins.
 
 ## Writing docs, commits and comments (always on)
 
-- **No meta commentary.** Nothing narrates how the repo came to be ("the user asked", "as requested", "per our discussion", "I'll now", "after review"); state the fact, decision or reason, in every `.md`, commit, pull request, issue, session note, research file and code comment. <!-- vocab: allow -->
-- **Docs describe the code as it is.** A change that makes a sentence wrong fixes it in the same commit. Plans live in `prd.md` and `progress.md` "Next", nowhere else.
+- **No meta commentary.** Nothing narrates how the repo came to be: no "the user asked", <!-- vocab: allow -->
+  "as requested", "per our discussion", "I'll now", "after review". State the fact, decision or
+  reason. Applies to every `.md`, commit message, pull request, issue, session note, research file
+  and code comment. The conformance reviewer rejects on it.
+- **Docs describe the code as it is.** A change that makes a sentence wrong fixes it in the same
+  commit. Plans live in `prd.md` and `progress.md` "Next", nowhere else.
 - **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `CLAUDE.md`.
 
 ## Readability mode

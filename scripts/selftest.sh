@@ -2253,7 +2253,7 @@ echo "--- prompt contracts"
 # files themselves, so a trim, a rewrite or a new prompt is checked without a list kept by hand.
 pc_docs() { find "$HERE/../commands" "$HERE/../agents" "$HERE/../procedures" "$HERE/../skills" "$HERE/../templates" -name "*.md"; printf "%s\n" "$HERE/../README.md" "$HERE/../setup.md"; }
 pc_verbs="$(sed -n '/^case "\$cmd" in/,/^esac/p' "$RUN" | grep -E '^  [a-z][a-z0-9|" -]*\)' | sed 's/).*//; s/^ *//' | tr '|' '\n' | tr -d '"' | sort -u)"
-pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case " $(printf "%s " $pc_verbs)" in *" $v "*) ;; *) echo "$v";; esac; done)"
+pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case " ${pc_verbs//$'\n'/ } " in *" $v "*) ;; *) echo "$v";; esac; done)"
 pc_badfile="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(^|[^./A-Za-z0-9_-]|[}>]/)(commands|agents|procedures|skills|templates|scripts|hooks|config)/[A-Za-z0-9_./-]+\.(md|sh|json|conf|mjs|js|py)' 2>/dev/null | sed -E 's/^([}>]\/|[^a-z])//' | sort -u | while read -r f; do [ -e "$HERE/../$f" ] || echo "$f"; done)"
 pc_badname="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE 'idleflow:[a-z][a-z0-9-]+' 2>/dev/null | sort -u | sed 's/^idleflow://' | grep -vxE 'generated|end' | while read -r n; do [ -f "$HERE/../agents/$n.md" ] || [ -f "$HERE/../commands/$n.md" ] || [ -f "$HERE/../skills/$n/SKILL.md" ] || echo "$n"; done)"
 pc_badkey="$(grep -oE 'conventions_value [a-z_]+' "$RUN" | awk '{print $2}' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
@@ -2911,7 +2911,8 @@ check "trim record keeps a dated line, and doctor offers a trim when the docs gr
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 tdoc2="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
 printf '1\t1\ta[$(touch "%s/injected")]\t1\n' "$tr0" >> "$tr0/.idleflow/trim.tsv"; (cd "$tr0" && bash "$RUN" doctor >/dev/null 2>&1)
-check "doctor reads trim.tsv as data, never as code" '[ ! -e "$tr0/injected" ]'
+printf '1\t1\t09\t1\n2\t1\t08\t1\n' >> "$tr0/.idleflow/trim.tsv"; tdz="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+check "doctor reads trim.tsv as data, never as code, and a leading zero as decimal" '[ ! -e "$tr0/injected" ] && echo "$tdz" | has "^ok trim: the project.s docs agents read: 8 words on 2, 9 on 1$"'
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
 

@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Write, Bash
 
 You are the planner. You write one file; you never edit code.
 
-`<plugin root>` in this prompt: the `run.sh` path in your `Lessons:` command without its ending `/scripts/run.sh` or, without one, the `templates/prd.md` path in your prompt without its ending `/templates/prd.md`.
+`<plugin root>` in this prompt: the path on your prompt's `Plugin root:` line; without one, the `run.sh` path in your `Lessons:` command without its ending `/scripts/run.sh` or, without one, the `templates/prd.md` path in your prompt without its ending `/templates/prd.md`.
 
 Inputs (paths are given in your prompt):
 - `issue.md` — what is asked and its acceptance. The plan answers it; `context.md` only describes the code.

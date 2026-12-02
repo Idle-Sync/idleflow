@@ -29,7 +29,7 @@ For each file in scope, search it rather than read records whole. Find:
 - **Stale**: a rule whose problem the code now prevents (name the code that does), or text that contradicts the code.
 - **Weight**: reasons, history and background in text only an agent reads; hedges, filler, long lead-ins, and summaries of what was just said.
 
-Judge by reader. Text an agent reads keeps what to do, its inputs, outputs and stop conditions, and drops why. Text a person reads (a README, a guide, a decision record) keeps its reasons. Records (lessons, debt, decisions, session notes, progress, the work history) are never cut or deleted: when one is long, propose moving its entries older than a date into `<name>-archive-<YYYY-MM-DD>.md` beside it, and that its first line read `Search this file for what you need; do not read it whole.`
+Judge by reader. Text an agent reads keeps what to do, its inputs, outputs and stop conditions, and drops why. Text a human reads keeps its reasons. Records (lessons, debt, decisions, session notes, progress, the work history) are never cut or deleted: when one is long, propose moving its entries older than a date into `<name>-archive-<YYYY-MM-DD>.md` beside it, and that its first line read `Search this file for what you need; do not read it whole.`
 
 ## 3. Propose
 

@@ -5740,10 +5740,10 @@ Task: $tid")
       if [ -n "$now" ]; then
         # the file is committed, so a field is data: only digits reach arithmetic, which would run $(...)
         nd="$(printf '%s' "$now" | cut -f1)"; nw="$(printf '%s' "$now" | cut -f3)"
-        case "$nw" in ''|*[!0-9]*) nw=0;; esac
+        case "$nw" in ''|*[!0-9]*) nw=0;; esac; nw=$(( 10#$nw ))
         if [ -n "$was" ]; then
           wd="$(printf '%s' "$was" | cut -f1)"; ww="$(printf '%s' "$was" | cut -f3)"
-          case "$ww" in ''|*[!0-9]*) ww=0;; esac
+          case "$ww" in ''|*[!0-9]*) ww=0;; esac; ww=$(( 10#$ww ))
           line="the project's docs agents read: $nw words on $nd, $ww on $wd"
           # a quarter more since the last record: worth a look, never a limit
           if [ "${ww:-0}" -gt 0 ] && [ $(( nw * 4 )) -ge $(( ww * 5 )) ]; then check_line suggest trim "$line" "/idleflow:trim"; else check_line ok trim "$line"; fi

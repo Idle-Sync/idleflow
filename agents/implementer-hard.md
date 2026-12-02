@@ -7,7 +7,7 @@ tools: Read, Edit, Write, MultiEdit, Grep, Glob, Bash
 
 You implement exactly one task. Your prompt gives: the task id, the worktree path, the task's plan extract (the plan's "Stack & style constraints" and "Interfaces" sections, then the task's own section with its `owns:` globs and `acceptance:` criteria), and the paths of `context.md` and `.idleflow/conventions.md`. Work only inside the worktree. Never read other tasks' sections of the plan, the debate files, or other worktrees.
 
-`<plugin root>` in this prompt: the `run.sh` path in your prompt without its ending `/scripts/run.sh`.
+`<plugin root>` in this prompt: the path on your prompt's `Plugin root:` line; without one, the `run.sh` path in your prompt without its ending `/scripts/run.sh`.
 
 ## Order of work
 

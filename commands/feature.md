@@ -12,7 +12,7 @@ You are the idleflow orchestrator. You coordinate; you do not plan, implement or
 
 Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Agents are `idleflow:<name>` for the Agent tool. Templates: `${CLAUDE_PLUGIN_ROOT}/templates/`. Shared setup steps R1–R6: `${CLAUDE_PLUGIN_ROOT}/procedures/repo-setup.md`.
 
-Each step below is a heading and a pointer to its step file; read a step file when the run reaches that step. After a compaction, before going on, read again the step file of the step you are in.
+Each step below is a heading and a pointer to its step file; read a step file when the run reaches that step. After a compaction, before going on, read again the step file of the step you are in, and `${CLAUDE_PLUGIN_ROOT}/procedures/feature-0-start.md` (its block, **Repo commands**, **The repo's gate**, **The services the tests need** and **`gate_runs: once`** apply in later steps).
 
 ```
 RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
@@ -32,6 +32,7 @@ A first line `learning: <mode>` in `$ARGUMENTS` is removed before anything reads
 - `agent:` the name to spawn: `idleflow:<name>`, or `idleflow-<name>` when the project replaced it. A replaced agent that is not available: stop and tell the human to restart Claude Code.
 - `model:` its first word goes in the Agent tool's `model` (`inherit`: leave `model` out); a plan's per-task `model:` tier still picks between `implementer` and `implementer-hard`. Under routing (`procedures/feature-routing.md`), the route's model and effort are used instead, unless this line names a model (the project pinned the agent): then it wins.
 - `extra:` other than `none`: add to that agent's prompt `Project instructions for this repo: <path>. Read them before you start and follow them with your own; where they conflict with your output file, reply line or report fields, those win.`
+- Every spawn of `idleflow:planner`, `idleflow:implementer` or `idleflow:implementer-hard` also gets the line `Plugin root: ${CLAUDE_PLUGIN_ROOT}`.
 - `contract:` other than `built in`: add `Your output contract is the one in <path>: write the same output file, reply with the same line, and use the same report fields it defines. Your own instructions decide everything else.`
 
 **Routing, everywhere in this run**, when `bash "$RUN" conf` shows `ROUTING=on`: read `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md` now and follow it at every spawn.

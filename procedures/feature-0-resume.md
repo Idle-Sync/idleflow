@@ -1,5 +1,7 @@
 # Step 0 of /idleflow:feature, when `$ARGUMENTS` is `resume <run id>`: resuming a stopped run. The rules in `commands/feature.md` apply.
 
+Each step this file names is in its step file under `${CLAUDE_PLUGIN_ROOT}/procedures/`; read it when you reach it: step 0 (its block, "Repo commands", "The repo's gate") `feature-0-start.md`; step 2 `feature-1-explore.md`; step 3 `feature-3-plan.md`; **The brief** (step 4) `feature-4-brief.md`; step 5 `feature-5-build.md`; step 6 `feature-6-gate.md`; step 7 `feature-7-review.md`; step 8 `feature-8-merge.md`, and `feature-8-group-gate.md` for a group of two or more.
+
 **Resuming a stopped run.** When `$ARGUMENTS` is `resume <run id>`, a run under `.idleflow/runs/` that stopped before `done` (a `needs-human` stop, a time limit, a run a later `new` parked) goes on from its locked plan. A `care: blitz` run has no plan: `resume` refuses it; start it again.
 - Run step 0's block without `new` (`migrate`, `update-check`, `behind`, `conf`, `LESSONS=`), then `bash "$RUN" resume <run id>`. When it refuses, show its message and stop (`resume --park` only when the human says the run it would park is over). For uncommitted work in a task's own worktree, ask first: **Keep it as the task's unfinished work** (`resume --save-work <run id>` commits it on the task's branch; the task goes on from it) / **I'll commit or discard it myself** (then stop). Otherwise it prints where each task goes on from:
   - `merged:` stays merged;
