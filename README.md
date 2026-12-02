@@ -75,6 +75,17 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   `~/.idleflow/blueprints/` for any project, and in `idleflow-docs/blueprints/` on a yes. `/idleflow:feature <blueprint>`
   builds it in another project, its test cases as the acceptance. The retro and `/idleflow:endsession` suggest
   one when a run or a session built something worth keeping.
+- **`/idleflow:refine [area]`** walks a written PRD's edge cases with the human, one topic at a time, before the first
+  feature run. **`idleflow:edge-researcher`** researches the product's real-world edge cases across several sources
+  with a URL on every claim, grouped by area and ranked by how likely they are to hurt end users or the business,
+  each marked `[planned]` when the PRD covers it or `[new]`, into `docs/research/edge-cases.md` (`run.sh path research`).
+  For each topic the human hears what can and cannot be done, the options and a recommendation, and answers one
+  question per decision; a request the research contradicts gets one pushback with the evidence. Each decision becomes
+  a "Must do" or "Will not do" item in the PRD with the human's reason, a box under its milestone in the progress file,
+  the index counts and the case's mark, committed alone. A side-track the human raises is researched and walked as a
+  topic of its own, then the walk returns to the topic it left. The queue and the current topic live in
+  `.idleflow/refine.md`, kept local, so a later `/idleflow:refine` resumes there. Under `asking: autopilot` it only
+  researches and saves the queue.
 - **`/idleflow:launch-video`** prepares the launch of what shipped, from what idleflow recorded (**`idleflow:launch-writer`**,
   `procedures/launch.md`): the human picks the angle and the tone, the app's real screens are captured through the preview,
   and the kit holds a short launch video (rendered by the `brag` skill when installed, else with ffmpeg), a post for each
@@ -171,6 +182,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Large repo | ≥ 100 000 hand-written code lines → code-map proposal | `LARGE_REPO_LOC`, `run.sh loc` |
 | Attribution, releases, meta commentary | asked by `/idleflow:init`, recorded in `CLAUDE.md` | `templates/CLAUDE.md`, `agents/review-conform.md` §7 |
 | Market research | `/idleflow:init` only; verdict viable / viable-if / crowded / weak | `agents/market-researcher.md` |
+| Edge cases | `/idleflow:refine` on a written PRD; researched with a URL on every claim, ranked, walked one topic at a time with one question per decision; never decided for the human | `commands/refine.md`, `agents/edge-researcher.md` |
 | Tooling | skills from Idle-Sync/skills, marketplace plugins, workflows; installed only when accepted by name | `agents/tooling-advisor.md`, "Tooling" in conventions.md |
 | Pushback | once, with evidence, then the human's call stands | `templates/CLAUDE.md`, planner, both orchestrators |
 | Release | `unreleased`: no compatibility work for end users or callers who do not exist yet, a change replaces the old thing outright; `live` (and unset): every rule that protects them applies; the doctor suggests `live` once a release tag appears | `release:` and `kept_data:` in conventions.md, planner, red team, conformance reviewer, `procedures/api-design.md` |
@@ -313,6 +325,7 @@ commands/doctor.md              check the repo's idleflow setup and for a newer 
 commands/lifecycle.md           hunt the bugs that appear over time; each comes back with a failing test, fixed on a yes
 commands/launch-video.md        prepare the launch of what shipped: video, channel posts, OG image, notes, plan; publishes nothing
 commands/blueprint.md           save a reusable part as a code-free blueprint, to build again later in any project
+commands/refine.md              walk a written PRD's researched edge cases one topic at a time; each decision lands in the PRD and milestones
 commands/unslopify.md           audit a UI for what reads as AI-generated, then fix it at the level the human picks
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
 commands/design.md              design passes on built screens: critique, polish, type, colour, motion, live; kept or applied through a run
@@ -396,6 +409,8 @@ idleflow-docs/vocabulary.md          when docs are on; one term per concept, kep
 idleflow-docs/design-system.md       a repo with a UI only (.idleflow/design-system.md without docs); the designer keeps it
 idleflow-docs/market-research.md     from /idleflow:init: competitors, complaints, a viability verdict
 idleflow-docs/research/<capability>.md   library and stack research with sources
+idleflow-docs/research/edge-cases.md     the product's researched edge cases, each marked new, planned or declined
+.idleflow/refine.md                  ignored; the edge-case topic queue and the current topic of /idleflow:refine
 idleflow-docs/sessions/s_<time>-<author>.md   one note per run or session, named so teammates never collide
 idleflow-docs/learning.md            the learning notes, under learning: teach
 README.md  CLAUDE.md                 the only files idleflow writes at the repo root; CLAUDE.md holds the idleflow block

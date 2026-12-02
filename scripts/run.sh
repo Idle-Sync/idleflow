@@ -781,7 +781,7 @@ agent_kind() {
   case "$1" in
     classifier) echo check;;
     explorer) echo search;;
-    library-scout|market-researcher|stack-researcher) echo research;;
+    library-scout|market-researcher|stack-researcher|edge-researcher) echo research;;
     doc-keeper|api-docs|blueprinter|launch-writer|retro) echo write;;
     implementer|implementer-hard) echo build;;
     planner|designer|cost-critic|red-team|stack-advisor|tooling-advisor|test-designer) echo plan;;
