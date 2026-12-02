@@ -1,8 +1,7 @@
 # <Project name> — product requirements
 
-Humans own this file: edit it freely. The planner reads it at the start of every run and
-treats it as the source of truth for scope. It describes the product only; milestones and what
-is done live in `progress.md`.
+Humans own this file. The planner treats it as the source of truth for scope. Product only;
+milestones and what is done live in `progress.md`.
 
 ## Why this exists
 <One paragraph. The problem, who has it, what changes for them when this ships.>

@@ -1,0 +1,12 @@
+# idleflow:implementer and idleflow:implementer-hard: steps 2 and 4, a task with `mutation: true`. The rules in `agents/implementer.md` apply.
+
+## Step 2: a mutation command
+
+- With `Mutation: <command>` and `mutation: true`, run that command instead of the hand-made sweep (step 4), on the same scope: the code your commits change, in files you own (the tool's option for changed lines, or its survivors filtered to them). Run it through `exec` with `--limit`, as for the sweep's faulted runs. After a run the limit stopped, `git status --porcelain` on your owned files must show nothing: restore any file it left changed from the text you read before, and run the tests once more before you go on. Each surviving mutant on a changed line is a missing test, handled as a fault nothing catches. With `Mutation: none`, use the hand-made sweep.
+
+## Step 4: the mutation sweep
+
+- **Mutation sweep**, when your task says `mutation: true`: commit first. Then, for each function or branch you changed, introduce one deliberate fault at a time (the smallest change to its behaviour a correct test should notice), run the cheapest test that should catch it (the task's own tests first, then wider), and restore the file from the text you read before mutating it, never with `git checkout` or `git stash`.
+  - Limits: run that test once on the committed code (`exec` prints `ran for <n> s` when a job ends), then under each fault with `bash "<run.sh>" exec <task-id> --limit <three times that, at least 30> -- <test>`. A last line `passed its limit` (exit 124) means the fault is caught: record `caught by <test> (timed out)`. After such a run, restore the file, run the reset command `context.md` §5 names for the suite's shared state when there is one, and run the test once more on the restored code. Start the next fault only once that passes; when it does not, stop with `status: blocked` and the leftover state under `blocked_on`.
+  - A fault the plan names in a file you do not own (a `shared_files` file included) is never yours to apply or to emulate in a file you own: record it under `mutations:` as `not run — <file> is not owned by this task`, and under `deviations` as `planned fault in <file> not run: not owned`. It changes neither `status` nor `blocked_on`.
+  - A fault nothing catches is a missing test: add one, or state under `deviations` why no test can tell the two versions apart. Record every fault in the report.
