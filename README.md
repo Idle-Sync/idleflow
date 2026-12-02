@@ -5,6 +5,7 @@ A Claude Code plugin that turns "fix this" or "build this" into a bounded pipeli
 ```
 issue ─► explore (standard) ─► classify size, risk, new dependency (fast) ─► plan (planner)
       ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (frontier ×2) ─► plan revised (planner)
+      ─► the plan explained in plain English; the human says build it, change it or stop (plan_review)
       ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (standard / frontier)
       ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (standard)
       ─► review: correctness (frontier) + conformance (standard), per task
@@ -149,6 +150,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Model tiers | idleflow asks for a tier (`fast`, `standard`, `frontier`, `planner`), never a model; each harness resolves it when idleflow runs, through its own alias for its newest model, the newest model its provider lists that matches a pattern, or the session's model, with a fixed id only as a last fallback; the older names haiku, sonnet, opus and fable still mean their tiers | `config/models.conf`, `.idleflow/models.conf`, `run.sh models` |
 | Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
+| Plan review | once the plan is locked, before any worktree, the human reads the planner's plain-English brief: what will change, what is not being done, what was decided for them, risks, size and time, and what happens next. `ask` offers Build it, Change something (up to two revisions, the brief shown again after each) or Stop; `auto` shows it and builds, as every run with no human present or under `autopilot` does; under `pair` it is the plan's checkpoint | `plan_review:` in conventions, "Brief for the human" in `templates/plan.md`, step 4 of `commands/feature.md` |
 | Sizing | The fast tier reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
 | Fan-out | ≤4 implementers, partitioned by file globs, standard tier by default / frontier when the plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
 | Diff gate | 1500 code lines per task (+300 slack); `.md`, `.txt`, lockfiles, generated excluded | `DIFF_LIMIT`, `DIFF_SLACK`, `DIFF_EXCLUDE` |
