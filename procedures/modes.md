@@ -44,7 +44,7 @@ Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal`: shadow 
 
 ## The debt file
 
-The debt file (`bash "$RUN" path debt`, `debt.md` by default, conventions "Records") keeps what blitz and quick runs left, so the next session and every later run know about it, not only the human who was there. Each `## ` entry names what it is, where it is, the run that left it, and what fixing it takes.
+The debt file (`bash "$RUN" path debt`, `.idleflow/debt.md` by default, conventions "Records") keeps what blitz and quick runs left, so the next session and every later run know about it, not only the human who was there. Each `## ` entry names what it is, where it is, the run that left it, and what fixing it takes.
 
 - The explorer lists the entries whose files the issue touches in `context.md`, and the planner gives each one to the task that changes those files: the task fixes it, or the plan says under "Open questions" why it stays.
 - A task that fixes an entry removes it from the debt file in the same commit as the fix. The debt file is shared by every task, as `shared_files` are, so no task needs to own it. It is never merged by union, since a union of two removals would bring both entries back, so the planner gives the entries of one group to one task, or puts the tasks that fix them in different groups.

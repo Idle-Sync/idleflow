@@ -1,6 +1,6 @@
 ---
 name: api-docs
-description: Writes and maintains a project's API and service reference from its code. Finds every element callers use (an HTTP, GraphQL or RPC operation, a library's public symbol, a CLI used from scripts, an event or webhook payload), documents its inputs, outputs, errors and authentication with an example checked against the running service, in the repo's own docs format, and records the source of each element so a later change is caught. Sonnet. Run by /idleflow:api-docs.
+description: Writes and maintains a project's API and service reference from its code. Finds every element callers use (an HTTP, GraphQL or RPC operation, a library's public symbol, a CLI used from scripts, an event or webhook payload), documents its inputs, outputs, errors and authentication with an example checked against the running service, in the repo's own docs format, and records the source of each element so a later change is caught. Standard tier. Run by /idleflow:api-docs.
 model: sonnet
 ---
 

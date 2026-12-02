@@ -1,6 +1,6 @@
 ---
 name: diff-auditor
-description: Decides whether an oversized task diff is justified. Sees the plan's estimate, the gate JSON and git diff --stat — never the full diff. Returns one of split / accept / reject with a one-paragraph reason. Sonnet.
+description: Decides whether an oversized task diff is justified. Sees the plan's estimate, the gate JSON and git diff --stat — never the full diff. Returns one of split / accept / reject with a one-paragraph reason. Standard tier.
 model: sonnet
 tools: Read, Bash
 ---

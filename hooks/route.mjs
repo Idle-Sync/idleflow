@@ -14,13 +14,17 @@
 // once.
 
 const MIN_VERSION = [2, 1, 332];
-const MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
+// The Claude Code models the tiers of config/models.conf resolve to, weakest first, as routeweights
+// prints them; these until it has been read.
+let FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'];
 // A cheaper model has to repay its cache write within this many turns. Each turn reads the cached
 // conversation at the model's cache-read share of its input price (below), and the move writes it
 // once at 1.25 times the new model's, so it pays when
 // HORIZON * (read now * weight now - read after * weight after) >= 1.25 * weight after.
 const HORIZON_TURNS = 5;
 const CACHE_READ = { haiku: 0.1, sonnet: 0.05, opus: 0.05, fable: 0.025 };
+// a family the table does not know yet reads its cache at the usual share
+const CACHE_READ_USUAL = 0.05;
 const CACHE_WRITE = 1.25;
 
 function versionAtLeast(version, floor) {
@@ -33,10 +37,10 @@ function versionAtLeast(version, floor) {
   return true;
 }
 
-// The family of a model id or alias: haiku, sonnet, opus or fable; null for any other.
+// The family of a model id or alias, one of FAMILIES; null for any other.
 function familyOf(model) {
   const m = String(model ?? '').toLowerCase();
-  return MODELS.find((name) => m.includes(name)) ?? null;
+  return FAMILIES.find((name) => m.includes(name)) ?? null;
 }
 
 // Whether a move from the model serving now to the routed one is worth making.
@@ -48,7 +52,8 @@ export function worthSwitching(from, to, weights, messageCount) {
   if (after > now) return true;
   // A conversation of one exchange has next to nothing cached to write again.
   if (messageCount <= 2) return true;
-  return HORIZON_TURNS * (CACHE_READ[from] * now - CACHE_READ[to] * after) >= CACHE_WRITE * after;
+  const read = (family) => CACHE_READ[family] ?? CACHE_READ_USUAL;
+  return HORIZON_TURNS * (read(from) * now - read(to) * after) >= CACHE_WRITE * after;
 }
 
 // What one session knows: kept by the module, so a reload starts it over.
@@ -125,20 +130,29 @@ async function routeOf($, st, text) {
   const route = JSON.parse(line);
   // `{}`: routing is on, and the classifier could not place the message
   if (route && typeof route === 'object' && Object.keys(route).length === 0) return UNPLACED;
-  if (!familyOf(route.model) || typeof route.effort !== 'string') return null;
   if (!st.weights) {
+    // "<tier> <weight> <Claude Code model>" per tier, weakest first
     const w = await $.process.run(
-      ['bash', '-c', 'source "$1/scripts/rt.sh" && idleflow_rt routeweights "$1/config/routing.conf"', 'route', root],
+      ['bash', '-c', 'source "$1/scripts/rt.sh" && idleflow_rt routeweights "$1/config/routing.conf" "$2"', 'route', root,
+        st.confPath ? st.confPath.replace(/idleflow\.conf$/, 'routing.conf') : '-'],
       { env, timeoutMs: 10000 },
     );
     const table = {};
+    const families = [];
     for (const row of w.stdout.split('\n')) {
-      const [name, n] = row.trim().split(/\s+/);
-      if (MODELS.includes(name) && Number(n) > 0) table[name] = Number(n);
+      const [, n, model] = row.trim().split(/\s+/);
+      if (!model || model === '-' || !(Number(n) > 0)) continue;
+      const name = model.toLowerCase();
+      if (!families.includes(name)) families.push(name);
+      table[name] = Math.max(table[name] ?? 0, Number(n));
     }
-    if (Object.keys(table).length === MODELS.length) st.weights = table;
+    if (w.exitCode === 0 && families.length > 0) {
+      FAMILIES = families;
+      st.weights = table;
+    }
   }
-  return st.weights ? route : null;
+  if (!st.weights || !familyOf(route.model) || typeof route.effort !== 'string') return null;
+  return route;
 }
 
 const UNPLACED = Symbol('unplaced');

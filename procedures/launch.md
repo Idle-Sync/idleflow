@@ -4,7 +4,7 @@ What `/idleflow:launch-video` prepares, and the rules every piece follows. The c
 
 ## What it reads
 
-- `prd.md` and `docs/market-research.md` (or where the repo keeps them): who the product is for, the problem it solves, the competition and the gap, the channels the audience uses.
+- The PRD and the market research (`run.sh path prd` and `run.sh path market-research`): who the product is for, the problem it solves, the competition and the gap, the channels the audience uses.
 - The progress file (`run.sh path progress`) and the finished runs under `.idleflow/runs/`: what shipped. A milestone box that is not ticked, or a feature in the PRD no merged run built, is planned, never shipped.
 - The design system (`run.sh path design-system`): the brand's colour, type, spacing and motion tokens and its Direction, so every visual looks like the product.
 - The running app, through the approved preview: the real screens and the main journeys.

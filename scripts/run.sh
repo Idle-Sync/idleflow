@@ -24,6 +24,12 @@
 #                                            with that task's changes to the files it owns, as one commit
 #   run.sh wt rm <task-id>                -> removes the worktree (keeps the branch); works with or without an active run
 #   run.sh wt list                        -> lists idleflow worktrees
+#   run.sh wt audit                       -> every worktree of the repo but the main checkout, with its state:
+#                                            locked, moved, active, dirty, history, new, merged, ignored, unpushed or
+#                                            open (wt_audit)
+#   run.sh wt clean [--with-ignored]      -> removes the merged ones that hold nothing uncommitted (branches stay), with
+#                                            --with-ignored also those holding ignored files, which go with them; names
+#                                            every other with why it stays
 #   run.sh own <task-id> '<globs json>'   -> registers file ownership for the guard hook
 #   run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
@@ -40,7 +46,15 @@
 #                                            says which: `ended with exit code <c>`, `is still running`, `passed its limit`
 #                                            or `was stopped`, since a command can exit 75 or 124 itself. With --base, it runs
 #                                            in a checkout of the task's base commit instead, to show a failure is already there
-#                                            Python bytecode of the checkout's own code is cleared first, so the source runs as it is
+#                                            Python bytecode of the checkout's own code is cleared first, so the source runs as it is.
+#                                            A task whose plan section has uses: [<resource>...] holds those shared resources
+#                                            while the job runs, waiting for another task that holds one (the wait counts in --limit)
+#   run.sh lock [--wait <s>] <resource>... -- <command...> -> runs a command while holding shared resources, waiting up
+#                                            to LOCK_WAIT_SECONDS (or <s>) for whoever holds one; exit 69 without running it when
+#                                            the wait runs out (repo-gate and group-gate then exit 69 too, never as a red gate).
+#                                            exec and the gates use it; every command of one task shares a hold, which lasts
+#                                            while the command itself runs (a server job holds it until stopped), not for
+#                                            processes it leaves behind
 #   run.sh wait <task-id> <job>           -> waits for a job again, the same way
 #   run.sh stop <task-id> <job>           -> ends a job and every process it started
 #   run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
@@ -110,6 +124,10 @@
 #                                            still running, renames active/ to <id>/, then logs the run to
 #                                            .idleflow/runs/log.jsonl; exit 1, still active, when it cannot move
 #   run.sh loc                            -> prints hand-written code lines in the repo (DIFF_EXCLUDE applied)
+#   run.sh history [<run-id>] [<task-id>] -> the work history (.idleflow/idleflow-work-history.md): its path, a run's
+#                                            section, or a task's lines (merge writes a task's line, a rejected round,
+#                                            a task left split or blocked and a parked run their own, finish the run's end)
+#   run.sh history bad <task-id> <why>    -> records a merged task found wrong afterwards (a finding after merge, a revert)
 #   run.sh lessons [<path>...] [--words <word>...] -> the lessons that apply (every lesson when given no path and no word): `<line>: <lesson line>`, most seen first;
 #                                            a lesson whose scope globs match a path or whose scope or text holds a word,
 #                                            and every lesson with no scope (it applies everywhere)
@@ -117,14 +135,26 @@
 #                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
 #   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
-#   run.sh path <name>                    -> where a record lives here: conventions, lessons, progress, index, sessions, time-log, design-system, runs, blueprints (the personal library)
-#   run.sh path --relative <name>         -> the same, relative to the repo root: progress, index, sessions, time-log, design-system
+#   run.sh path <name>                    -> where a record lives here: conventions, lessons, prd, progress, index, vocabulary, sessions, time-log,
+#                                            design-system, debt, learning, market-research, research, docs (the idleflow-docs folder),
+#                                            runs, blueprints (the personal library)
+#   run.sh path --relative <name>         -> the same, relative to the repo root (not conventions, lessons, runs or blueprints)
+#   run.sh layout [move|keep]             -> idleflow's files still in a place the idleflow-docs/ and .idleflow/ layout moved
+#                                            them from, as "<old> -> <new>" lines (none: nothing printed); `move` moves them,
+#                                            rewrites links to them and commits that alone; `keep` records `layout: old`
 #   run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
 #   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each
 #   run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
 #   run.sh session-name                   -> the path for a new session note (time-author, numbered or per-person, from conventions)
 #   run.sh behind                         -> commits the upstream has that this branch lacks (fetches first; empty offline)
 #   run.sh team-install                   -> recommends idleflow to teammates: .claude/settings.json plus a CLAUDE.md install note
+#   run.sh context [<session id>]         -> the session's measured context use: `<pct>% used (<pct>% remaining), <tokens> of
+#                                            <window> tokens, model <model>, measured <time>`; exit 1 with why when there is none
+#   run.sh context pct [<session id>]     -> the percent used alone, for scripts; exit 1 when nothing is measured
+#   run.sh context install [local|repo]   -> the context hook for this repo only (context_hook: in conventions when not given):
+#                                            .idleflow/hooks/context.sh, registered in .claude/settings.local.json (local)
+#                                            or .claude/settings.json (repo); prints installed|up to date
+#   run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
 #   run.sh docs [--check]                 -> regenerates the generated blocks in the repo's Markdown (--check: exit 1 if stale)
 #   run.sh detect                         -> suggests Repo fit and Records settings from evidence in the repo (read-only)
 #   run.sh repo-gate <base|main|task> [--quick] -> runs the approved gate (or gate_quick) there, times it; 1 failed, 7 unapproved
@@ -158,6 +188,12 @@
 #   run.sh commands                       -> the repo's commands (worktree_setup, gate, ..., services) as committed, approved or unapproved here
 #   run.sh approve <key>                  -> records this human's approval of that exact committed command (local git config)
 #   run.sh agent <name>                   -> how to spawn that agent here: agent, model, extra instructions, contract
+#   run.sh models [check|refresh|probe [tier...]|unavailable <model> [why]|available <model>|<tier>]
+#                                         -> what each model tier is on this harness (IDLEFLOW_HARNESS, default
+#                                            claude), from which selector, and whether this account can use it;
+#                                            refresh reads the provider's list of models with its key; probe asks
+#                                            the harness, one short request per model; unavailable/available
+#                                            records what a spawn showed; <tier> prints the one model
 #   run.sh route check                    -> whether the routing map in use is valid (ROUTING=on routes every spawn)
 #   run.sh route <agent> [--task <id>]    -> the kind, risk, model and effort of that spawn; records it as spawn <n>
 #   run.sh route --kind <kind> [--task <id>] -> the same for work handed off by kind rather than by agent
@@ -278,23 +314,92 @@ record_path() { # record_path <conventions key> <default>
 }
 lessons_rel() {
   case "$(conventions_value lessons_in)" in
-    docs) echo docs/lessons.md;;
+    # a lessons file the layout move took to .idleflow/ is found there before the conventions say so
+    docs) if [ ! -e "$REPO/docs/lessons.md" ] && [ -e "$REPO/.idleflow/lessons.md" ]; then echo .idleflow/lessons.md; else echo docs/lessons.md; fi;;
     *.md) record_path lessons_in .idleflow/lessons.md;;
     *) echo .idleflow/lessons.md;;
   esac
 }
 lessons_path() { echo "$REPO/$(lessons_rel)"; }
-progress_rel() { record_path progress_file progress.md; }
-index_rel() { record_path index_file index.md; }
-vocabulary_rel() { record_path vocabulary_file vocabulary.md; }
-sessions_rel() { record_path sessions_dir docs/sessions; }
+# idleflow's files live in two folders: idleflow-docs/ holds the docs it writes for people to read,
+# .idleflow/ the records its scripts and agents read. The repo root keeps only README.md and
+# CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
+DOCS_DIR=idleflow-docs
+# Each moved file: <name> <conventions key or -> <new place> <old place>. A repo set up before the
+# layout keeps working from the old place until the human moves it (`run.sh layout move`), or keeps
+# it there for good (`layout: old` in conventions, written by `run.sh layout keep`).
+LAYOUT_MOVES="prd prd_file $DOCS_DIR/prd.md prd.md
+progress progress_file $DOCS_DIR/progress.md progress.md
+index index_file $DOCS_DIR/index.md index.md
+vocabulary vocabulary_file $DOCS_DIR/vocabulary.md vocabulary.md
+learning learning_log $DOCS_DIR/learning.md learning.md
+debt debt_file .idleflow/debt.md debt.md
+sessions sessions_dir $DOCS_DIR/sessions docs/sessions
+design-system - $DOCS_DIR/design-system.md docs/design-system.md
+market-research - $DOCS_DIR/market-research.md docs/market-research.md
+research - $DOCS_DIR/research docs/research"
+# layout_path <name>: a value the human set in conventions wins (a value equal to the old place counts
+# as the old default the template once wrote, not a choice); else the new place, unless only the old
+# one exists or the repo keeps the old layout
+layout_path() {
+  local name key new old v
+  read -r name key new old <<< "$(printf '%s\n' "$LAYOUT_MOVES" | awk -v n="$1" '$1 == n')"
+  [ -n "$name" ] || { echo "layout_path: unknown name $1" >&2; return 1; }
+  if [ "$key" != - ]; then
+    v="$(conventions_value "$key")"
+    case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
+  fi
+  if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
+}
+# the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
+# conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
+# which the move refuses). Nothing under `layout: old`, unless asked with `all` (the move, the doctor's
+# later suggestion). A lessons file the human put in docs/ moves to .idleflow/ with the rest.
+# layout_ours <name> <old place>: 0 when the file there is one idleflow wrote, never a project's own
+# file that happens to share the name: the project docs exist only under `docs: yes`, the debt file
+# carries the template's opening text, the learning log a learning mode or its own heading, and session
+# notes carry idleflow's names
+layout_ours() {
+  case "$1" in
+    prd|progress|index|vocabulary|research|market-research|design-system) [ "$(conventions_value docs)" = yes ];;
+    sessions) [ "$(conventions_value docs)" = yes ] || compgen -G "$REPO/$2/s_*.md" >/dev/null;;
+    debt) head -5 "$REPO/$2" 2>/dev/null | grep -E 'idleflow:quick|care: blitz' >/dev/null;;
+    learning) case "$(conventions_value learning)" in teach|shadow) return 0;; esac; head -1 "$REPO/$2" 2>/dev/null | grep -x '# Learning log' >/dev/null;;
+    *) return 1;;
+  esac
+}
+layout_pending() {
+  local name key new old v
+  [ "${1:-}" = all ] || [ "$(conventions_value layout)" != old ] || return 0
+  while read -r name key new old; do
+    if [ -z "$name" ] || [ ! -e "$REPO/$old" ]; then continue; fi
+    layout_ours "$name" "$old" || continue
+    if [ "$key" != - ]; then
+      v="$(conventions_value "$key")"
+      case "$v" in ""|unset|"$old"|"$new") ;; *) continue;; esac
+    fi
+    printf '%s %s\n' "$old" "$new"
+  done <<< "$LAYOUT_MOVES"
+  if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ]; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
+  return 0
+}
+# the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
+docs_dir_rel() { if [ "$(conventions_value layout)" = old ]; then echo docs; else echo "$DOCS_DIR"; fi; }
+prd_rel() { layout_path prd; }
+progress_rel() { layout_path progress; }
+index_rel() { layout_path index; }
+vocabulary_rel() { layout_path vocabulary; }
+sessions_rel() { layout_path sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
 # What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
-debt_rel() { record_path debt_file debt.md; }
-learning_log_rel() { record_path learning_log learning.md; }
+debt_rel() { layout_path debt; }
+learning_log_rel() { layout_path learning; }
+market_research_rel() { layout_path market-research; }
+research_rel() { layout_path research; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
-design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo docs/design-system.md; else echo .idleflow/design-system.md; fi; }
+design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
 # The tracked file that shows the repo has a UI (a screen, page, stylesheet, view or game scene) or
 # nothing: what decides whether it keeps a design system file. A UI framework's or game engine's project
 # file counts wherever it sits; it is looked for apart from DIFF_EXCLUDE, which drops some of their types.
@@ -346,6 +451,11 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
+# set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
+set_conventions_value() {
+  [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
+  KEY="$1" VAL="$2" awk 'index($0, ENVIRON["KEY"] ":") == 1 && !done { print ENVIRON["KEY"] ": " ENVIRON["VAL"]; done = 1; next } { print } END { if (!done) print ENVIRON["KEY"] ": " ENVIRON["VAL"] }' "$CONVENTIONS" > "$CONVENTIONS.$$.tmp" && mv "$CONVENTIONS.$$.tmp" "$CONVENTIONS"
+}
 check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
 # A task's reviews, gate result and (with `report`) report, moved aside as <name>.<n>.md, when the
 # build they judged is gone or its commits were rewritten
@@ -530,7 +640,26 @@ report_preference() {
 }
 agent_key() { echo "$1" | tr 'a-z-' 'A-Z_'; }
 known_agent() { [ -n "$1" ] && [ -f "$HERE/../agents/$1.md" ] || { echo "unknown agent '$1'; one of: $(cd "$HERE/../agents" && ls -- *.md | sed 's/\.md$//' | tr '\n' ' ')" >&2; exit 1; }; }
-# Routing (ROUTING=on): each kind of work runs at the model and effort the map gives it.
+# Model tiers (config/models.conf, a project's .idleflow/models.conf over it): idleflow asks for a
+# tier, and the harness in use turns it into a model when idleflow runs.
+MODELS_PLUGIN="$HERE/../config/models.conf"
+models_project() { if [ -f "$IDLE/models.conf" ]; then native_path "$IDLE/models.conf"; else echo -; fi; }
+models_cache_dir() { echo "${XDG_CACHE_HOME:-$HOME/.cache}/idleflow/models"; }
+harness() { echo "${IDLEFLOW_HARNESS:-claude}"; }
+models_rt() { local sub="$1"; shift; idleflow_rt models "$sub" "$(native_path "$MODELS_PLUGIN")" "$(models_project)" "$@"; }
+# records whether this account can use a model on this harness; parallel spawns record at once,
+# so each read-modify-write of the records holds a lock
+models_mark() { # models_mark <model> <yes|no> <source> [reason]
+  local i=0 rc
+  mkdir -p "$(models_cache_dir)"
+  until lock_dir "$(models_cache_dir)/mark.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "models: the availability records stayed locked" >&2; return 1; }; sleep 0.05; done
+  idleflow_rt models mark "$(native_path "$(models_cache_dir)")" "$(harness)" "$1" "$2" "$3" "$(date '+%Y-%m-%d')" "${4:-}"; rc=$?
+  unlock_dir "$(models_cache_dir)/mark.lock"
+  return "$rc"
+}
+# the model a tier (or an older model name) is on this harness, or the reason none is
+model_for() { local r; r="$(models_rt resolve "$(harness)" "$1" "$(native_path "$(models_cache_dir)")")" || return 1; echo "${r%% *}"; }
+# Routing (ROUTING=on): each kind of work runs at the model tier and effort the map gives it.
 ROUTING_PLUGIN_MAP="$HERE/../config/routing.conf"
 routing_project_map() { echo "$IDLE/routing.conf"; }
 routing_log() { echo "$IDLE/routing-log.md"; }
@@ -702,7 +831,7 @@ gen_runs() { # the last ten idleflow runs merged here, newest first: merge commi
 }
 gen_settings() {
   local k v
-  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files generated_docs \
+  for k in mode docs lessons_in progress_file index_file index_rewrite sessions_dir session_names time_log debt_file learning_log shared_files shared_resources generated_docs \
            worktrees_in worktree_setup commit_format gate gate_quick gate_runs coverage mutation preview preview_url preview_in services services_start language tone explain asking plan_review care report learning while_waiting rereview component_add; do
     v="$(conventions_value "$k")"; [ -n "$v" ] && echo "- \`$k\`: $(md_code "$v")"
   done
@@ -730,6 +859,158 @@ check_task_id() { # check_task_id <id>
 # inside the repo, for projects that forbid writing outside their own folder.
 wt_path() {
   if [ "$(conventions_value worktrees_in)" = inside ]; then echo "$IDLE/worktrees/$1"; else echo "${REPO}${SUFFIX}/$1"; fi
+}
+
+# The branch work merges into: the remote's default branch (origin's, or the only remote's), else a
+# local main or master; empty when there is none.
+default_ref() {
+  local r d
+  r="$(ci_remote 2>/dev/null || true)"
+  if [ -n "$r" ]; then
+    d="$("${G[@]}" symbolic-ref -q --short "refs/remotes/$r/HEAD" 2>/dev/null || true)"
+    [ -n "$d" ] && { echo "$d"; return 0; }
+    for d in main master; do "${G[@]}" rev-parse -q --verify "refs/remotes/$r/$d" >/dev/null && { echo "$r/$d"; return 0; }; done
+  fi
+  for d in main master; do "${G[@]}" rev-parse -q --verify "refs/heads/$d" >/dev/null && { echo "$d"; return 0; }; done
+  return 0
+}
+# Whether a worktree's work is in the default branch and nowhere else to lose: every commit of it is
+# on a remote branch (with no remote, in the local default branch), and the commit is in the default
+# branch, or, on a branch, every file the branch changed since they parted reads the same there, as
+# after a squash or rebase merge. Renames count as a delete and an add, and a file the default branch
+# changed again since counts as not merged, so the answer errs towards keeping. A detached HEAD is
+# merged only when the default branch holds the commit itself, as nothing else keeps it reachable.
+work_merged() { # work_merged <sha> <default ref> <branch, empty when detached>
+  local h="$1" d="$2" br="$3" mb changed differ
+  [ -n "$d" ] || return 1
+  if [ -n "$("${G[@]}" remote)" ] && [ "$("${G[@]}" rev-list --count "$h" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then return 1; fi
+  "${G[@]}" merge-base --is-ancestor "$h" "$d" 2>/dev/null && return 0
+  [ -n "$br" ] || return 1
+  mb="$("${G[@]}" merge-base "$h" "$d" 2>/dev/null)" || return 1
+  changed="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$mb" "$h" | sort)"
+  [ -n "$changed" ] || return 1
+  differ="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$h" "$d" | sort)"
+  [ -z "$(comm -12 <(printf '%s\n' "$changed") <(printf '%s\n' "$differ"))" ]
+}
+# Work in a worktree that its branch and the remotes do not hold, which removing the worktree loses:
+#   dirty    what git status shows (untracked files included, whatever status.showUntrackedFiles says),
+#            a status error or warning, an edit to a file marked assume-unchanged or skip-worktree that
+#            is on disk, or a rebase, merge, cherry-pick or bisect in progress
+#   history  a commit only the worktree's own HEAD history or its own refs (refs/worktree, refs/bisect)
+#            hold, whose change no commit of the default branch already makes (so the commits a rebase
+#            or a message-only amend leaves behind do not count)
+# git inside another worktree's folder: what is there may no longer be this repo's worktree (a
+# folder moved or replaced), so its config never runs a command (an fsmonitor or a hook)
+wg() { local p="$1"; shift; git -C "$p" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+# whether a folder is still a worktree of this repo: its git common dir is this repo's
+wt_ours() {
+  local theirs mine
+  theirs="$(wg "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$theirs" in /*|[A-Za-z]:*) ;; *) theirs="$1/$theirs";; esac
+  mine="$("${G[@]}" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$mine" in /*|[A-Za-z]:*) ;; *) mine="$REPO/$mine";; esac
+  [ "$(cd "$theirs" 2>/dev/null && pwd -P)" = "$(cd "$mine" 2>/dev/null && pwd -P)" ]
+}
+# Prints the first that applies, nothing when there is none.
+wt_work() {
+  local p="$1" st gd f c shas out def lost=""
+  st="$(wg "$p" status --porcelain --untracked-files=all 2>&1)" || { echo dirty; return 0; }
+  [ -z "$st" ] || { echo dirty; return 0; }
+  gd="$(wg "$p" rev-parse --absolute-git-dir 2>/dev/null)" || { echo dirty; return 0; }
+  for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ ! -e "$gd/$f" ] || { echo dirty; return 0; }
+  done
+  # a sparse checkout marks every file it leaves out skip-worktree: only a marked file on disk can hold an edit
+  while IFS= read -r f; do
+    [ ! -e "$p/$f" ] || { echo dirty; return 0; }
+  done < <(wg "$p" -c core.quotepath=off ls-files -v 2>/dev/null | sed -n 's/^[a-zS] //p')
+  shas="$( { wg "$p" reflog --format=%H HEAD 2>/dev/null; wg "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
+  [ -n "$shas" ] || return 0
+  def="$(default_ref)"
+  # a commit only the reflog holds is kept safe when a branch that stays makes the same change: the
+  # default branch (a merge or a squash), or the worktree's own branch and its upstream (a rebase
+  # not merged yet leaves its earlier commits in the reflog, their change on the rebased branch)
+  holders="$def $(wg "$p" rev-parse -q --verify HEAD 2>/dev/null || true) $(wg "$p" rev-parse -q --verify '@{upstream}' 2>/dev/null || true)"
+  # shellcheck disable=SC2086 # one sha per word
+  for c in $("${G[@]}" rev-list --no-merges $shas --not --branches --remotes 2>/dev/null || echo unreadable); do
+    if [ "$c" = unreadable ] || [ -z "$def" ]; then lost=1; break; fi
+    held=""
+    for h in $holders; do
+      # git cherry marks with + a commit whose change the holder has no equivalent of
+      out="$("${G[@]}" cherry "$h" "$c" "$c^" 2>/dev/null)" || continue
+      case "$out" in *"+ $c"*) ;; *) held=1; break;; esac
+    done
+    [ -n "$held" ] || { lost=1; break; }
+  done
+  [ -z "$lost" ] || echo history
+}
+# One line of wt_audit split into wt_state, wt_br and wt_p; the path keeps any space it ends with.
+wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_p="${wt_rest#* }"; }
+# The files git ignores in a worktree, which removing it deletes (build output, local settings,
+# secrets), less idleflow's own marker folder; one per line, a folder once.
+wt_ignored() {
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+}
+# A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
+# branch with no reflog counts as moved.
+never_committed() {
+  local log
+  log="$("${G[@]}" reflog show --format=%gs "refs/heads/$1" -- 2>/dev/null || true)"
+  [ -n "$log" ] && [ -z "$(printf '%s\n' "$log" | grep -v '^branch: Created from' || true)" ]
+}
+# Every worktree of the repo but the main checkout and this one, one line each:
+# <state> <branch, or detached@<sha>> <path>, where state is
+#   locked    git worktree lock holds it (its folder may be on a drive that is not attached), and it
+#             holds no work that can be seen
+#   moved     its folder is missing, was moved without git worktree move, or lost its link to the repo;
+#             git worktree repair <new path> reconnects a moved one, and it is never removed here
+#   active    a task of the active run
+#   dirty     it has uncommitted changes, hidden edits or an operation in progress (wt_work)
+#   history   commits only its HEAD history or its own refs hold (wt_work)
+#   new       clean, on a branch that has had no commit of its own yet (work about to start)
+#   merged    clean, nothing ignored in it, and its work is in the default branch (work_merged)
+#   ignored   as merged, but it holds files git ignores, which removing it deletes
+#   unpushed  clean, with commits on no remote branch and not in the default branch
+#   open      clean, pushed, not merged yet
+wt_audit() {
+  local def path head br bname locked prunable first=1 line state work aid=""
+  def="$(default_ref)"
+  [ -f "$ACTIVE/run.json" ] && aid="$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)"
+  path=""; head=""; br=""; locked=""; prunable=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) path="${line#worktree }";;
+      "HEAD "*) head="${line#HEAD }";;
+      "branch "*) br="${line#branch refs/heads/}";;
+      locked*) locked=1;;
+      prunable*) prunable=1;;
+      "")
+        if [ -n "$path" ]; then
+          if [ -n "$first" ]; then first=""   # the main checkout
+          elif [ "$path" != "$(native_path "$REPO")" ] && [ "$path" != "$REPO" ]; then
+            bname="$br"
+            [ -n "$br" ] || br="detached@$(printf '%s' "$head" | cut -c1-12)"
+            work=""
+            # a folder that holds another repository now is not inspected: it counts as moved
+            [ -n "$prunable" ] || [ ! -d "$path" ] || wt_ours "$path" || prunable=1
+            [ -n "$prunable" ] || [ ! -d "$path" ] || work="$(wt_work "$path")"
+            if [ -n "$locked" ] && [ ! -d "$path" ]; then state=locked
+            elif [ -n "$prunable" ] || [ ! -d "$path" ]; then state=moved
+            elif [ -n "$aid" ] && case "$br" in "idleflow/$aid/"*) true;; *) false;; esac; then state=active
+            elif [ -n "$work" ]; then state="$work"
+            elif [ -n "$locked" ]; then state=locked
+            elif [ -n "$bname" ] && never_committed "$bname"; then state=new
+            elif work_merged "$head" "$def" "$bname"; then
+              if [ -n "$(wt_ignored "$path" | head -1)" ]; then state=ignored; else state=merged; fi
+            elif [ "$("${G[@]}" rev-list --count "$head" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then state=unpushed
+            else state=open; fi
+            printf '%s %s %s\n' "$state" "$br" "$path"
+          fi
+        fi
+        path=""; head=""; br=""; locked=""; prunable=""
+        ;;
+    esac
+  done < <("${G[@]}" worktree list --porcelain; echo)
 }
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
@@ -880,6 +1161,118 @@ release_ports() { # release_ports [<task-id>]
     if [ "$(cut -f"$fields" "$f")" = "$mine" ]; then rm -f "$f"; fi
     unlock_dir "$f.lock"
   done
+}
+# A shared resource is something the repo's commands use that cannot be given to each task on its
+# own the way a port or a temp folder is: a database whose tests read every row, a device, one
+# account of an outside service. Its name is declared in conventions (`shared_resources:`) or in the
+# plan's "## Shared resources" section, and each task's plan section names the ones its commands use
+# (`uses:`). While a command of a task that uses one runs, that task holds it: a command of another
+# task (or another run, or another repo on this machine naming the same resource) waits for it, and
+# every command of the holding task goes on, so a server a task started never blocks the task's own
+# tests. A gate holds every declared resource.
+# Each resource is a folder of the user's temp folder, resources/<name>, holding its owner
+# (`<repo>\t<run id>\t<task>`) and one file per process holding it, named by its pid, under the short
+# lock resources/<name>.mutex. A holder that has died, or whose pid now names a later process, is
+# dropped, and a resource with no holder left is free.
+resource_name_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; }
+# The names conventions and the plan declare, one per line: conventions' `shared_resources:` is
+# `<name> — <what uses it>` parts separated by `;`; the plan's section has `- <name> — <what uses it>`.
+# A part of conventions' line not in that form (a description holding a `;`) names nothing; with
+# --bad, those parts are printed instead, for plan-check.
+declared_resources() {
+  local v bad=0; v="$(conventions_value shared_resources)"; [ "${1:-}" = --bad ] && bad=1
+  if [ "$bad" = 1 ]; then
+    case "$v" in ""|unset|none) ;; *) printf '%s\n' "$v" | tr ';' '\n' | awk '{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") } NF && !($2 == "—" && NF > 2)';; esac
+    return 0
+  fi
+  {
+    case "$v" in ""|unset|none) ;; *) printf '%s\n' "$v" | tr ';' '\n' | awk '$2 == "—" && NF > 2 { x = $1; gsub(/`/, "", x); print x }';; esac
+    if [ -f "$ACTIVE/plan.md" ]; then
+      tr -d '\r' < "$ACTIVE/plan.md" | awk '/^(```|~~~)/ { f = !f; next } f { next }
+        /^## / { s = ($0 ~ /^## Shared resources[[:space:]]*$/); next } /^#/ { s = 0 }
+        s && /^- / { x = $2; gsub(/`/, "", x); if (x != "none") print x }'
+    fi
+  } | awk 'NF && !seen[$0]++'
+}
+# Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
+gate_resources() {
+  local r out; out="$(declared_resources)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
+  done <<< "$out"
+  printf '%s\n' "$out"
+}
+# The resources a task's plan section says its commands use (`uses: [a, b]`), one per line.
+task_uses() { # task_uses <task-id>
+  local v; v="$(plan_field "$1" uses)"; v="${v//\`/}"
+  case "$v" in ""|none|"[]"|"[none]") return 0;; esac
+  v="${v#[}"; v="${v%]}"
+  printf '%s\n' "$v" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && $0 != "none" && !seen[$0]++'
+}
+resource_dir() { local u; u="$(user_tmp)" || return 1; echo "$u/resources"; }
+# drops the holders that are gone, and the resource with them when none is left; under its mutex
+resource_prune() { # resource_prune <resource folder>
+  local f p
+  [ -d "$1" ] || return 0
+  for f in "$1"/pids/*; do
+    [ -e "$f" ] || continue
+    p="${f##*/}"
+    if ! kill -0 "$p" 2>/dev/null || [ "$(pid_state "$p" "$f")" = later ]; then rm -f "$f"; fi
+  done
+  if [ -z "$(ls -A "$1/pids" 2>/dev/null)" ]; then rm -f "$1/owner"; rmdir "$1/pids" "$1" 2>/dev/null || true; fi
+}
+# The mutex is held for a few file operations. One that names no holder and is older than that (its
+# taker was killed between the mkdir and writing its pid, or between removing the pid and the
+# folder) is left by a process that is gone, and is cleared; so is a takeover lock left the same way.
+# Only one process clears at a time, under <folder>.mutex.clear, and it looks again once it holds
+# that: a mutex another process has just made is fresh, so it is never the one removed.
+mutex_stale() { [ -d "$1" ] && [ ! -e "$1/pid" ] && [ $(( $(date +%s) - $(file_mtime "$1") )) -gt 10 ]; }
+resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <folder>.mutex, within about 5 s
+  local m="$1.mutex" n=0 f
+  while ! lock_dir "$m"; do
+    if { mutex_stale "$m" || mutex_stale "$m.takeover"; } && mkdir "$m.clear" 2>/dev/null; then
+      for f in "$m" "$m.takeover"; do if mutex_stale "$f"; then rmdir "$f" 2>/dev/null || true; fi; done
+      rmdir "$m.clear" 2>/dev/null || true
+    fi
+    n=$((n + 1)); [ "$n" -lt 50 ] || return 1; sleep 0.1
+  done
+}
+take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
+  local d="$1/$2" rc=1
+  resource_mutex "$d" || return 1
+  resource_prune "$d"
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && : > "$d/pids/${BASHPID:-$$}" && rc=0
+  elif [ "$(cat "$d/owner" 2>/dev/null || true)" = "$3" ]; then
+    : > "$d/pids/${BASHPID:-$$}" && rc=0
+  fi
+  unlock_dir "$d.mutex"
+  return "$rc"
+}
+give_resource() { # give_resource <dir> <name>
+  local d="$1/$2"
+  rm -f "$d/pids/${BASHPID:-$$}"
+  # a dropped pid file is enough: the next taker prunes what is left
+  resource_mutex "$d" || return 0
+  resource_prune "$d"
+  unlock_dir "$d.mutex"
+}
+# who holds a resource, for a message: its owner's run and task, and its repo
+resource_holder() { # resource_holder <dir> <name>
+  local o r i t; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
+  [ -n "$o" ] || { echo "a command that has just ended"; return 0; }
+  IFS=$'\t' read -r r i t <<< "$o"
+  echo "$t of run $i in $(native_path "$r")"
+}
+# Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
+# it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
+# stayed held for LOCK_WAIT_SECONDS and the command never ran.
+LOCK_BUSY=69
+with_resources() { # with_resources <owner> <waited file> <command...>, the names one per line in NAMES_IN
+  local owner="$1" waited="$2" names=() r; shift 2
+  while IFS= read -r r; do [ -z "$r" ] || names+=("$r"); done <<< "$NAMES_IN"
+  if [ "${#names[@]}" = 0 ]; then "$@"; return; fi
+  bash "$HERE/run.sh" lock --owner "$owner" --waited "$waited" --wait "${LOCK_WAIT_SECONDS:-1800}" "${names[@]}" -- "$@"
 }
 # The repo's own commands (setup, gate, tests, preview) run as they would for a person or in CI.
 # Tools change behaviour when they see they run under an agent (Astro's preview detaches, for one),
@@ -1321,6 +1714,168 @@ exclude_file() {
   echo "$f"
 }
 
+# The context hook measures how full a session's context window is, in this repo only: a copy of
+# templates/context-hook.sh in .idleflow/hooks/, registered on UserPromptSubmit and Stop in the
+# repo's own Claude Code settings, which finds the installed plugin and runs scripts/context-hook.sh.
+# Its measurements go to .idleflow/context/<session id>.log, never committed.
+# shellcheck disable=SC2016  # expanded by Claude Code when it runs the hook, never here
+CONTEXT_HOOK_CMD='bash "$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh"'
+context_where() { # local | repo | off, from context_hook: in conventions (unset means local)
+  case "$(conventions_value context_hook)" in repo) echo repo;; off) echo off;; *) echo local;; esac
+}
+context_settings() { # context_settings <local|repo>
+  if [ "$1" = repo ]; then echo "$REPO/.claude/settings.json"; else echo "$REPO/.claude/settings.local.json"; fi
+}
+context_installed() { # 0 when the hook is registered in either settings file and its copy is in place
+  [ -f "$IDLE/hooks/context.sh" ] || return 1
+  idleflow_rt settingshook "$(context_settings local)" has "$CONTEXT_HOOK_CMD" 2>/dev/null ||
+    idleflow_rt settingshook "$(context_settings repo)" has "$CONTEXT_HOOK_CMD" 2>/dev/null
+}
+# the session's newest measurement line: CLAUDE_CODE_SESSION_ID's log, or the newest log of any session
+context_line() { # context_line [<session id>] -> prints "<log line>\t<own|newest>"
+  local sid="${1:-${CLAUDE_CODE_SESSION_ID:-}}" f="" which=own
+  sid="$(printf '%s' "$sid" | sed 's/[^A-Za-z0-9_.-]/_/g')"
+  if [ -n "$sid" ]; then f="$IDLE/context/$sid.log"
+  else
+    which=newest
+    local c
+    for c in "$IDLE/context/"*.log; do
+      [ -f "$c" ] || continue
+      if [ -z "$f" ] || [ "$(file_mtime "$c")" -gt "$(file_mtime "$f")" ]; then f="$c"; fi
+    done
+  fi
+  [ -n "$f" ] && [ -s "$f" ] || return 1
+  printf '%s\t%s\n' "$(tail -n 1 "$f" | tr -d '\r')" "$which"
+}
+
+# The work history (.idleflow/idleflow-work-history.md): one section per run and a line per merged task,
+# written as tasks merge and runs finish, so what a run or task id did can be looked up after its
+# worktree, branch and run folder are gone. `history_in:` in conventions says whether it is committed
+# (repo) or kept on this machine (local, the default: listed in the clone's exclude file).
+history_file() { echo "$IDLE/idleflow-work-history.md"; }
+history_local() { [ "$(conventions_value history_in)" != repo ]; }
+history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+# the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
+# tracked file idleflow changes between the commits that record it
+HISTORY_OUT=':(top,exclude).idleflow/idleflow-work-history.md'
+history_ready() {
+  local f x; f="$(history_file)"; x="$(exclude_file)"
+  mkdir -p "$IDLE"
+  [ -f "$f" ] || printf '%s\n\n%s\n' "# idleflow work history" "One section per run, a line per task it merged. Written by idleflow as tasks merge and runs finish; look an id up with run.sh history <id>." > "$f"
+  if history_local; then add_ignore "$x" "/.idleflow/idleflow-work-history.md" >/dev/null
+  elif [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "/.idleflow/idleflow-work-history.md" >/dev/null; then
+    # switched to repo: idleflow's own exclude line goes, so the history can be committed
+    { grep -vxF -- "/.idleflow/idleflow-work-history.md" "$x" || true; } > "$x.$$.tmp"; mv "$x.$$.tmp" "$x"
+  fi
+  return 0
+}
+# shared with the team (history_in: repo): the history is committed alone, so it reaches every clone;
+# says why when it cannot be
+history_commit() { # history_commit <run id>
+  local hf=".idleflow/idleflow-work-history.md"
+  ! history_local || return 0
+  [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "work history: a merge is in progress, so $hf was not committed; commit it by hand" >&2; return 1; }
+  if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
+    echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2; return 1
+  fi
+  if ! "${G[@]}" add -- "$hf" || ! { "${G[@]}" diff --cached --quiet -- "$hf" || gcommit -m "chore: work history of run $1" -- "$hf"; }; then
+    echo "work history: $hf could not be committed; commit it by hand" >&2; return 1
+  fi
+}
+# a line of the run's section is replaced (its key matched at the start), or added at the section's end;
+# the section is added when missing
+history_put() { # history_put <run id> <line key, e.g. "- run:"> <line>
+  local f tmp i=0 rc; f="$(history_file)"; history_ready
+  [ -n "$3" ] || { echo "work history: nothing to write for $2" >&2; return 1; }
+  # one writer at a time: each write reads the whole file and renames a new one over it
+  until lock_dir "$f.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "work history: $f.lock stayed taken" >&2; return 1; }; sleep 0.05; done
+  tmp="$f.$$.tmp"
+  RID="$1" KEY="$2" LINE="$3" awk '
+    function flush() { if (insec && !done) { print ENVIRON["LINE"]; done = 1 } }
+    /^## / { flush(); insec = ($2 == ENVIRON["RID"]) }
+    insec && index($0, ENVIRON["KEY"]) == 1 && !done { print ENVIRON["LINE"]; done = 1; next }
+    insec && /^$/ { flush() }
+    { print }
+    END {
+      if (insec) flush()
+      if (!done) { print ""; print "## " ENVIRON["RID"]; print ENVIRON["LINE"] }
+    }' "$f" > "$tmp" && mv "$tmp" "$f"; rc=$?
+  unlock_dir "$f.lock"
+  return "$rc"
+}
+# the run line: when it started and ended, how, its care mode and size, the commit it ran up to,
+# and where its records are
+history_run_line() { # history_run_line <run.json> <status or empty while running>
+  local j="$1" st="$2" slug started finished care size head where
+  slug="$(idleflow_rt get "$j" slug 2>/dev/null || true)"
+  started="$(idleflow_rt get "$j" started 2>/dev/null || true)"
+  care="$(idleflow_rt get "$j" care 2>/dev/null || true)"; case "$care" in ""|null) care=normal;; esac
+  size="$(idleflow_rt get "$j" size 2>/dev/null || true)"; case "$size" in ""|null) size=unsized;; esac
+  if [ -z "$st" ]; then
+    printf -- '- run: %s; started %s; in progress; care %s; size %s' "$(history_text "$slug")" "$started" "$care" "$size"
+    return
+  fi
+  finished="$(idleflow_rt get "$j" finished 2>/dev/null || true)"
+  head="$("${G[@]}" rev-parse --short=12 HEAD 2>/dev/null || echo none)"
+  if [ "$(conventions_value run_records)" = remove ] && [ "$st" = "done" ]; then where="removed once the session that ran it is handed off"
+  else where=".idleflow/runs/$(idleflow_rt get "$j" id)/"; fi
+  case "$finished" in ""|null) finished="";; *) finished="finished $finished; ";; esac
+  printf -- '- run: %s; started %s; %s%s; care %s; size %s; up to commit %s; records %s' \
+    "$(history_text "$slug")" "$started" "$finished" "$st" "$care" "$size" "$head" "$where"
+}
+# The UTC time (as run.json's `finished` writes it) after which a finished run has not been handed off:
+# the commit time of the newest session note, or with none the start of today, as /idleflow:endsession
+# chooses which runs its handoff covers
+handoff_cutoff() {
+  local note t
+  # only notes endsession wrote count, as endsession itself counts them
+  note="$( ( cd "$REPO/$(sessions_rel)" 2>/dev/null && find . -maxdepth 2 -name 's_*.md' -type f -exec grep -l 'by: Claude Code session' {} + 2>/dev/null ) | sed 's|^\./||' | LC_ALL=C sort | tail -1 || true)"
+  t=""; [ -z "$note" ] || t="$("${G[@]}" log -1 --format=%ct -- "$(sessions_rel)/$note" 2>/dev/null || true)"
+  # with none, the start of today in local time
+  [ -n "$t" ] || t="$(date -d 'today 00:00' +%s 2>/dev/null || date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%F) 00:00:00" +%s 2>/dev/null || true)"
+  [ -n "$t" ] || return 0
+  date -u -d "@$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true
+}
+# a line for work that went wrong, kept for accountability: which task, what was wrong, the commit
+# and branch that held it, and the model the plan gave the task
+history_bad_line() { # history_bad_line <task id> <label> <what was wrong> [<commit>]
+  local tid="$1" model sha="${4:-}"
+  model="$(plan_field "$tid" model)"; model="${model%% *}"; [ -n "$model" ] || model=default
+  [ -n "$sha" ] || sha="$("${G[@]}" rev-parse -q --verify "refs/heads/idleflow/$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)/$tid^{commit}" 2>/dev/null || true)"
+  printf -- '- %s %s: %s; model %s; at %s' "$tid" "$2" "$(history_text "$3")" "$model" "${sha:+${sha:0:12} on branch idleflow/$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)/$tid}"
+  [ -n "$sha" ] || printf 'no commit'
+}
+# the first findings of a task's rejecting reviews, as one short text
+history_findings() { # history_findings <task id> <kinds>
+  local k f out=""
+  for k in $2; do
+    f="$(sed -n 's/^### //p' "$ACTIVE/review/$1-$k.md" 2>/dev/null | head -2 | sed 's/ \{2,\}.*//' | paste -sd, - | sed 's/,/, /g')"
+    # kinds are kept apart by " | ", so the "; " between the line's fields stays unambiguous
+    out="$out${out:+ | }$k: ${f:-no finding headings}"
+  done
+  printf '%s' "$out"
+}
+# a merged task's line: what it delivers, its model, its merge commit, the files it changed and
+# its reviews' verdicts, with how many earlier rounds each reviewer had
+history_task_line() { # history_task_line <task id> (right after its merge commit)
+  local tid="$1" title model sha files n shown more reviews="" k f v r
+  title="$(history_text "$(plan_title "$tid")")"; [ -n "$title" ] || title="task $tid"
+  model="$(plan_field "$tid" model)"; model="${model%% *}"; [ -n "$model" ] || model=default
+  sha="$("${G[@]}" rev-parse --short=12 HEAD)"
+  files="$("${G[@]}" -c core.quotepath=off diff --name-only --no-renames HEAD^1 HEAD 2>/dev/null || true)"
+  n="$(printf '%s\n' "$files" | grep -c . || true)"
+  shown="$(printf '%s\n' "$files" | grep . | head -8 | paste -sd, - | sed 's/,/, /g')"
+  more=""; [ "$n" -le 8 ] || more=" and $((n - 8)) more"
+  for k in correct conform design api security ux; do
+    f="$ACTIVE/review/$tid-$k.md"; [ -f "$f" ] || continue
+    v="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r' | sed 's/ *$//')"
+    r="$(find "$ACTIVE/review" -name "$tid-$k.[0-9]*.md" 2>/dev/null | grep -c . || true)"
+    reviews="$reviews${reviews:+, }$k ${v:-none}"; [ "$r" = 0 ] || reviews="$reviews after $r earlier round$([ "$r" = 1 ] || echo s)"
+  done
+  printf -- '- %s: %s; model %s; merged as %s; %s file%s: %s%s; reviews: %s' \
+    "$tid" "$title" "$model" "$sha" "$n" "$([ "$n" = 1 ] || echo s)" "${shown:-none}" "$more" "${reviews:-none}"
+}
+
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
 # so nothing about the tooling reaches a committed file unasked.
 ignore_file() {
@@ -1455,6 +2010,7 @@ park_active() { # park_active <what to say first> [<anyway> [<how to park anyway
   move_active "$RUNS/$old" "parking the unfinished run" || exit 1
   if [ -f "$RUNS/$old/run.json" ]; then
     idleflow_rt set "$RUNS/$old/run.json" status '"abandoned"' || true
+    if history_put "$old" "- run:" "$(history_run_line "$RUNS/$old/run.json" abandoned)"; then history_commit "$old" || true; fi
   fi
   echo "parked unfinished run as .idleflow/runs/$old" >&2
 }
@@ -1866,6 +2422,23 @@ case "$cmd" in
     mkdir -p "$RUNS"
     park_active "new: the active run, which a new run would park," "$park" "If that run is over (where ps cannot tell whose a pid is, as on Git Bash), park it anyway: bash \"$0\" new --park <slug>"
     mkdir -p "$ACTIVE"/{tasks,debate,review}
+    # run_records: remove, the human's choice: the folders of runs that finished done go once the next
+    # run starts (their work history lines stay). Kept: a run that stopped before done, for resume, and
+    # a run the next handoff has not read yet: /idleflow:endsession reads the after-merge findings and
+    # task reports of every run finished after the newest session note (with none, of every run
+    # finished today), so those folders wait for the first new run after a handoff.
+    if [ "$(conventions_value run_records)" = remove ]; then
+      # with no cutoff (no date tool understood), every run counts as not handed off and is kept
+      handoff_cut="$(handoff_cutoff || true)"
+      for d in "$RUNS"/*/; do
+        d="${d%/}"; if [ "$d" = "$ACTIVE" ] || [ ! -f "$d/run.json" ]; then continue; fi
+        [ "$(idleflow_rt get "$d/run.json" id 2>/dev/null || true)" = "$(basename "$d")" ] || continue
+        [ "$(idleflow_rt get "$d/run.json" status 2>/dev/null || true)" = "done" ] || continue
+        fin="$(idleflow_rt get "$d/run.json" finished 2>/dev/null || true)"
+        if [ -z "$handoff_cut" ] || [ -z "$fin" ] || [ "$fin" = null ] || [[ "$fin" > "$handoff_cut" ]]; then continue; fi
+        rm -rf -- "$d"
+      done
+    fi
     # Both work on an unborn branch (fresh `git init`, no commits yet): base falls back to HEAD, sha to "".
     base="$("${G[@]}" symbolic-ref --short -q HEAD || echo HEAD)"
     base_sha="$("${G[@]}" rev-parse -q --verify HEAD 2>/dev/null || true)"
@@ -1886,7 +2459,7 @@ JSON
     echo "$id"
     ;;
   wt)
-    sub="${1:?add|rm|list}"; shift || true
+    sub="${1:?add|rm|list|audit|clean}"; shift || true
     case "$sub" in
       add)
         id="$(active_id)"
@@ -1944,6 +2517,13 @@ JSON
         ;;
       rm)
         tid="${1:?task-id}"; check_task_id "$tid"; p="$(wt_path "$tid")"
+        # a task taken apart or stopped keeps its attempt on record; its branch stays
+        if [ -f "$ACTIVE/run.json" ]; then
+          st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
+          case "$st" in split|blocked|partial|failed)
+            history_put "$(active_id)" "- $tid $st:" "$(history_bad_line "$tid" "$st" "left $st; its branch is kept")" || true;;
+          esac
+        fi
         # the task's jobs go with its worktree
         for jd in "$ACTIVE/tasks/$tid/jobs"/*/; do [ -d "$jd" ] && stop_job "${jd%/}"; done
         if [ -d "$p" ]; then
@@ -1955,6 +2535,37 @@ JSON
         ;;
       list)
         "${G[@]}" worktree list | grep '\[idleflow/' || true
+        ;;
+      audit) wt_audit;;
+      clean)
+        # removes the worktrees whose work is merged and that hold nothing uncommitted; their branches
+        # stay. Any other is kept and named with its reason.
+        # --with-ignored also removes merged ones holding ignored files, which go with them
+        with_ignored=""; [ "${1:-}" = --with-ignored ] && with_ignored=1
+        wt_audit | while IFS= read -r wl; do
+          wt_split "$wl"; state="$wt_state"; br="$wt_br"; p="$wt_p"
+          case "$br" in detached@*) what="no branch; its commit is in the default branch";; *) what="$br; the branch stays";; esac
+          case "$state" in
+            merged|ignored)
+              if [ "$state" = ignored ] && [ -z "$with_ignored" ]; then
+                echo "kept $p ($br): holds ignored files removal would delete: $(wt_ignored "$p" | head -5 | paste -sd, - | sed 's/,/, /g')"; continue
+              fi
+              top="$(wg "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+              # without --force git refuses a worktree that changed since the audit
+              if err="$("${G[@]}" worktree remove "$p" 2>&1)"; then
+                [ -z "$top" ] || "${G[@]}" config --local --remove-section "idleflow.worktree.$top" 2>/dev/null || true
+                echo "removed $p ($what)"
+              else echo "kept $p ($br): git would not remove it: $(printf '%s\n' "$err" | tail -1)"; fi;;
+            moved) echo "kept $p ($br): its folder is missing or moved; git worktree repair <its new path> reconnects it";;
+            dirty) echo "kept $p ($br): uncommitted changes, edits git status does not show, or an operation in progress";;
+            history) echo "kept $p ($br): commits only its own history holds; git -C <its path> log -g shows them";;
+            unpushed) echo "kept $p ($br): commits on no remote branch";;
+            open) echo "kept $p ($br): pushed, not merged yet";;
+            active) echo "kept $p ($br): a task of the active run";;
+            new) echo "kept $p ($br): no commit of its own yet";;
+            locked) echo "kept $p ($br): locked";;
+          esac
+        done
         ;;
       *) echo "unknown wt subcommand" >&2; exit 1;;
     esac
@@ -1997,11 +2608,17 @@ JSON
     rid="$(active_id)"
     dir="$(wt_path "$tid")"; [ -d "$dir" ] || { echo "exec: no worktree for $tid (run.sh wt add $tid first)" >&2; exit 1; }
     if [ -n "$on_base" ]; then dir="$(base_worktree "$tid")" || exit $?; fi
+    # the shared resources the plan says the task uses are held while the job runs (with_resources)
+    uses=(); while IFS= read -r r; do [ -z "$r" ] || uses+=("$r"); done < <(task_uses "$tid")
+    for r in "${uses[@]+"${uses[@]}"}"; do resource_name_ok "$r" || { echo "exec: $tid's uses: names '$r', which is not a resource name; run.sh plan-check says what to fix" >&2; exit 1; }; done
     jobs="$ACTIVE/tasks/$tid/jobs"; mkdir -p "$jobs"
     n=1; while ! mkdir "$jobs/$n" 2>/dev/null; do n=$((n + 1)); done
     jd="$jobs/$n"; printf -v q '%q ' "$@"; printf -v st '%q' "$jd/status"
     # what ran and where, so a job cited as evidence can be checked: "base <sha>" or "task"
     printf '%s\n' "$q" > "$jd/command"
+    if [ "${#uses[@]}" -gt 0 ]; then
+      printf -v q '%q ' bash "$HERE/run.sh" lock --owner "$(printf '%s\t%s\t%s' "$REPO" "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
+    fi
     if [ -n "$on_base" ]; then echo "base $(task_base "$tid")" > "$jd/checkout"; else echo task > "$jd/checkout"; fi
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
     date +%s > "$jd/started"
@@ -2120,7 +2737,7 @@ JSON
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
-    [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
     blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
     idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
@@ -2191,6 +2808,60 @@ JSON
     key="${1:?key}"; n="${2:-1}"; active_id >/dev/null
     idleflow_rt inc "$ACTIVE/run.json" "$key" "$n"
     ;;
+  lock)
+    # Holds shared resources while a command runs (see with_resources); exec and the gates call it
+    # with the owner of the task, and a person may run a command by hand with it.
+    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+      case "$1" in
+        --owner) owner="${2:-}"; shift 2 || shift;;
+        --waited) waited_file="${2:-}"; shift 2 || shift;;
+        --wait) wait_s="${2:-}"; shift 2 || shift
+          [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "lock: --wait takes whole seconds, 1 or more" >&2; exit 2; };;
+        *) resource_name_ok "$1" || { echo "lock: '$1' is not a resource name ([a-z0-9-], 40 characters at most, starting with a letter or digit)" >&2; exit 2; }
+           names+=("$1"); shift;;
+      esac
+    done
+    [ "${1:-}" = -- ] && shift
+    if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: run.sh lock [--wait <seconds>] <resource>... -- <command...>" >&2; exit 2; fi
+    [ -n "$owner" ] || owner="$(printf '%s\t%s\t%s' "$REPO" "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
+    dir="$(resource_dir)" || exit 1; mkdir -p "$dir"
+    # taken in one order, all or none at a time, so two holders never each wait on the other
+    sorted=(); while IFS= read -r r; do sorted+=("$r"); done < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort -u); names=("${sorted[@]}")
+    LOCK_TAKEN=()
+    lock_release() { local r; for r in "${LOCK_TAKEN[@]+"${LOCK_TAKEN[@]}"}"; do give_resource "$dir" "$r"; done; LOCK_TAKEN=(); }
+    trap lock_release EXIT
+    # A signal that lands while the holders' folders are being changed waits until the change is
+    # whole, so a stopped command never leaves a mutex or a holder half written.
+    LOCK_SIG=""; LOCK_BUSY_FILES=""
+    # shellcheck disable=SC2317,SC2329 # called from the traps below
+    lock_signal() { if [ -n "$LOCK_BUSY_FILES" ]; then LOCK_SIG="$1"; else exit "$1"; fi; }
+    lock_sig_check() { LOCK_BUSY_FILES=""; [ -z "$LOCK_SIG" ] || exit "$LOCK_SIG"; }
+    trap 'lock_signal 143' TERM; trap 'lock_signal 130' INT; trap 'lock_signal 129' HUP
+    started="$(date +%s)"; waited=""
+    while :; do
+      busy=""
+      LOCK_BUSY_FILES=1
+      for r in "${names[@]}"; do
+        if take_resource "$dir" "$r" "$owner"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
+      done
+      [ -z "$busy" ] || lock_release
+      lock_sig_check
+      [ -n "$busy" ] || break
+      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy")" >&2; waited=1; fi
+      if [ $(( $(date +%s) - started )) -ge "$wait_s" ]; then
+        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
+        trap - EXIT; exit "$LOCK_BUSY"
+      fi
+      sleep 1
+    done
+    [ -z "$waited" ] || echo "[idleflow] holding ${names[*]} after waiting $(( $(date +%s) - started ))s" >&2
+    [ -z "$waited_file" ] || echo "$(( $(date +%s) - started ))" > "$waited_file"
+    # the release on exit changes the folders too
+    trap 'LOCK_BUSY_FILES=1; lock_release' EXIT
+    rc=0; "$@" || rc=$?
+    exit "$rc"
+    ;;
   plan-field)
     tid="${1:?task-id}"; check_task_id "$tid"; active_id >/dev/null
     plan_field "$tid" "${2:?field name}"
@@ -2231,12 +2902,13 @@ JSON
         if (key == "cause") { gsub(/`/, "", rest); sub(/[[:space:]]+$/, "", rest); print tid "\tcause\t" rest }
         # from: is read as wt add reads it: backticks dropped, its first word
         if (key == "from") { gsub(/`/, "", rest); sub(/^[[:space:]]+/, "", rest); sub(/[[:space:]].*/, "", rest); print tid "\tfrom\t" rest }
+        if (key == "uses") print tid "\tuses\t" rest
         if (rest ~ /^\[.*\]$/ && (key == "owns" || key == "entry_points")) {
           rest = substr(rest, 2, length(rest) - 2); n = split(rest, items, ","); for (i = 1; i <= n; i++) emit(key, items[i])
         }
         next
       }
-      /^[[:space:]]+- / { flush(); item = $0; sub(/^[[:space:]]+- /, "", item); if (key == "acceptance") acc = item; else emit(key, item); next }
+      /^[[:space:]]+- / { flush(); item = $0; sub(/^[[:space:]]+- /, "", item); if (key == "acceptance") acc = item; else if (key == "uses") print tid "\tuseslist\t" item; else emit(key, item); next }
       /^[[:space:]]+[^[:space:]]/ { if (acc != "") { line = $0; sub(/^[[:space:]]+/, "", line); acc = acc " " line }; next }
       { flush() }
       END { flush() }')"
@@ -2244,6 +2916,25 @@ JSON
     printf '%s\n' "$facts" | awk -F'\t' '$2 == "badhead" { print "plan-check: \"" $3 "\" is not a task heading; write it ### T<n>: <title>" }' >> "$problems"
     printf '%s\n' "$facts" | awk -F'\t' '$2 == "own" || $2 == "entry" || $2 == "accept"' | grep . >/dev/null || echo "plan-check: plan.md has no task with owns:, entry_points: or acceptance: under ## Tasks" >> "$problems"
     facts="$(printf '%s\n' "$facts" | awk -F'\t' '$2 != "badhead"')"
+    # A task's uses: names shared resources that conventions' shared_resources or the plan's
+    # "## Shared resources" declare, on its own line, since exec reads that line to hold them.
+    declared="$(declared_resources)"
+    while IFS= read -r r; do
+      [ -z "$r" ] || echo "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none" >> "$problems"
+    done < <(declared_resources --bad)
+    while IFS= read -r r; do
+      [ -z "$r" ] || resource_name_ok "$r" || echo "plan-check: the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; use [a-z0-9-], 40 characters at most" >> "$problems"
+    done <<< "$declared"
+    printf '%s\n' "$facts" | awk -F'\t' '$2 == "useslist" && !seen[$1]++ { print "plan-check: " $1 " lists its uses: on lines of their own; write them on the uses: line, as uses: [<name>, <name>]" }' >> "$problems"
+    for tid in $(printf '%s\n' "$facts" | awk -F'\t' '$2 == "uses" && !seen[$1]++ { print $1 }'); do
+      while IFS= read -r r; do
+        [ -n "$r" ] || continue
+        if ! resource_name_ok "$r"; then echo "plan-check: $tid uses '$r', which is not a resource name; use [a-z0-9-], 40 characters at most" >> "$problems"
+        elif ! printf '%s\n' "$declared" | grep -Fx -- "$r" >/dev/null; then
+          echo "plan-check: $tid uses $r, which neither shared_resources in conventions nor the plan's ## Shared resources declares; declare it there as - $r — <what uses it>" >> "$problems"
+        fi
+      done < <(task_uses "$tid")
+    done
     shared="$(shared_files)"
     # the guard folds case only on Windows, where file names do
     fold() { if command -v cygpath >/dev/null 2>&1; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
@@ -2314,7 +3005,7 @@ JSON
       # A protected file is owned when an owns: glob covers it. A folder is owned when a glob names
       # something inside it, or has a wildcard before the folder's name ends (*, **/*.md, .claude/*).
       owns_json="[$(printf '%s\n' "$owned" | as_json)]"
-      for p in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
+      for p in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" CLAUDE.md "$(lessons_rel)" .idleflow/ .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do
         hit=""
         case "$p" in
           */)
@@ -2462,6 +3153,10 @@ JSON
     else
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.fixes" 1; idleflow_rt inc "$ACTIVE/run.json" fixes 1
     fi
+    # the attempt the reviews rejected stays on record, with what they found and the commit they saw
+    nr="$(( $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || echo 0) + $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || echo 0) ))"
+    history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
+      echo "round: $tid's rejected attempt could not be written to the work history" >&2
     echo "round: $kind for $tid, answering: ${rej% }"
     ;;
   rereview)
@@ -2686,6 +3381,10 @@ Task: $tid")
     fi
     if "${G[@]}" ${IDENTITY[@]+"${IDENTITY[@]}"} merge --no-ff --no-log -q "${merge_msg[@]}" "$br"; then
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_merge" "$(date +%s)"
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.merge_sha" "\"$("${G[@]}" rev-parse HEAD)\""
+      # the work history keeps the task after its worktree, branch and run folder are gone
+      { history_put "$id" "- run:" "$(history_run_line "$ACTIVE/run.json" "")" && history_put "$id" "- $tid:" "$(history_task_line "$tid")"; } ||
+        echo "merge $tid: merged, but its line in the work history could not be written" >&2
       echo "merged $tid"
     elif [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ]; then
       "${G[@]}" merge --abort || true
@@ -2773,7 +3472,7 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow CLAUDE.md prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" README.md .gitignore .gitattributes docs | awk '!seen[$0]++'); do
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -3055,7 +3754,37 @@ Task: $tid")
       echo "finish: run $id moved to $(native_path "$RUNS/$id"), but recording its end failed; set its status there and add its line to $(native_path "$RUNS/log.jsonl") by hand" >&2
       exit 1
     fi
+    if history_put "$id" "- run:" "$(history_run_line "$RUNS/$id/run.json" "$status")"; then history_commit "$id" || true
+    else echo "finish: run $id finished, but its work history line could not be written" >&2; fi
     echo "run $id finished: $status"
+    ;;
+  history)
+    # what a run or task did, from the work history: a run id prints its section, a task id (with or
+    # without its run id) its lines, merged or rejected, under each run that had a task by that id
+    f="$(history_file)"
+    [ "${1:-}" = bad ] || [ -f "$f" ] || { echo "history: no work history yet ($(native_path "$f"))"; exit 0; }
+    case "${1:-}" in
+      "") native_path "$f";;
+      bad)
+        # work found wrong after it merged (a finding after merge, a revert): kept against the task
+        tid="${2:-}"; why="${3:-}"
+        if [ -z "$tid" ] || [ -z "$why" ]; then echo "usage: run.sh history bad <task-id> <what was wrong>" >&2; exit 1; fi
+        check_task_id "$tid"; id="$(active_id)"
+        sha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.merge_sha" 2>/dev/null || true)"; case "$sha" in null) sha="";; esac
+        # each finding is its own line, numbered within the run, so a later one never replaces an earlier
+        nb="$(RID="$id" PRE="- $tid found wrong " awk '/^## / { insec = ($2 == ENVIRON["RID"]); next } insec && index($0, ENVIRON["PRE"]) == 1 { n++ } END { print n + 0 }' "$(history_file)" 2>/dev/null || echo 0)"
+        nb=$((nb + 1))
+        history_put "$id" "- $tid found wrong $nb:" "$(history_bad_line "$tid" "found wrong $nb" "$why" "$sha")"
+        ;;
+      *)
+        found="$(RID="${2:+$1}" TID="${2:-$1}" awk '
+          /^## / { sec = $2; head = $0; inrun = (ENVIRON["RID"] == "" || sec == ENVIRON["RID"]); whole = (sec == ENVIRON["TID"]); if (whole) print head; next }
+          whole && $0 != "" { print; next }
+          inrun && (index($0, "- " ENVIRON["TID"] ":") == 1 || index($0, "- " ENVIRON["TID"] " ") == 1) { if (shown != sec) print head; shown = sec; print }' "$f")"
+        [ -n "$found" ] || { echo "history: nothing for ${2:+$1 }${2:-$1}" >&2; exit 1; }
+        printf '%s\n' "$found"
+        ;;
+    esac
     ;;
   ui)
     # `yes <file>` when the repo has a UI, the file that shows it; `no` otherwise. Read-only.
@@ -3072,14 +3801,19 @@ Task: $tid")
     if [ "${1:-}" = "--relative" ]; then
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
-        progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
-        *) echo "path --relative: ${2:-no name given}: use progress, index, vocabulary, sessions, time-log, design-system, debt or learning" >&2; exit 1;;
+        prd) prd_rel;; progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
+        market-research) market_research_rel;; research) research_rel;; docs) docs_dir_rel;;
+        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning, market-research, research or docs" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|runs|blueprints}" in
+    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|market-research|research|docs|runs|blueprints}" in
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
+      prd) native_path "$REPO/$(prd_rel)";;
+      market-research) native_path "$REPO/$(market_research_rel)";;
+      research) native_path "$REPO/$(research_rel)";;
+      docs) native_path "$REPO/$(docs_dir_rel)";;
       progress) native_path "$REPO/$(progress_rel)";;
       index) native_path "$REPO/$(index_rel)";;
       vocabulary) native_path "$REPO/$(vocabulary_rel)";;
@@ -3092,6 +3826,151 @@ Task: $tid")
       # the human's own blueprint library, outside every repo, so any project can build from it
       blueprints) native_path "$HOME/.idleflow/blueprints";;
       *) echo "unknown path name: $1" >&2; exit 1;;
+    esac
+    ;;
+  layout)
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's own records; a repo set up
+    # before that keeps its files where they are until the human says to move them
+    pend="$(layout_pending)"
+    case "${1:-}" in
+      "")
+        [ -z "$pend" ] || printf '%s\n' "$pend" | awk '{ print $1 " -> " $2 }'
+        ;;
+      keep)
+        set_conventions_value layout old
+        echo "layout: kept the old places (layout: old in conventions); run.sh layout move moves them later"
+        ;;
+      move)
+        # a repo that kept the old places can still move them later
+        pend="$(layout_pending all)"
+        [ -n "$pend" ] || { echo "layout: nothing to move"; exit 0; }
+        # worktrees branch from HEAD; a move once they exist would meet the renames at every merge
+        if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
+          echo "layout: idleflow worktrees exist; move the files once their run has merged and removed them" >&2; exit 1
+        fi
+        [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "layout: a merge is in progress; finish or abort it first" >&2; exit 1; }
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          [ ! -e "$REPO/$new" ] || { echo "layout: both $old and $new exist; keep one by hand, then run this again" >&2; exit 1; }
+          [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- "$old")" ] || { echo "layout: $old has uncommitted changes; commit or discard them first" >&2; exit 1; }
+        done <<< "$pend"
+        # a file it rewrites that already holds uncommitted changes (the human's work, or setup's own
+        # lines written earlier in the same run) is rewritten but left out of the move's commit
+        dirty="$("${G[@]}" status --porcelain --untracked-files=no -- .idleflow/conventions.md README.md CLAUDE.md .gitignore "$DOCS_DIR" | cut -c4-)"
+        is_dirty() { printf '%s\n' "$dirty" | grep -xF -- "$1" >/dev/null; }
+        # what the human kept out of git stays out of git in its new place
+        kept_out=""
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if "${G[@]}" check-ignore -q --no-index -- "$old"; then kept_out="$kept_out $new"; fi
+        done <<< "$pend"
+        # docs/ kept local kept every idleflow doc made there later local too: so do their new places
+        if [ "$(conventions_value docs_in_git)" = no ] || "${G[@]}" check-ignore -q --no-index -- docs/; then
+          while read -r name key new old; do
+            case "$old" in docs/*) case " $kept_out " in *" $new "*) ;; *) kept_out="$kept_out $new";; esac;; esac
+          done <<< "$LAYOUT_MOVES"
+        fi
+        paths=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          mkdir -p "$(dirname "$REPO/$new")"
+          if [ -n "$("${G[@]}" ls-files -- "$old")" ]; then "${G[@]}" mv -- "$old" "$new"; paths+=("$old" "$new")
+          else mv "$REPO/$old" "$REPO/$new"; fi
+          echo "layout: $old -> $new"
+        done <<< "$pend"
+        rmdir "$REPO/docs" 2>/dev/null || true
+        for n in $kept_out; do
+          case "$n" in *.md) add_ignore "$(ignore_file)" "/$n" >/dev/null;; *) add_ignore "$(ignore_file)" "/$n/" >/dev/null;; esac
+          echo "layout: $n stays out of git, as its old place was"
+        done
+        if [ -n "$kept_out" ] && [ "$(ignore_file)" = "$REPO/.gitignore" ]; then
+          if is_dirty .gitignore; then echo "layout: .gitignore had uncommitted changes, so its new lines are left for you to commit with them"; else paths+=(.gitignore); fi
+        fi
+        # the conventions lines that named an old place as the template's default now name the new one
+        if [ -f "$CONVENTIONS" ]; then
+          while read -r name key new old; do
+            [ "$key" != - ] || continue
+            [ "$(conventions_value "$key")" = "$old" ] && set_conventions_value "$key" "$new"
+          done <<< "$LAYOUT_MOVES"
+          [ "$(conventions_value lessons_in)" != docs ] || [ -e "$REPO/docs/lessons.md" ] || set_conventions_value lessons_in idleflow
+          set_conventions_value layout new
+          if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+            if is_dirty .idleflow/conventions.md; then echo "layout: .idleflow/conventions.md had uncommitted changes, so its new lines are left for you to commit with them"
+            else paths+=(.idleflow/conventions.md); fi
+          fi
+        fi
+        # relative links follow the move: in the moved Markdown (read from where it was) and in the
+        # docs and top-level Markdown that point at a moved file
+        map="$(mktemp)"; printf '%s\n' "$pend" > "$map"
+        rewrite=()
+        while read -r old new; do
+          [ -n "$old" ] || continue
+          if [ -d "$REPO/$new" ]; then
+            while IFS= read -r f; do rewrite+=("$new/$f	$(dirname "$old/$f")"); done < <(cd "$REPO/$new" && find . -name '*.md' -type f | sed 's|^\./||')
+          else case "$new" in *.md) rewrite+=("$new	$(dirname "$old")");; esac; fi
+        done <<< "$pend"
+        for f in README.md CLAUDE.md "$DOCS_DIR"/*.md; do
+          [ -f "$REPO/$f" ] || continue
+          printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1 | grep -xF -- "$f" >/dev/null || rewrite+=("$f	$(dirname "$f")")
+        done
+        for r in ${rewrite[@]+"${rewrite[@]}"}; do
+          f="${r%%	*}"; from="${r#*	}"
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" awk '
+            function norm(p,  n, i, a, st, k, out, slash) {
+              slash = (p ~ /\/$/); n = split(p, a, "/"); k = 0
+              for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue; if (a[i] == ".." && k > 0 && st[k] != "..") { k--; continue } st[++k] = a[i] }
+              out = ""; for (i = 1; i <= k; i++) out = out (i > 1 ? "/" : "") st[i]
+              return (out == "" ? "." : out) (slash && out != "" ? "/" : "")
+            }
+            function rel(from, to,  fa, ta, nf, nt, i, j, out, slash) {
+              if (from == ".") return to
+              slash = (to ~ /\/$/); sub(/\/$/, "", to)
+              nf = split(from, fa, "/"); nt = split(to, ta, "/")
+              for (i = 1; i <= nf && i <= nt && fa[i] == ta[i]; i++) ;
+              out = ""; for (j = i; j <= nf; j++) out = out "../"
+              for (j = i; j <= nt; j++) out = out ta[j] (j < nt ? "/" : "")
+              return (out == "" ? "." : out) (slash ? "/" : "")
+            }
+            function moved(p,  k, rest) {
+              for (k = 1; k <= nm; k++) {
+                if (p == mo[k] || p == mo[k] "/") return mn[k] substr(p, length(mo[k]) + 1)
+                if (index(p, mo[k] "/") == 1) return mn[k] substr(p, length(mo[k]) + 1)
+              }
+              return p
+            }
+            BEGIN { while ((getline l < ENVIRON["MAP"]) > 0) if (split(l, m, " ") == 2) { nm++; mo[nm] = m[1]; mn[nm] = m[2] }
+                    from = ENVIRON["FROM"]; here = ENVIRON["HERE_DIR"]; hit = 0 }
+            /^ ? ? ?(```|~~~)/ { fence = !fence; print; next }
+            fence { print; next }
+            { line = $0; out = ""
+              while (match(line, /\]\([^)]*\)/)) {
+                t = substr(line, RSTART + 2, RLENGTH - 3); pre = substr(line, 1, RSTART + 1); line = substr(line, RSTART + RLENGTH)
+                title = ""; if (match(t, / +"[^"]*"$/)) { title = substr(t, RSTART); t = substr(t, 1, RSTART - 1) }
+                anchor = ""; if ((h = index(t, "#")) > 0) { anchor = substr(t, h); t = substr(t, 1, h - 1) }
+                if (t == "" || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/ || t ~ /^\// || t ~ /[ <>]/) { out = out pre t anchor title ")"; continue }
+                abs = norm((from == "." ? "" : from "/") t); nt = moved(abs)
+                r = (nt == abs && from == here) ? t : rel(here, nt)
+                if (r != t) hit = 1
+                out = out pre r anchor title ")"
+              }
+              print out line }
+            END { exit hit ? 0 : 3 }' "$REPO/$f" > "$REPO/$f.layout.tmp"; then
+            mv "$REPO/$f.layout.tmp" "$REPO/$f"
+            if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
+            elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
+            echo "layout: rewrote links in $f"
+          else
+            arc=$?; rm -f "$REPO/$f.layout.tmp"
+            [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map"; exit 1; }
+          fi
+        done
+        rm -f "$map"
+        if [ "${#paths[@]}" -gt 0 ]; then
+          uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
+          gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || { echo "layout: moved, but the commit failed; commit the moved files by hand" >&2; exit 1; }
+        fi
+        ;;
+      *) echo "layout: move, keep, or nothing to list" >&2; exit 1;;
     esac
     ;;
   migrate)
@@ -3164,6 +4043,70 @@ Task: $tid")
     n="$("${G[@]}" rev-list --count 'HEAD..@{u}')"
     [ "$n" -gt 0 ] && echo "$n"
     exit 0
+    ;;
+  context)
+    case "${1:-}" in
+      install)
+        [ -f "$CONVENTIONS" ] || { echo "context install: idleflow is not set up in this repo (/idleflow:setup)" >&2; exit 1; }
+        where="${2:-$(context_where)}"
+        case "$where" in local|repo) ;; off) echo "context install: context_hook is off in the conventions; set it to local or repo first" >&2; exit 1;;
+          *) echo "context install: where is local or repo, not '$where'" >&2; exit 1;; esac
+        mkdir -p "$IDLE/hooks"
+        state="up to date"
+        if ! cmp -s "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; then
+          cp "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; chmod +x "$IDLE/hooks/context.sh"; state=installed
+        fi
+        # the plugin folder this run.sh came from, used when the plugin is loaded from a folder rather than installed
+        (cd "$HERE/.." && pwd) > "$IDLE/hooks/plugin-root"
+        other=local; [ "$where" = repo ] || other=repo
+        r="$(idleflow_rt settingshook "$(context_settings "$where")" add "$CONTEXT_HOOK_CMD")" || exit 1
+        [ "$r" = present ] || state=installed
+        idleflow_rt settingshook "$(context_settings "$other")" remove "$CONTEXT_HOOK_CMD" >/dev/null 2>&1 || true
+        # measurements and this machine's plugin path are never shared (the measurements' folder also
+        # ignores itself, for clones that never ran install); in local mode nothing of the hook is, and in
+        # repo mode its copy must be committable, since the shared settings run it
+        x="$(exclude_file)"
+        add_ignore "$x" "/.idleflow/context/" >/dev/null
+        add_ignore "$x" "/.idleflow/hooks/plugin-root" >/dev/null
+        if [ "$where" = local ]; then
+          add_ignore "$x" "/.idleflow/hooks/context.sh" >/dev/null
+          add_ignore "$x" "/.claude/settings.local.json" >/dev/null
+        elif [ -f "$x" ]; then
+          { grep -vxF -e "/.idleflow/hooks/context.sh" -e "/.idleflow/hooks/" "$x" || true; } > "$x.$$.tmp" && mv "$x.$$.tmp" "$x"
+          if "${G[@]}" check-ignore -q --no-index -- .idleflow/hooks/context.sh; then
+            echo "context install: .idleflow/hooks/context.sh is ignored ($("${G[@]}" check-ignore -v --no-index -- .idleflow/hooks/context.sh | cut -f1)); the shared settings run it, so remove that rule and commit it" >&2
+          fi
+        fi
+        echo "$state: context hook ($where, $(native_path "$(context_settings "$where")"))"
+        ;;
+      remove)
+        a="$(idleflow_rt settingshook "$(context_settings local)" remove "$CONTEXT_HOOK_CMD" 2>/dev/null || true)"
+        b="$(idleflow_rt settingshook "$(context_settings repo)" remove "$CONTEXT_HOOK_CMD" 2>/dev/null || true)"
+        rm -f "$IDLE/hooks/context.sh" "$IDLE/hooks/plugin-root"
+        rmdir "$IDLE/hooks" 2>/dev/null || true
+        if [ "$a" = removed ] || [ "$b" = removed ]; then echo "removed: context hook"; else echo "absent: context hook"; fi
+        ;;
+      pct)
+        l="$(context_line "${2:-}")" || exit 1
+        p="$(printf '%s' "${l%%$'\t'*}" | sed -n 's/^[^ ]* [^ ]* \([0-9][0-9]*\)% .*/\1/p')"
+        [ -n "$p" ] || exit 1
+        echo "$p"
+        ;;
+      *)
+        if ! l="$(context_line "${1:-}")"; then
+          if ! context_installed; then echo "context: the context hook is not installed in this repo (run.sh context install)" >&2
+          else echo "context: nothing measured for this session yet; the hook writes a line at the next prompt or turn end" >&2; fi
+          exit 1
+        fi
+        which="${l##*$'\t'}"; l="${l%%$'\t'*}"
+        # <time> <event> <pct>% (<tokens> tokens, window <window>, <model>)
+        read -r at _ p tok _ _ win m _ <<< "$l"
+        p="${p%\%}"; tok="${tok#(}"; win="${win%,}"; m="${m%)}"
+        printf '%s%% used (%s%% remaining), %s of %s tokens, model %s, measured %s' "$p" "$((100 - p))" "$tok" "$win" "$m" "$at"
+        if [ "$which" = newest ]; then printf ' (the newest measurement in this repo: no session id, so it may be another session)'; fi
+        echo
+        ;;
+    esac
     ;;
   team-install)
     f="$REPO/.claude/settings.json"
@@ -3389,7 +4332,7 @@ Task: $tid")
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
         if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
         if [ "$gb" = "$head" ]; then
-          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no)" ]; then
+          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
           fi
           dir="$REPO"
@@ -3405,15 +4348,23 @@ Task: $tid")
          [ -d "$dir" ] || { echo "repo-gate: no worktree for $target" >&2; exit 1; };;
     esac
     echo "repo $key ($target): $cmd" >&2
+    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
+    NAMES_IN="$(gate_resources)" || exit 2
+    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
     case "$target" in
-      base|main) (cd "$dir" && without_agent_markers && clear_bytecode . && MAIN="$REPO" bash -c "$cmd") > "$log" 2>&1;;
-      *) in_task "$target" "$dir" bash -c "$cmd" > "$log" 2>&1;;
+      base|main) (cd "$dir" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" "$waited" bash -c "$cmd") > "$log" 2>&1;;
+      *) in_task "$target" "$dir" with_resources "$owner" "$waited" bash -c "$cmd" > "$log" 2>&1;;
     esac
     rc=$?
     set -e
-    secs=$(( $(date +%s) - started ))
+    secs=$(( $(date +%s) - started - $(cat "$waited" 2>/dev/null || echo 0) )); rm -f "$waited"
+    if [ "$rc" = "$LOCK_BUSY" ] && grep "gave up after .* waiting for the shared resource" "$log" >/dev/null; then
+      [ -z "$tmp_base" ] || "${G[@]}" worktree remove --force "$tmp_base" 2>/dev/null || true
+      echo "repo $key $target: not run, a shared resource stayed held (exit $LOCK_BUSY): $(grep "gave up after" "$log" | tail -1)"
+      exit "$LOCK_BUSY"
+    fi
     [ -z "$tmp_base" ] || "${G[@]}" worktree remove --force "$tmp_base" 2>/dev/null || true
     if [ "$key" = gate ]; then
       most="$(idleflow_rt get "$ACTIVE/run.json" gate_seconds_max 2>/dev/null || true)"
@@ -3481,8 +4432,16 @@ Task: $tid")
       done
       ( run_worktree_setup _group-gate "$tmp" )
     }
-    gg_run() { # gg_run <log>
-      ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" bash -c "$cmd" ) > "$1" 2>&1
+    NAMES_IN="$(gate_resources)" || exit 2
+    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" _group-gate)"
+    gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
+      local grc=0
+      ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" /dev/null bash -c "$cmd" ) > "$1" 2>&1 || grc=$?
+      if [ "$grc" = "$LOCK_BUSY" ] && grep "gave up after .* waiting for the shared resource" "$1" >/dev/null; then
+        echo "group-gate: not run, a shared resource stayed held (exit $LOCK_BUSY): $(grep "gave up after" "$1" | tail -1)" >&2
+        exit "$LOCK_BUSY"
+      fi
+      return "$grc"
     }
     GG_IDS=("$@"); n="$#"; log="$ACTIVE/repo-$key-group-${GG_IDS[$((n - 1))]}.log"
     rc=0; gg_merge "$n" || rc=$?
@@ -3792,10 +4751,20 @@ Task: $tid")
   route)
     # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
     route_lock() { local i=0; until lock_dir "$ACTIVE/route.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "route: the spawn records stayed locked (route.lock in the run folder)" >&2; exit 1; }; sleep 0.05; done; }
-    pm="$(routing_project_map)"; pmn=-; if [ -f "$pm" ]; then pmn="$(native_path "$pm")"; fi
+    # the project map's path even when it does not exist: the project's models file sits beside it
+    pmn="$(native_path "$(routing_project_map)")"
     case "${1:-}" in
       check)
         idleflow_rt routemap check "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn"
+        # a route is only as good as the model it names here: every tier the map uses, and every
+        # pinned agent's tier, must resolve on this harness
+        for t in $(idleflow_rt routemap tiers "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn"); do
+          model_for "$t" >/dev/null || { echo "route check: tier $t has no model on $(harness)" >&2; exit 1; }
+        done
+        for v in $(compgen -v | grep '^MODEL_' || true); do
+          t="$(models_rt tier "${!v}" 2>/dev/null)" || { echo "route check: $v=${!v} names no model tier" >&2; exit 1; }
+          model_for "$t" >/dev/null || { echo "route check: $v's tier $t has no model on $(harness)" >&2; exit 1; }
+        done
         echo "routing: ${ROUTING:-off}"
         ;;
       tokens|fail)
@@ -3818,7 +4787,7 @@ Task: $tid")
         ;;
       report)
         active_id >/dev/null
-        idleflow_rt routereport "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$(native_path "$ACTIVE/run.json")"
+        idleflow_rt routereport "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$(native_path "$ACTIVE/run.json")" "$(harness)"
         ;;
       learn)
         id="$(active_id)"
@@ -3852,24 +4821,104 @@ Task: $tid")
         fi
         case "$risk" in high) ;; *) risk=low;; esac
         route="$(idleflow_rt routemap get "$(native_path "$ROUTING_PLUGIN_MAP")" "$pmn" "$kind" "$risk")" || exit 1
-        model="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
+        tier="${route%% *}"; effort="${route#* }"; effort="${effort%% *}"
         pin=""
-        if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then model="${!m}"; pin=" (pinned by $m)"; fi; fi
+        if [ -n "$a" ]; then m="MODEL_$(agent_key "$a")"; if [ -n "${!m:-}" ]; then tier="$(models_rt tier "${!m}")" || exit 1; pin=" (pinned by $m)"; fi; fi
+        model="$(model_for "$tier")" || exit 1
         if [ -z "$inrun" ]; then
-          printf 'kind: %s\nrisk: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$model$pin" "$effort"
+          printf 'kind: %s\nrisk: %s\ntier: %s\nmodel: %s\neffort: %s\nspawn: none\n' "$kind" "$risk" "$tier$pin" "$model" "$effort"
           exit 0
         fi
         route_lock; trap 'unlock_dir "$ACTIVE/route.lock"' EXIT
         n="$(idleflow_rt get "$ACTIVE/run.json" spawn_count 2>/dev/null || true)"; case "$n" in ""|null) n=0;; esac
         n=$((n + 1))
         idleflow_rt set "$ACTIVE/run.json" spawn_count "$n"
-        idleflow_rt set "$ACTIVE/run.json" "spawns.$n" "{\"agent\": $(json_str "${a:-}"), \"kind\": $(json_str "$kind"), \"risk\": \"$risk\", \"task\": $(json_str "$tid"), \"model\": \"$model\", \"effort\": \"$effort\", \"tokens\": null, \"outcome\": \"pass\"}"
+        idleflow_rt set "$ACTIVE/run.json" "spawns.$n" "{\"agent\": $(json_str "${a:-}"), \"kind\": $(json_str "$kind"), \"risk\": \"$risk\", \"task\": $(json_str "$tid"), \"tier\": \"$tier\", \"model\": $(json_str "$model"), \"effort\": \"$effort\", \"tokens\": null, \"outcome\": \"pass\"}"
         echo "kind: $kind"
         echo "risk: $risk"
-        echo "model: $model$pin"
+        echo "tier: $tier$pin"
+        echo "model: $model"
         echo "effort: $effort"
         echo "spawn: $n"
         ;;
+    esac
+    ;;
+  models)
+    case "${1:-}" in
+      "")
+        echo "harness: $(harness)"
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      check) models_rt check;;
+      refresh)
+        # the provider's own list of models, read with the human's own key, cached on this machine
+        provider="$(models_rt provider "$(harness)")"
+        case "$provider" in
+          anthropic) var=ANTHROPIC_API_KEY; url="https://api.anthropic.com/v1/models?limit=1000";;
+          openai) var=OPENAI_API_KEY; url="https://api.openai.com/v1/models";;
+          google) var=GEMINI_API_KEY; url="https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";;
+          *) echo "models refresh: $(harness) lists no models; its tiers use the selectors that need no list"; exit 0;;
+        esac
+        [ -n "${!var:-}" ] || { echo "models refresh: set $var to read $provider's list; until then, tiers that need it use their fallbacks"; exit 0; }
+        command -v curl >/dev/null 2>&1 || { echo "models refresh: curl is needed" >&2; exit 1; }
+        tmpd="$(mktemp -d)"; trap 'rm -f "$tmpd/h" "$tmpd/list.json"; rmdir "$tmpd" 2>/dev/null || true' EXIT
+        # the key goes in a header file only this user can read, never on a command line
+        ( umask 077
+          case "$provider" in
+            anthropic) printf 'x-api-key: %s\nanthropic-version: 2023-06-01\n' "${!var}";;
+            openai) printf 'Authorization: Bearer %s\n' "${!var}";;
+            google) printf 'x-goog-api-key: %s\n' "${!var}";;
+          esac > "$tmpd/h" )
+        curl -fsS --max-time 30 -H "@$tmpd/h" -o "$tmpd/list.json" "$url" || { echo "models refresh: $provider's list could not be read" >&2; exit 1; }
+        mkdir -p "$(models_cache_dir)"
+        n="$(idleflow_rt models ingest "$provider" "$(native_path "$tmpd/list.json")" "$(native_path "$(models_cache_dir)/$provider.tsv")")" || exit 1
+        echo "models refresh: $n models from $provider"
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      probe)
+        # asks the harness, once per model, whether this account can use it: down each tier's chain
+        # until one answers, skipping models already answered within the recheck days
+        shift
+        IFS=$'\t' read -ra cmd <<< "$(models_rt probe "$(harness)")"
+        [ "${cmd[0]:-}" != - ] || { echo "models probe: $(harness) has no probe command; it learns from a spawn it refuses (run.sh models unavailable)"; exit 0; }
+        command -v "${cmd[0]}" >/dev/null 2>&1 || { echo "models probe: ${cmd[0]} is not on PATH" >&2; exit 1; }
+        cache="$(native_path "$(models_cache_dir)")"; mkdir -p "$(models_cache_dir)"
+        refused="$(models_rt refused "$(harness)")"
+        tiers_to="$*"; [ -n "$tiers_to" ] || tiers_to="$(models_rt tiers)"
+        for t in $tiers_to; do
+          tier="$(models_rt tier "$t")" || exit 1
+          while read -r m _ state; do
+            [ -n "$m" ] || continue
+            case "$state" in yes) echo "$tier: $m (available)"; break;; no) continue;; esac
+            case "$m" in -*|inherit) continue;; esac
+            run=()
+            for w in "${cmd[@]}"; do case "$w" in "{model}") run+=("$m");; "{prompt}") run+=("Reply with the single word ok.");; *) run+=("$w");; esac; done
+            # a probe that hangs is cut off where timeout exists (macOS has none by default)
+            if command -v timeout >/dev/null 2>&1; then run=(timeout 120 "${run[@]}"); fi
+            if out="$("${run[@]}" 2>&1 < /dev/null)"; then
+              models_mark "$m" yes probe || exit 1
+              echo "$tier: $m (available)"; break
+            # only an answer that says the model is refused counts; a network error, a missing login
+            # or a timeout says nothing about the model, so it is reported and not recorded
+            elif [ "$refused" != - ] && [ -n "$(printf '%s\n' "$out" | grep -Ei -- "$refused" || true)" ]; then
+              models_mark "$m" no probe "$(printf '%s' "$out" | grep -Ei -- "$refused" | tail -1)" || exit 1
+              echo "$tier: $m is not available to this account ($(printf '%s' "$out" | grep -Ei -- "$refused" | tail -1 | cut -c1-120))"
+            else
+              echo "models probe: could not check $m, nothing recorded: $(printf '%s' "$out" | tail -1 | cut -c1-160)" >&2
+              break
+            fi
+          done < <(models_rt candidates "$(harness)" "$tier" "$cache")
+        done
+        models_rt table "$(harness)" "$cache"
+        ;;
+      unavailable|available)
+        # what a spawn showed: the harness refused the model for this account (or took it)
+        m="${2:?model}"; answer=no; [ "$1" = available ] && answer=yes
+        models_mark "$m" "$answer" run "${3:-}" || exit 1
+        models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")"
+        ;;
+      tier) models_rt tier "${2:?a tier or an older model name}";;
+      *) model_for "$1";;
     esac
     ;;
   agent)
@@ -3881,7 +4930,16 @@ Task: $tid")
       echo "agent: idleflow:$a"
       echo "contract: built in"
     fi
-    m="MODEL_$(agent_key "$a")"; echo "model: ${!m:-default}"
+    # the agent's tier: a project's MODEL_<AGENT>, else the model its definition names, as a tier;
+    # either way the model printed is the one that tier is on this harness for this account
+    m="MODEL_$(agent_key "$a")"
+    if [ -n "${!m:-}" ]; then tier="$(models_rt tier "${!m}")" || exit 1; from="$m"
+    else
+      own="$(sed -n 's/^model: *//p' "$HERE/../agents/$a.md" | head -1 | tr -d '\r')"
+      tier="$(models_rt tier "$own")" || exit 1; from="its definition"
+    fi
+    model="$(model_for "$tier")" || exit 1
+    echo "model: $model (tier $tier, from $from)"
     if [ -f "$IDLE/agents/$a.md" ]; then echo "extra: $(native_path "$IDLE/agents/$a.md")"; else echo "extra: none"; fi
     ;;
   custom)
@@ -3980,6 +5038,30 @@ Task: $tid")
     for f in .claude/conventions.md .claude/lessons.md .claude/runs; do [ -e "$REPO/$f" ] && old+=("$f"); done
     if [ "${#old[@]}" -gt 0 ]; then check_line fail layout "files from the old layout: ${old[*]}" "run.sh migrate"; else check_line ok layout "idleflow files are in .idleflow/"; fi
 
+    # model tiers: the models file is valid, each tier resolves on this harness to a model this
+    # account can use, and each pinned agent names a tier
+    if merr="$(models_rt check 2>&1 >/dev/null)"; then
+      if ! mtable="$(models_rt table "$(harness)" "$(native_path "$(models_cache_dir)")" 2>&1)"; then
+        check_line fail models "$(printf '%s' "$mtable" | head -1)" "set IDLEFLOW_HARNESS to a harness config/models.conf names, or add its lines to .idleflow/models.conf"
+        mtable=""
+      fi
+      unresolved="$(printf '%s\n' "$mtable" | grep -e ': unresolved' | paste -sd ';' - | sed 's/;/; /g' || true)"
+      fell="$(printf '%s\n' "$mtable" | grep -e 'passed over' -e 'fell back from' | paste -sd ';' - | sed 's/;/; /g' || true)"
+      unchecked="$(printf '%s\n' "$mtable" | grep -e ', not checked' | sed 's/:.*//' | paste -sd ' ' - || true)"
+      # a newest: selector needs the provider's list; an alias needs the account checked
+      fix=probe; case "$fell" in *"fell back from newest:"*) fix=refresh;; esac
+      if [ -z "$mtable" ]; then :
+      elif [ -n "$unresolved" ]; then check_line fail models "on $(harness), no model this account can use: $unresolved" "run.sh models refresh, or give the tier a fallback in .idleflow/models.conf"
+      elif [ -n "$fell" ]; then check_line warn models "on $(harness), not the first choice: $fell" "run.sh models $fix"
+      else check_line ok models "every tier resolves on $(harness)"; fi
+      if [ -n "$unchecked" ] && [ "$(models_rt probe "$(harness)")" != - ]; then
+        check_line suggest models-probe "not checked against this account yet: $unchecked (one short request per model)" "run.sh models probe"
+      fi
+    else check_line fail models "the models file is not valid: $(printf '%s' "$merr" | head -1)" "fix .idleflow/models.conf"; fi
+    pinned_bad=""
+    for v in $(compgen -v | grep '^MODEL_' || true); do models_rt tier "${!v}" >/dev/null 2>&1 || pinned_bad="$pinned_bad $v=${!v}"; done
+    [ -z "$pinned_bad" ] || check_line warn models-pinned "names no model tier:$pinned_bad" "/idleflow:customize"
+
     if [ "${ROUTING:-off}" = on ]; then
       rpm="$(routing_project_map)"; rarg=-; [ -f "$rpm" ] && rarg="$(native_path "$rpm")"
       if rerr="$(idleflow_rt routemap check "$(native_path "$ROUTING_PLUGIN_MAP")" "$rarg" 2>&1 >/dev/null)"; then check_line ok routing "on; the map is valid"
@@ -4031,11 +5113,24 @@ Task: $tid")
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi
 
     worktrees="$("${G[@]}" worktree list | grep '\[idleflow/' || true)"
+    audit="$(wt_audit)"
     if [ -f "$ACTIVE/run.json" ]; then
       check_line ok run "run $(idleflow_rt get "$ACTIVE/run.json" id) is active (status $(idleflow_rt get "$ACTIVE/run.json" status))"
     elif [ -n "$worktrees" ]; then
-      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')" "run.sh wt rm <task-id> for each"
-    else check_line ok worktrees "none left over"; fi
+      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')(their states are on the worktrees- lines)"
+    elif [ -z "$audit" ]; then check_line ok worktrees "none besides the main checkout"; fi
+    # every worktree of the repo, by what can be done with it
+    wt_lines() { printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; case " $1 " in *" $wt_state "*) printf '%s %s %s; ' "$wt_state" "$wt_br" "$wt_p";; esac; done; }
+    removable="$(wt_lines merged)"
+    [ -z "$removable" ] || check_line warn worktrees-merged "merged and clean: ${removable%; }" "run.sh wt clean"
+    ignoring="$(printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; [ "$wt_state" = ignored ] || continue; printf '%s %s (%s); ' "$wt_br" "$wt_p" "$(wt_ignored "$wt_p" | head -3 | paste -sd, - | sed 's/,/, /g')"; done)"
+    [ -z "$ignoring" ] || check_line warn worktrees-ignored "merged and clean, but removing them deletes the files git ignores in them: ${ignoring%; }" "run.sh wt clean --with-ignored"
+    holding="$(wt_lines "dirty history unpushed")"
+    [ -z "$holding" ] || check_line warn worktrees-held "hold work that is not merged (dirty: uncommitted or hidden changes, or an operation in progress; history: commits only the worktree's own history holds; unpushed: commits on no remote branch), so they stay: ${holding%; }"
+    moved="$(wt_lines moved)"
+    [ -z "$moved" ] || check_line warn worktrees-moved "folder missing or moved, so git cannot reach their work: ${moved%; }; git worktree repair <new path> reconnects a moved one, and git worktree prune forgets one whose folder is deleted"
+    others="$(wt_lines "active new open locked")"
+    [ -z "$others" ] || check_line ok worktrees-other "${others%; }"
 
     if [ -f "$PROJECT_CONF" ]; then
       bad="$(idleflow_load_conf "$REPO" 2>&1 >/dev/null | sed 's/^\[idleflow\] ignored in .idleflow\/idleflow.conf: //' | tr '\n' ';' || true)"
@@ -4057,6 +5152,21 @@ Task: $tid")
       [ -f "$HERE/../agents/$(basename "$f")" ] || check_line warn agents "instructions for unknown agent $(basename "$f" .md)" "rename or delete $f"
     done
 
+    case "$(context_where)" in
+      off) check_line ok context "the context hook is off (context_hook: off)";;
+      *)
+        if ! context_installed; then check_line warn context "the context hook is not installed, so nothing measures how full a session's context is" "run.sh context install"
+        elif ! cmp -s "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; then check_line warn context "the context hook's copy in .idleflow/hooks/ is from another idleflow version" "run.sh context install"
+        else
+          reg=local; idleflow_rt settingshook "$(context_settings local)" has "$CONTEXT_HOOK_CMD" 2>/dev/null || reg=repo
+          if [ "$reg" != "$(context_where)" ]; then check_line warn context "the context hook is registered in the $reg settings, but context_hook says $(context_where)" "run.sh context install"
+          # installed over a day ago and nothing measured since: the hook is not running
+          elif ! compgen -G "$IDLE/context/*.log" >/dev/null && [ $(( $(date +%s) - $(file_mtime "$IDLE/hooks/context.sh") )) -gt 86400 ]; then
+            check_line warn context "installed ($reg) over a day ago, but nothing has been measured, so the hook is not running (is the idleflow plugin installed, and Python or Node on the PATH?)" "/idleflow:context-check"
+          elif cl="$(context_line 2>/dev/null)"; then check_line ok context "installed ($reg); newest measurement: ${cl%%$'\t'*}"
+          else check_line ok context "installed ($reg); no measurement yet, the first comes at the next prompt"; fi
+        fi;;
+    esac
     behind="$(bash "$0" behind 2>/dev/null || true)"
     if [ -n "$behind" ]; then check_line warn sync "this branch is $behind commit(s) behind its upstream: teammates' lessons and settings are missing" "git pull --ff-only"; fi
     people="$({ "${G[@]}" log --format='%ae' 2>/dev/null || true; } | sort -u | grep -c . || true)"
@@ -4125,7 +5235,7 @@ Task: $tid")
     fi
 
     progress="$REPO/$(progress_rel)"
-    if grep -q '^## Milestones' "$REPO/prd.md" 2>/dev/null; then check_line warn milestones "milestones are still in prd.md; progress.md now holds them and prd.md only the product" "move them as procedures/repo-setup.md R2 step 5 says"
+    if grep -q '^## Milestones' "$REPO/$(prd_rel)" 2>/dev/null; then check_line warn milestones "milestones are still in $(prd_rel); $(progress_rel) now holds them and $(prd_rel) only the product" "move them as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ] && ! grep -q '^## Milestones' "$progress"; then check_line warn milestones "$(progress_rel) has no Milestones section, so /idleflow:progress has nothing to count" "add one as procedures/repo-setup.md R2 step 5 says"
     elif [ -f "$progress" ]; then
       # union merge keeps both sides of a conflicting hunk, so two people ticking nearby boxes can leave an item twice
@@ -4136,10 +5246,16 @@ Task: $tid")
 
     if [ "$(conventions_value docs)" = yes ]; then
       gone=()
-      for f in prd.md "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
+      for f in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
       grep -q '<!-- idleflow start -->' "$REPO/CLAUDE.md" 2>/dev/null || gone+=("CLAUDE.md block")
-      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "prd.md, $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
+      if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "$(prd_rel), $(progress_rel), $(index_rel), $(vocabulary_rel) and the CLAUDE.md block are present"; fi
     fi
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's records (run.sh layout)
+    pend="$(layout_pending)"
+    if [ -n "$pend" ]; then check_line warn docs-place "idleflow files still in the places the layout moved them from: $(printf '%s\n' "$pend" | awk '{ printf "%s%s -> %s", (NR > 1 ? ", " : ""), $1, $2 }')" "run.sh layout move (or run.sh layout keep to leave them)"
+    elif [ "$(conventions_value layout)" = old ] && [ -n "$(layout_pending all)" ]; then check_line suggest docs-place "kept in the old places (layout: old); idleflow's docs can still move to $DOCS_DIR/ and its records to .idleflow/" "run.sh layout move"
+    elif [ "$(conventions_value layout)" = old ]; then check_line ok docs-place "kept in the old places (layout: old)"
+    else check_line ok docs-place "docs in $DOCS_DIR/, records in .idleflow/"; fi
 
     # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
     # is checked here; procedures, rules for one area and rules that need a hook take judgement
@@ -4189,7 +5305,7 @@ Task: $tid")
     fi
     ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"
