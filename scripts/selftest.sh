@@ -405,6 +405,11 @@ check "merged file on main"            '[ -f src/code.py ]'
 check "merge takes commits, never uncommitted work" '[ ! -e src/generated.py ] && [ "$(git show HEAD:src/code.py)" = "$(printf "x\ny\nz")" ] && git diff --quiet -- src/code.py && grep -q "not merged: .*src/generated.py" "$scratch/merge.err"'
 check "merge leaves untracked caches out" '[ ! -e .pytest_cache ] && ! git ls-files | has pytest_cache'
 check "merge keeps the human identity" '[ "$(git log -1 --format=%an)" = "Human" ]'
+wh_before="$(cksum < .idleflow/idleflow-work-history.md)"; bash "$RUN" history bad T1 >/dev/null 2>&1; hb_rc=$?
+check "history bad with no reason refuses and writes nothing" '[ "$hb_rc" = 1 ] && [ "$(cksum < .idleflow/idleflow-work-history.md)" = "$wh_before" ]'
+bash "$RUN" history bad T1 "the parser drops the last line" 2>/dev/null; bash "$RUN" history bad T1 "a second finding" 2>/dev/null
+check "history bad keeps each finding on a merged task as its own line, with its merge commit, and a task lookup shows them" 'bash "$RUN" history T1 | has "^- T1 found wrong 1: the parser drops the last line; model [^;]*; at $(git rev-parse --short=12 HEAD) on branch idleflow/$id/T1$" && bash "$RUN" history T1 | has "^- T1 found wrong 2: a second finding; " && [ "$(bash "$RUN" history T1 | grep -c "^## ")" = 1 ]'
+check "merge writes the task's line to the work history, kept out of git by default" 'bash "$RUN" history "$id" T1 | has "^- T1: .*; merged as $(git rev-parse --short=12 HEAD); [0-9]* files*: .*src/code.py" && has -xF "/.idleflow/idleflow-work-history.md" .git/info/exclude && ! git ls-files --error-unmatch .idleflow/idleflow-work-history.md >/dev/null 2>&1'
 bash "$RUN" wt add TL > "$scratch/wl" 2>/dev/null
 check "a task added after a merge branches from it"  '[ "$(bash "$RUN" get tasks.TL.base_sha)" = "$(git rev-parse HEAD)" ] && [ -f "$(cat "$scratch/wl")/src/code.py" ]'
 bash "$RUN" wt rm TL
@@ -439,6 +444,7 @@ check "finish message"                 'echo "$f" | has "finished: done"'
 check "active renamed to id"           '[ ! -e .idleflow/runs/active ] && [ -f ".idleflow/runs/$id/run.json" ]'
 check "log.jsonl appended, compact"    'grep -q "\"id\":\"$id\"" .idleflow/runs/log.jsonl'
 check "status in run.json"             '[ "$(idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ]'
+check "finish ends the run's history section with how it ended, the commit it ran up to and where its records are, and a task id finds its run" 'bash "$RUN" history "$id" | has "^- run: .*; finished .*; done; care [a-z]*; size [a-zA-Z]*; up to commit $(git rev-parse --short=12 HEAD); records .idleflow/runs/$id/$" && bash "$RUN" history T1 | has -x "## $id" && ! bash "$RUN" history T99 2>/dev/null'
 check "wt list works without a run"    'bash "$RUN" wt list | has "idleflow/$id/T2"'
 bash "$RUN" wt rm T1; bash "$RUN" wt rm T2
 check "wt rm works without a run"      '[ ! -d "$wt" ] && [ ! -d "$wt2" ]'
@@ -1320,6 +1326,7 @@ busy_job "$jb"
 nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)"; out="$(bash "$RUN" new after-busy 2>&1)"; rc=$?
 check "new refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$brid" ] && has -F "new: the active run, which a new run would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "new --park <slug>" <<< "$out" && kill -0 "$live" 2>/dev/null'
 nid="$(bash "$RUN" new --park after-busy 2>"$scratch/park.err")"
+check "a parked run stays in the work history as abandoned" 'bash "$RUN" history "$brid" | has "^- run: .*; abandoned; care "'
 if [ -z "$on_windows" ]; then
   check "new --park parks it anyway and ends its job" '[ -n "$nid" ] && [ "$(bash "$RUN" get id)" = "$nid" ] && [ "$(idleflow_rt get ".idleflow/runs/$brid/run.json" status)" = abandoned ] && ! kill -0 "$live" 2>/dev/null'
 else
@@ -1500,6 +1507,7 @@ w1="$(bash "$RUN" wt add T1 2>/dev/null)"
 mkdir -p "$w1/src/sc" && echo a1 > "$w1/src/sa/a.txt" && echo b1 > "$w1/src/sb/b.txt" && echo c1 > "$w1/src/sc/c.txt"
 git -C "$w1" add src && git -C "$w1" -c user.name=t -c user.email=t@t commit -qm "T1: big work"
 bash "$RUN" set tasks.T1.status '"split"'; bash "$RUN" wt rm T1
+check "a task left split keeps its attempt in the work history, with its commit and branch" 'sid="$(bash "$RUN" get id)" && bash "$RUN" history "$sid" T1 | has "^- T1 split: left split; its branch is kept; model [^;]*; at $(git rev-parse --short=12 "idleflow/$sid/T1") on branch idleflow/$sid/T1$"'
 # a group merged meanwhile, so the sub-tasks start from a base the split task never saw
 echo other > src/other.txt && git add src/other.txt && commit -m "a group merged"
 printf '%s\n' '## Tasks' '### T2: part a' 'from: T1' 'owns: [src/sa/**]' '### T3: part b' 'from: T1' 'owns: [src/sb/**]' \
@@ -1800,6 +1808,7 @@ printf 'verdict: reject\nremedy: report\nfinding one\n' > .idleflow/runs/active/
 round_out="$(bash "$RUN" round T10 report 2>&1)"; t10_fix_base="$(git -C "$wr10" rev-parse HEAD)"
 bash "$RUN" round T10 report >/dev/null 2>&1; round_again=$?
 ( cd "$wr10" && echo f10b >> src/t10.py && git add src/t10.py && commit -m "ten, fixed" )
+check "a rejected round stays in the work history with its reviewers and the commit they saw" 'sid="$(bash "$RUN" get id)" && bash "$RUN" history "$sid" T10 | has "^- T10 round 1: rejected by correct (report next): correct: [^;]*; model [^;]*; at ${t10_fix_base:0:12} on branch idleflow/$sid/T10$"'
 check "round counts a fix round once, with the head it starts from and the reviews it answers" 'echo "$round_out" | has -F "round: report for T10, answering: correct" && [ "$round_again" = 5 ] && [ "$(bash "$RUN" get tasks.T10.fixes)" = 1 ] && [ "$(bash "$RUN" get tasks.T10.fix_base)" = "$t10_fix_base" ] && [ "$(bash "$RUN" get tasks.T10.round.kind)" = report ] && ! bash "$RUN" round T2 report 2>/dev/null && ! bash "$RUN" round T10 nonsense 2>/dev/null'
 # T12 used its one retry, and the re-review rejected it again with new findings
 wr12="$(bash "$RUN" wt add T12 2>/dev/null)"; ( cd "$wr12" && echo f12 > src/t12.py && git add src/t12.py && commit -m "twelve" )
@@ -2779,6 +2788,24 @@ lc="$(mktemp -d)"
 ( cd "$lc" && git init -q && mkdir -p .idleflow idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && echo old > prd.md && echo new > idleflow-docs/prd.md && git add -A && commit -m two )
 lcm="$(cd "$lc" && bash "$RUN" layout move 2>&1)"; lcm_rc=$?
 check "two copies of a moved file are reported and the move refuses them" '(cd "$lc" && bash "$RUN" doctor 2>/dev/null) | has "^warn docs-place: .*prd.md -> idleflow-docs/prd.md" && [ "$lcm_rc" = 1 ] && echo "$lcm" | has -F "both prd.md and idleflow-docs/prd.md exist" && [ -f "$lc/prd.md" ]'
+echo "--- the work history, shared with the team, outlives the run folders it was told to remove"
+wh="$(mktemp -d)"
+( cd "$wh" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init &&
+  mkdir -p .idleflow && printf 'history_in: repo\nrun_records: remove\n' > .idleflow/conventions.md &&
+  printf '.idleflow/runs/\n' >> .git/info/exclude && git add .idleflow/conventions.md && commit -m conventions &&
+  hid="$(bash "$RUN" new history-a 2>/dev/null)" && hw="$(bash "$RUN" wt add T1 HEAD 2>/dev/null)" &&
+  ( cd "$hw" && echo b > b.txt && git add b.txt && commit -m "T1: b" ) && bash "$RUN" approved T1 >/dev/null &&
+  bash "$RUN" merge T1 >/dev/null && bash "$RUN" wt rm T1 && bash "$RUN" finish "done" >/dev/null &&
+  echo "$hid" > "$wh/.hid" && bash "$RUN" new history-b > "$wh/.bid" 2>/dev/null && bash "$RUN" finish needs-human >/dev/null &&
+  { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept"; true; } &&
+  mkdir -p docs/sessions && echo note > docs/sessions/s_0002.md && git add docs/sessions/s_0002.md && commit -m "hand-written note" &&
+  bash "$RUN" new history-c > "$wh/.cid" 2>/dev/null && { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept2"; true; } &&
+  printf '# Session\nby: Claude Code session, t\n' > docs/sessions/s_0001.md && git add docs/sessions/s_0001.md && commit -m "session note" && bash "$RUN" new history-d >/dev/null 2>&1 ) > "$scratch/wh.out" 2>&1
+hid="$(cat "$wh/.hid" 2>/dev/null)"; bid="$(cat "$wh/.bid" 2>/dev/null)"; cid="$(cat "$wh/.cid" 2>/dev/null)"
+check "remove keeps a done run's folder until a session note endsession wrote has handed it off, never for a note written by hand" '[ -f "$wh/.kept" ] && [ -f "$wh/.kept2" ] && [ ! -d "$wh/.idleflow/runs/$hid" ]'
+check "remove keeps the folder of a run that stopped before done, so it can be resumed" '[ -n "$bid" ] && [ -f "$wh/.idleflow/runs/$bid/run.json" ] && (cd "$wh" && bash "$RUN" history "$bid") | has "; needs-human; .*records .idleflow/runs/$bid/$"'
+check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
+check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
 echo "--- context use: measured by a hook in idleflow repos only"
 cx="$(mktemp -d)"; cxh="$(mktemp -d)"
 mkdir -p "$cxh/.claude/plugins"

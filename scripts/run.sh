@@ -124,6 +124,10 @@
 #                                            still running, renames active/ to <id>/, then logs the run to
 #                                            .idleflow/runs/log.jsonl; exit 1, still active, when it cannot move
 #   run.sh loc                            -> prints hand-written code lines in the repo (DIFF_EXCLUDE applied)
+#   run.sh history [<run-id>] [<task-id>] -> the work history (.idleflow/idleflow-work-history.md): its path, a run's
+#                                            section, or a task's lines (merge writes a task's line, a rejected round,
+#                                            a task left split or blocked and a parked run their own, finish the run's end)
+#   run.sh history bad <task-id> <why>    -> records a merged task found wrong afterwards (a finding after merge, a revert)
 #   run.sh lessons [<path>...] [--words <word>...] -> the lessons that apply (every lesson when given no path and no word): `<line>: <lesson line>`, most seen first;
 #                                            a lesson whose scope globs match a path or whose scope or text holds a word,
 #                                            and every lesson with no scope (it applies everywhere)
@@ -1744,6 +1748,134 @@ context_line() { # context_line [<session id>] -> prints "<log line>\t<own|newes
   printf '%s\t%s\n' "$(tail -n 1 "$f" | tr -d '\r')" "$which"
 }
 
+# The work history (.idleflow/idleflow-work-history.md): one section per run and a line per merged task,
+# written as tasks merge and runs finish, so what a run or task id did can be looked up after its
+# worktree, branch and run folder are gone. `history_in:` in conventions says whether it is committed
+# (repo) or kept on this machine (local, the default: listed in the clone's exclude file).
+history_file() { echo "$IDLE/idleflow-work-history.md"; }
+history_local() { [ "$(conventions_value history_in)" != repo ]; }
+history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+# the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
+# tracked file idleflow changes between the commits that record it
+HISTORY_OUT=':(top,exclude).idleflow/idleflow-work-history.md'
+history_ready() {
+  local f x; f="$(history_file)"; x="$(exclude_file)"
+  mkdir -p "$IDLE"
+  [ -f "$f" ] || printf '%s\n\n%s\n' "# idleflow work history" "One section per run, a line per task it merged. Written by idleflow as tasks merge and runs finish; look an id up with run.sh history <id>." > "$f"
+  if history_local; then add_ignore "$x" "/.idleflow/idleflow-work-history.md" >/dev/null
+  elif [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "/.idleflow/idleflow-work-history.md" >/dev/null; then
+    # switched to repo: idleflow's own exclude line goes, so the history can be committed
+    { grep -vxF -- "/.idleflow/idleflow-work-history.md" "$x" || true; } > "$x.$$.tmp"; mv "$x.$$.tmp" "$x"
+  fi
+  return 0
+}
+# shared with the team (history_in: repo): the history is committed alone, so it reaches every clone;
+# says why when it cannot be
+history_commit() { # history_commit <run id>
+  local hf=".idleflow/idleflow-work-history.md"
+  ! history_local || return 0
+  [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "work history: a merge is in progress, so $hf was not committed; commit it by hand" >&2; return 1; }
+  if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
+    echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2; return 1
+  fi
+  if ! "${G[@]}" add -- "$hf" || ! { "${G[@]}" diff --cached --quiet -- "$hf" || gcommit -m "chore: work history of run $1" -- "$hf"; }; then
+    echo "work history: $hf could not be committed; commit it by hand" >&2; return 1
+  fi
+}
+# a line of the run's section is replaced (its key matched at the start), or added at the section's end;
+# the section is added when missing
+history_put() { # history_put <run id> <line key, e.g. "- run:"> <line>
+  local f tmp i=0 rc; f="$(history_file)"; history_ready
+  [ -n "$3" ] || { echo "work history: nothing to write for $2" >&2; return 1; }
+  # one writer at a time: each write reads the whole file and renames a new one over it
+  until lock_dir "$f.lock"; do i=$((i + 1)); [ "$i" -lt 200 ] || { echo "work history: $f.lock stayed taken" >&2; return 1; }; sleep 0.05; done
+  tmp="$f.$$.tmp"
+  RID="$1" KEY="$2" LINE="$3" awk '
+    function flush() { if (insec && !done) { print ENVIRON["LINE"]; done = 1 } }
+    /^## / { flush(); insec = ($2 == ENVIRON["RID"]) }
+    insec && index($0, ENVIRON["KEY"]) == 1 && !done { print ENVIRON["LINE"]; done = 1; next }
+    insec && /^$/ { flush() }
+    { print }
+    END {
+      if (insec) flush()
+      if (!done) { print ""; print "## " ENVIRON["RID"]; print ENVIRON["LINE"] }
+    }' "$f" > "$tmp" && mv "$tmp" "$f"; rc=$?
+  unlock_dir "$f.lock"
+  return "$rc"
+}
+# the run line: when it started and ended, how, its care mode and size, the commit it ran up to,
+# and where its records are
+history_run_line() { # history_run_line <run.json> <status or empty while running>
+  local j="$1" st="$2" slug started finished care size head where
+  slug="$(idleflow_rt get "$j" slug 2>/dev/null || true)"
+  started="$(idleflow_rt get "$j" started 2>/dev/null || true)"
+  care="$(idleflow_rt get "$j" care 2>/dev/null || true)"; case "$care" in ""|null) care=normal;; esac
+  size="$(idleflow_rt get "$j" size 2>/dev/null || true)"; case "$size" in ""|null) size=unsized;; esac
+  if [ -z "$st" ]; then
+    printf -- '- run: %s; started %s; in progress; care %s; size %s' "$(history_text "$slug")" "$started" "$care" "$size"
+    return
+  fi
+  finished="$(idleflow_rt get "$j" finished 2>/dev/null || true)"
+  head="$("${G[@]}" rev-parse --short=12 HEAD 2>/dev/null || echo none)"
+  if [ "$(conventions_value run_records)" = remove ] && [ "$st" = "done" ]; then where="removed once the session that ran it is handed off"
+  else where=".idleflow/runs/$(idleflow_rt get "$j" id)/"; fi
+  case "$finished" in ""|null) finished="";; *) finished="finished $finished; ";; esac
+  printf -- '- run: %s; started %s; %s%s; care %s; size %s; up to commit %s; records %s' \
+    "$(history_text "$slug")" "$started" "$finished" "$st" "$care" "$size" "$head" "$where"
+}
+# The UTC time (as run.json's `finished` writes it) after which a finished run has not been handed off:
+# the commit time of the newest session note, or with none the start of today, as /idleflow:endsession
+# chooses which runs its handoff covers
+handoff_cutoff() {
+  local note t
+  # only notes endsession wrote count, as endsession itself counts them
+  note="$( ( cd "$REPO/$(sessions_rel)" 2>/dev/null && find . -maxdepth 2 -name 's_*.md' -type f -exec grep -l 'by: Claude Code session' {} + 2>/dev/null ) | sed 's|^\./||' | LC_ALL=C sort | tail -1 || true)"
+  t=""; [ -z "$note" ] || t="$("${G[@]}" log -1 --format=%ct -- "$(sessions_rel)/$note" 2>/dev/null || true)"
+  # with none, the start of today in local time
+  [ -n "$t" ] || t="$(date -d 'today 00:00' +%s 2>/dev/null || date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%F) 00:00:00" +%s 2>/dev/null || true)"
+  [ -n "$t" ] || return 0
+  date -u -d "@$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true
+}
+# a line for work that went wrong, kept for accountability: which task, what was wrong, the commit
+# and branch that held it, and the model the plan gave the task
+history_bad_line() { # history_bad_line <task id> <label> <what was wrong> [<commit>]
+  local tid="$1" model sha="${4:-}"
+  model="$(plan_field "$tid" model)"; model="${model%% *}"; [ -n "$model" ] || model=default
+  [ -n "$sha" ] || sha="$("${G[@]}" rev-parse -q --verify "refs/heads/idleflow/$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)/$tid^{commit}" 2>/dev/null || true)"
+  printf -- '- %s %s: %s; model %s; at %s' "$tid" "$2" "$(history_text "$3")" "$model" "${sha:+${sha:0:12} on branch idleflow/$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)/$tid}"
+  [ -n "$sha" ] || printf 'no commit'
+}
+# the first findings of a task's rejecting reviews, as one short text
+history_findings() { # history_findings <task id> <kinds>
+  local k f out=""
+  for k in $2; do
+    f="$(sed -n 's/^### //p' "$ACTIVE/review/$1-$k.md" 2>/dev/null | head -2 | sed 's/ \{2,\}.*//' | paste -sd, - | sed 's/,/, /g')"
+    # kinds are kept apart by " | ", so the "; " between the line's fields stays unambiguous
+    out="$out${out:+ | }$k: ${f:-no finding headings}"
+  done
+  printf '%s' "$out"
+}
+# a merged task's line: what it delivers, its model, its merge commit, the files it changed and
+# its reviews' verdicts, with how many earlier rounds each reviewer had
+history_task_line() { # history_task_line <task id> (right after its merge commit)
+  local tid="$1" title model sha files n shown more reviews="" k f v r
+  title="$(history_text "$(plan_title "$tid")")"; [ -n "$title" ] || title="task $tid"
+  model="$(plan_field "$tid" model)"; model="${model%% *}"; [ -n "$model" ] || model=default
+  sha="$("${G[@]}" rev-parse --short=12 HEAD)"
+  files="$("${G[@]}" -c core.quotepath=off diff --name-only --no-renames HEAD^1 HEAD 2>/dev/null || true)"
+  n="$(printf '%s\n' "$files" | grep -c . || true)"
+  shown="$(printf '%s\n' "$files" | grep . | head -8 | paste -sd, - | sed 's/,/, /g')"
+  more=""; [ "$n" -le 8 ] || more=" and $((n - 8)) more"
+  for k in correct conform design api security ux; do
+    f="$ACTIVE/review/$tid-$k.md"; [ -f "$f" ] || continue
+    v="$(sed -n 's/^verdict: *//p' "$f" | head -1 | tr -d '\r' | sed 's/ *$//')"
+    r="$(find "$ACTIVE/review" -name "$tid-$k.[0-9]*.md" 2>/dev/null | grep -c . || true)"
+    reviews="$reviews${reviews:+, }$k ${v:-none}"; [ "$r" = 0 ] || reviews="$reviews after $r earlier round$([ "$r" = 1 ] || echo s)"
+  done
+  printf -- '- %s: %s; model %s; merged as %s; %s file%s: %s%s; reviews: %s' \
+    "$tid" "$title" "$model" "$sha" "$n" "$([ "$n" = 1 ] || echo s)" "${shown:-none}" "$more" "${reviews:-none}"
+}
+
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
 # so nothing about the tooling reaches a committed file unasked.
 ignore_file() {
@@ -1878,6 +2010,7 @@ park_active() { # park_active <what to say first> [<anyway> [<how to park anyway
   move_active "$RUNS/$old" "parking the unfinished run" || exit 1
   if [ -f "$RUNS/$old/run.json" ]; then
     idleflow_rt set "$RUNS/$old/run.json" status '"abandoned"' || true
+    if history_put "$old" "- run:" "$(history_run_line "$RUNS/$old/run.json" abandoned)"; then history_commit "$old" || true; fi
   fi
   echo "parked unfinished run as .idleflow/runs/$old" >&2
 }
@@ -2289,6 +2422,23 @@ case "$cmd" in
     mkdir -p "$RUNS"
     park_active "new: the active run, which a new run would park," "$park" "If that run is over (where ps cannot tell whose a pid is, as on Git Bash), park it anyway: bash \"$0\" new --park <slug>"
     mkdir -p "$ACTIVE"/{tasks,debate,review}
+    # run_records: remove, the human's choice: the folders of runs that finished done go once the next
+    # run starts (their work history lines stay). Kept: a run that stopped before done, for resume, and
+    # a run the next handoff has not read yet: /idleflow:endsession reads the after-merge findings and
+    # task reports of every run finished after the newest session note (with none, of every run
+    # finished today), so those folders wait for the first new run after a handoff.
+    if [ "$(conventions_value run_records)" = remove ]; then
+      # with no cutoff (no date tool understood), every run counts as not handed off and is kept
+      handoff_cut="$(handoff_cutoff || true)"
+      for d in "$RUNS"/*/; do
+        d="${d%/}"; if [ "$d" = "$ACTIVE" ] || [ ! -f "$d/run.json" ]; then continue; fi
+        [ "$(idleflow_rt get "$d/run.json" id 2>/dev/null || true)" = "$(basename "$d")" ] || continue
+        [ "$(idleflow_rt get "$d/run.json" status 2>/dev/null || true)" = "done" ] || continue
+        fin="$(idleflow_rt get "$d/run.json" finished 2>/dev/null || true)"
+        if [ -z "$handoff_cut" ] || [ -z "$fin" ] || [ "$fin" = null ] || [[ "$fin" > "$handoff_cut" ]]; then continue; fi
+        rm -rf -- "$d"
+      done
+    fi
     # Both work on an unborn branch (fresh `git init`, no commits yet): base falls back to HEAD, sha to "".
     base="$("${G[@]}" symbolic-ref --short -q HEAD || echo HEAD)"
     base_sha="$("${G[@]}" rev-parse -q --verify HEAD 2>/dev/null || true)"
@@ -2367,6 +2517,13 @@ JSON
         ;;
       rm)
         tid="${1:?task-id}"; check_task_id "$tid"; p="$(wt_path "$tid")"
+        # a task taken apart or stopped keeps its attempt on record; its branch stays
+        if [ -f "$ACTIVE/run.json" ]; then
+          st="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)"
+          case "$st" in split|blocked|partial|failed)
+            history_put "$(active_id)" "- $tid $st:" "$(history_bad_line "$tid" "$st" "left $st; its branch is kept")" || true;;
+          esac
+        fi
         # the task's jobs go with its worktree
         for jd in "$ACTIVE/tasks/$tid/jobs"/*/; do [ -d "$jd" ] && stop_job "${jd%/}"; done
         if [ -d "$p" ]; then
@@ -2580,7 +2737,7 @@ JSON
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
-    [ -z "$("${G[@]}" status --porcelain --untracked-files=no)" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
     blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
     idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
@@ -2996,6 +3153,10 @@ JSON
     else
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.fixes" 1; idleflow_rt inc "$ACTIVE/run.json" fixes 1
     fi
+    # the attempt the reviews rejected stays on record, with what they found and the commit they saw
+    nr="$(( $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || echo 0) + $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || echo 0) ))"
+    history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
+      echo "round: $tid's rejected attempt could not be written to the work history" >&2
     echo "round: $kind for $tid, answering: ${rej% }"
     ;;
   rereview)
@@ -3220,6 +3381,10 @@ Task: $tid")
     fi
     if "${G[@]}" ${IDENTITY[@]+"${IDENTITY[@]}"} merge --no-ff --no-log -q "${merge_msg[@]}" "$br"; then
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_merge" "$(date +%s)"
+      idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.merge_sha" "\"$("${G[@]}" rev-parse HEAD)\""
+      # the work history keeps the task after its worktree, branch and run folder are gone
+      { history_put "$id" "- run:" "$(history_run_line "$ACTIVE/run.json" "")" && history_put "$id" "- $tid:" "$(history_task_line "$tid")"; } ||
+        echo "merge $tid: merged, but its line in the work history could not be written" >&2
       echo "merged $tid"
     elif [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ]; then
       "${G[@]}" merge --abort || true
@@ -3589,7 +3754,37 @@ Task: $tid")
       echo "finish: run $id moved to $(native_path "$RUNS/$id"), but recording its end failed; set its status there and add its line to $(native_path "$RUNS/log.jsonl") by hand" >&2
       exit 1
     fi
+    if history_put "$id" "- run:" "$(history_run_line "$RUNS/$id/run.json" "$status")"; then history_commit "$id" || true
+    else echo "finish: run $id finished, but its work history line could not be written" >&2; fi
     echo "run $id finished: $status"
+    ;;
+  history)
+    # what a run or task did, from the work history: a run id prints its section, a task id (with or
+    # without its run id) its lines, merged or rejected, under each run that had a task by that id
+    f="$(history_file)"
+    [ "${1:-}" = bad ] || [ -f "$f" ] || { echo "history: no work history yet ($(native_path "$f"))"; exit 0; }
+    case "${1:-}" in
+      "") native_path "$f";;
+      bad)
+        # work found wrong after it merged (a finding after merge, a revert): kept against the task
+        tid="${2:-}"; why="${3:-}"
+        if [ -z "$tid" ] || [ -z "$why" ]; then echo "usage: run.sh history bad <task-id> <what was wrong>" >&2; exit 1; fi
+        check_task_id "$tid"; id="$(active_id)"
+        sha="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.merge_sha" 2>/dev/null || true)"; case "$sha" in null) sha="";; esac
+        # each finding is its own line, numbered within the run, so a later one never replaces an earlier
+        nb="$(RID="$id" PRE="- $tid found wrong " awk '/^## / { insec = ($2 == ENVIRON["RID"]); next } insec && index($0, ENVIRON["PRE"]) == 1 { n++ } END { print n + 0 }' "$(history_file)" 2>/dev/null || echo 0)"
+        nb=$((nb + 1))
+        history_put "$id" "- $tid found wrong $nb:" "$(history_bad_line "$tid" "found wrong $nb" "$why" "$sha")"
+        ;;
+      *)
+        found="$(RID="${2:+$1}" TID="${2:-$1}" awk '
+          /^## / { sec = $2; head = $0; inrun = (ENVIRON["RID"] == "" || sec == ENVIRON["RID"]); whole = (sec == ENVIRON["TID"]); if (whole) print head; next }
+          whole && $0 != "" { print; next }
+          inrun && (index($0, "- " ENVIRON["TID"] ":") == 1 || index($0, "- " ENVIRON["TID"] " ") == 1) { if (shown != sec) print head; shown = sec; print }' "$f")"
+        [ -n "$found" ] || { echo "history: nothing for ${2:+$1 }${2:-$1}" >&2; exit 1; }
+        printf '%s\n' "$found"
+        ;;
+    esac
     ;;
   ui)
     # `yes <file>` when the repo has a UI, the file that shows it; `no` otherwise. Read-only.
@@ -4137,7 +4332,7 @@ Task: $tid")
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
         if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
         if [ "$gb" = "$head" ]; then
-          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no)" ]; then
+          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
           fi
           dir="$REPO"

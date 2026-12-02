@@ -109,6 +109,8 @@ debt_file: .idleflow/debt.md
 learning_log: idleflow-docs/learning.md
 shared_files: none
 generated_docs: unset
+history_in: unset
+run_records: unset
 
 - `prd_file`, `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`,
   `debt_file`, `learning_log`: relative paths inside the repo. The debt file holds what a quick or `care: blitz`
@@ -131,6 +133,17 @@ generated_docs: unset
   `per-person` (`<person>/s_0001.md`: each human numbers their own folder, so nothing collides; the
   folder is the GitHub login, or `git config idleflow.person <name>` to name it), or `numbered`
   (`s_0001.md`, ...; two writers can pick the same number).
+- `history_in`: where the work history (`.idleflow/idleflow-work-history.md`, one section per run and a
+  line per merged task, kept after worktrees, branches and run folders are gone; `run.sh history <id>`)
+  lives: `repo` commits it when each run finishes or is parked, so every clone and teammate has it; `local` keeps it
+  in this clone only (listed in `.git/info/exclude`). Unset means `local`.
+- `run_records`: what happens to the folder of a run that finished `done` under `.idleflow/runs/` (its
+  plan, reviews, gate results, decisions and reports): `keep` leaves it there as the run's archive, and
+  the work history names it with the commit the run ran up to; `remove` deletes it when the next run
+  starts, once the session that ran it was handed off (`/idleflow:endsession` reads its findings first),
+  leaving only the history's lines and git's own history of the code; the retro then has no earlier
+  runs to compare, so its suggestions and lessons that need a signal in two runs stop. A run that
+  stopped before `done` keeps its folder either way, since resume goes on from it. Unset means `keep`.
 - `shared_files`: space-separated paths every task may add its own lines to, such as `CHANGELOG.md`
   or an index the repo's checks require a row in for each new file. No task owns them, they merge by
   union, and a task changes only the lines it adds.
