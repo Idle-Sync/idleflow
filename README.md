@@ -5,6 +5,7 @@ A Claude Code plugin that turns "fix this" or "build this" into a bounded pipeli
 ```
 issue ─► explore (Sonnet) ─► classify size, risk, new dependency (Haiku) ─► plan (Fable)
       ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (Opus×2) ─► plan revised (Fable)
+      ─► the plan explained in plain English; the human says build it, change it or stop (plan_review)
       ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (Sonnet / Opus)
       ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (Sonnet)
       ─► review: correctness (Opus) + conformance (Sonnet), per task
@@ -136,6 +137,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Plan context | Sonnet explores, Fable plans from `context.md` | `agents/explorer.md`, `agents/planner.md` |
 | Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
+| Plan review | once the plan is locked, before any worktree, the human reads the planner's plain-English brief: what will change, what is not being done, what was decided for them, risks, size and time, and what happens next. `ask` offers Build it, Change something (up to two revisions, the brief shown again after each) or Stop; `auto` shows it and builds, as every run with no human present or under `autopilot` does; under `pair` it is the plan's checkpoint | `plan_review:` in conventions, "Brief for the human" in `templates/plan.md`, step 4 of `commands/feature.md` |
 | Sizing | Haiku reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
 | Fan-out | ≤4 implementers, partitioned by file globs, Sonnet default / Opus when plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
 | Diff gate | 1500 code lines per task (+300 slack); `.md`, `.txt`, lockfiles, generated excluded | `DIFF_LIMIT`, `DIFF_SLACK`, `DIFF_EXCLUDE` |

@@ -131,6 +131,7 @@ language: auto
 tone: plain
 explain: unset
 asking: normal
+plan_review: ask
 report: builder
 learning: off
 
@@ -143,9 +144,14 @@ explained, and "why?" answered in depth), `standard` (the rules alone, as idlefl
 often a run stops for the human, `pair` (after each step), `normal` (at the big decisions) or
 `autopilot` (only before a risky or irreversible step; it takes its own recommendation everywhere
 else and lists those choices at the end). A missing line means `normal`; a run can be given another
-mode for itself alone. `report`: who reads the reports, `builder` (tasks, files, tests and commands)
-or `manager` (what changed for end users, what is left, risk, time and cost, with the commands in a
-closing section). `learning`: `off`, `teach` (novice explanations and a learning note per run in the
+mode for itself alone. `plan_review`: what a run does once the plan is locked, before anything is
+built. `ask` (the default, also when the line is missing) shows the plan's brief in plain English
+(what will change, what is left out, what was decided for the human, risks, size and what comes
+next) and asks Build it, Change something or Stop; `auto` shows the brief and starts building, as a
+run with no human present or under `autopilot` always does; under `pair` the brief is always asked
+about. `report`: who reads the reports, `builder` (tasks, files, tests and commands) or `manager`
+(what changed for end users, what is left, risk, time and cost, with the commands in a closing
+section). `learning`: `off`, `teach` (novice explanations and a learning note per run in the
 learning log) or `shadow` (idleflow plans, explains and reviews; the human writes the code);
 `procedures/learning.md` has the steps. Internal ids (T2, R3, C1) are never shown on their own in any
 tone.

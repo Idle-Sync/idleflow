@@ -5,6 +5,21 @@ size: S | M | L
 greenfield: false
 issue: <link or one-line reference>
 
+## Brief for the human
+<The plan in plain English for someone who has not read the rest of it, rewritten from the plan as it stands on every write and revision. No task id on its own, no file list, no term the human would not use. Six parts, in this order, each a bold label followed by its lines; a part with nothing in it says `none`.>
+
+**What will change:** <one line per task, the change as the human will notice it once it is built>
+
+**What is not being done:** <each item of "Not doing" and each cut the debate accepted, with its reason>
+
+**Decisions taken for you:** <each default the plan uses for an open question, each red-team point the plan adjudicated, and each point deferred to the human, with what the plan does until it is answered>
+
+**Risks:** <each risk, and how the plan handles it>
+
+**Size and time:** <the estimated lines and minutes for the whole plan, the number of groups, and whether any work waits on outside evidence such as a CI job or a deploy>
+
+**What happens next:** <the groups in order, the reviews each task gets, the merge, and when the human is next asked something>
+
 ## Goal
 <Two sentences: the observable change, and what "done" means.>
 
