@@ -1742,7 +1742,15 @@ check "the promotion the doctor suggests runs: promote takes the care in force w
 prm_low="$(cd "$cr" && bash "$RUN" promote blitz 2>&1)"; prm_low_rc=$?
 check "promote refuses a care below the conventions' care, and one not on the ladder" '[ "$prm_low_rc" = 1 ] && echo "$prm_low" | has -F "blitz is below it" && ! (cd "$cr" && bash "$RUN" promote fast 2>/dev/null)'
 iss="$(cd "$cr" && bash "$RUN" promote normal)"
-check "promote writes the issue: the bar from the lowest care built under, the runs below the target with their files, the open debt, and the care as no task of the plan" 'f="$cr/.idleflow/runs/active/issue.md"; [ "$iss" = "$(native "$f")" ] && has -x "# Promote this project to care: normal" "$f" && has -x -- "- run r1 (care blitz, done): a.txt" "$f" && has -x -- "- run r3 (care mvp, needs-human): files git cannot tell" "$f" && has -x -- "- run r4 (care blitz, done): d.txt" "$f" && ! has -F "run r2 " "$f" && ! has -F "run r0 " "$f" && has -x -- "- No test for the export — where: a.txt" "$f" && ! has -F "an example" "$f" && has -F "main user flows" "$f" && has -F "Edge-case tests" "$f" && ! has -F "A test for every rule" "$f" && tail -n 1 "$f" | has -F "Not a task of the plan: once every task has merged, the run itself sets \`care: normal\` in \`.idleflow/conventions.md\`." && [ "$(cd "$cr" && bash "$RUN" get promote)" = normal ]'
+pif="$cr/.idleflow/runs/active/issue.md"; cp "$pif" "$scratch/promote-issue.md" 2>/dev/null; pf0=$fails
+check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(native "$pif")" ] && has -x "# Promote this project to care: normal" "$pif"'
+check "the promotion issue lists the runs below the target with their files, and no run at or above it" 'has -x -- "- run r1 (care blitz, done): a.txt" "$pif" && has -x -- "- run r3 (care mvp, needs-human): files git cannot tell" "$pif" && has -x -- "- run r4 (care blitz, done): d.txt" "$pif" && ! has -F "run r2 " "$pif" && ! has -F "run r0 " "$pif"'
+check "the promotion issue names the open debt and leaves out a fenced or commented heading" 'has -x -- "- No test for the export — where: a.txt" "$pif" && ! has -F "an example" "$pif"'
+check "the promotion issue holds the bar from the lowest care built under up to the target, and no higher" 'has -F "main user flows" "$pif" && has -F "Edge-case tests" "$pif" && ! has -F "A test for every rule" "$pif"'
+check "the promotion issue ends with the care as no task of the plan" 'tail -n 1 "$pif" | has -F "Not a task of the plan: once every task has merged, the run itself sets \`care: normal\` in \`.idleflow/conventions.md\`."'
+check "promote records its target in run.json" '[ "$(cd "$cr" && bash "$RUN" get promote)" = normal ]'
+# a failure above shows the issue as written, every byte visible, so a platform difference names itself
+[ "$fails" = "$pf0" ] || { echo "        the promotion issue:"; cat -vet "$scratch/promote-issue.md" | head -40 | sed "s/^/          /"; }
 (cd "$cr" && bash "$RUN" modes --care normal >/dev/null 2>&1 && bash "$RUN" finish "done" >/dev/null 2>&1)
 doc="$(cd "$cr" && bash "$RUN" doctor 2>/dev/null)"
 (cd "$cr" && bash "$RUN" new again >/dev/null 2>&1)
