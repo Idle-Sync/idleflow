@@ -127,6 +127,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Size of a change is unchecked | A diff gate sends oversized tasks to an auditor that accepts, splits or rejects |
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
 | Status lives in people's heads | Milestones as checkboxes in `progress.md`, `/idleflow:progress`, session handoffs, docs grounded against the code |
+| Disk fills up with build output and caches; parallel builds run out of memory | `/idleflow:doctor` and `/idleflow:endsession` report each checkout's size and how much of it git ignores, its largest ignored folders, free disk space, the package and build caches the repo's tools share, and memory per parallel task (`run.sh space`). They offer to delete only folders a tool marks as rebuilt (a cache with `CACHEDIR.TAG`, a Python environment, an installed `node_modules`), each with what it frees and what the next build costs, and to lower `MAX_IMPLEMENTERS` when the machine's memory gives each task under 1 GB; nothing is deleted without a yes |
 | Settings differ from human to human | `/idleflow:customize` per repo, shared through git; `/idleflow:doctor` checks setup and updates |
 | Every request runs at one model and effort | With `ROUTING=on`, each agent and each of your messages runs at the model and effort its kind of work and its risk need, from a committed map that learns from the project's own evidence (Claude Code 2.1.332 or later for your messages) |
 

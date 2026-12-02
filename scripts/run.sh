@@ -30,6 +30,12 @@
 #   run.sh wt clean [--with-ignored]      -> removes the merged ones that hold nothing uncommitted (branches stay), with
 #                                            --with-ignored also those holding ignored files, which go with them; names
 #                                            every other with why it stays
+#   run.sh space                          -> doctor lines on disk and memory: each checkout's size and how much of it git
+#                                            ignores, its ignored folders of 50 MB or more, the drive's free space, the
+#                                            shared caches the repo's tools use, memory per parallel task; a folder a
+#                                            tool marks as rebuilt (CACHEDIR.TAG, pyvenv.cfg, node_modules) is a `suggest`
+#   run.sh space drop <folder>            -> removes one such folder with git clean -X (only what git ignores), refusing
+#                                            any other folder, one with tracked files, and a checkout an active run uses
 #   run.sh own <task-id> '<globs json>'   -> registers file ownership for the guard hook
 #   run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
@@ -888,6 +894,115 @@ wt_audit() {
         ;;
     esac
   done < <("${G[@]}" worktree list --porcelain; echo)
+}
+
+# --- Disk and memory (run.sh space) ---
+# Sizes are du's KB, read as kibibytes, and shown in MB or GB.
+human_kb() { awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1f GB", k / 1048576; else if (k >= 1024) printf "%d MB", k / 1024; else printf "%d KB", k }'; }
+du_kb() { du -sk -- "$@" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }'; }
+# Each folder or file git ignores at the top of a checkout's ignored tree, with its size:
+# <KB>\t<path relative to the checkout>, largest first. git also lists what lies inside an ignored
+# folder that ignores its own contents (a folder holding a .gitignore of *, as Python environments
+# and tool caches make), so an entry inside an earlier folder entry is left out, and every byte is
+# counted once. One du measures them all. idleflow's own marker folder is left out.
+ignored_sizes() { # ignored_sizes <checkout>
+  local list
+  list="$(cd "$1" && wg . ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null \
+    | tr '\0' '\n' | LC_ALL=C sort | awk 'NF && $0 != ".idleflow-run/" { for (i = 1; i <= n; i++) if (index($0, top[i]) == 1) next; if ($0 ~ /\/$/) top[++n] = $0; print }')" || true
+  # with nothing listed, xargs would still run du once, on the whole folder
+  [ -n "$list" ] || return 0
+  ( cd "$1" && printf '%s\n' "$list" | tr '\n' '\0' | xargs -0 du -sk -- 2>/dev/null | awk -F'\t' '{ p = $2; sub(/\/$/, "", p); print $1 "\t" p }' ) \
+    | sort -rn || true
+}
+# What made an ignored folder, when the tool that made it marks it as something it builds again:
+# a cache (CACHEDIR.TAG, which cargo's target/ and other build caches carry), a Python environment
+# (pyvenv.cfg), or a package manager's install (node_modules with the manager's own record). Any
+# other folder git ignores may hold the only copy of something (local data, settings, secrets), so
+# it is reported and never offered for deletion.
+regenerable() { # regenerable <folder>: prints what made it, or nothing
+  if [ -f "$1/CACHEDIR.TAG" ] && [ "$(head -c 43 "$1/CACHEDIR.TAG" 2>/dev/null)" = "Signature: 8a477f597d28d172789f06886806bc55" ]; then echo "a build cache (it carries CACHEDIR.TAG)"
+  elif [ -f "$1/pyvenv.cfg" ]; then echo "a Python environment"
+  elif [ "${1##*/}" = node_modules ] && { [ -f "$1/.package-lock.json" ] || [ -f "$1/.modules.yaml" ] || [ -f "$1/.yarn-state.yml" ] || [ -f "$1/.yarn-integrity" ]; }; then echo "installed packages"
+  fi
+}
+# The run that uses a checkout, empty when none: one active in the checkout itself, or, for a task
+# worktree, the active run of the checkout `wt add` recorded for it. A task worktree may be on a
+# detached HEAD (and is, mid-rebase), so it counts as that run's unless its branch is another run's;
+# a record left from an older run then only refuses a deletion, the safe side. A run may live in
+# any linked worktree, so each checkout is asked, not only this one.
+checkout_run() { # checkout_run <checkout>
+  local top rc id br
+  if [ -f "$1/.idleflow/runs/active/run.json" ]; then idleflow_rt get "$1/.idleflow/runs/active/run.json" id 2>/dev/null || echo "?"; return 0; fi
+  top="$(wg "$1" rev-parse --show-toplevel 2>/dev/null || true)"
+  rc="$("${G[@]}" config --local --get "idleflow.worktree.$top.checkout" 2>/dev/null || true)"
+  [ -n "$rc" ] && [ -f "$rc/.idleflow/runs/active/run.json" ] || return 0
+  id="$(idleflow_rt get "$rc/.idleflow/runs/active/run.json" id 2>/dev/null || true)"
+  br="$(wg "$1" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  case "$br" in "idleflow/$id/"*) echo "$id";; idleflow/*/*) ;; *) echo "${id:-?}";; esac
+  return 0
+}
+# The checkouts of the repo, one per line: <state>\t<path>. The repo's main checkout is `main`; the
+# one run.sh runs from, when it is a linked worktree, `this`; the rest carry their wt_audit state.
+space_checkouts() {
+  local l first
+  first="$("${G[@]}" worktree list --porcelain | sed -n '1s/^worktree //p')"
+  [ -n "$first" ] && [ -d "$first" ] && printf 'main\t%s\n' "$first"
+  if [ "$(cd "$REPO" && pwd -P)" != "$(cd "$first" 2>/dev/null && pwd -P)" ]; then printf 'this\t%s\n' "$REPO"; fi
+  wt_audit | while IFS= read -r l; do
+    [ -n "$l" ] || continue; wt_split "$l"
+    case "$wt_state" in moved|locked) continue;; esac
+    [ -d "$wt_p" ] && printf '%s\t%s\n' "$wt_state" "$wt_p"
+  done
+  return 0
+}
+# The shared caches the repo's package managers and build tools use, one per line: <what>\t<folder>.
+# Each is named only when the repo has that tool's manifest or lock file and the folder exists.
+# The tools are asked from idleflow's own temp folder, so no setting the repo commits (a pinned
+# package manager, a toolchain a go.mod names, a yarnPath script) runs or downloads anything, and
+# with no terminal to prompt on.
+ask_tool() {
+  local d; d="$(user_tmp 2>/dev/null)" && [ -n "$d" ] || return 0
+  ( cd "$d" && GOTOOLCHAIN=local COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_STRICT=0 "$@" < /dev/null 2>/dev/null ) || true
+}
+space_caches() {
+  local files c
+  files="$("${G[@]}" ls-files 2>/dev/null || true)"
+  has_file() { printf '%s\n' "$files" | grep -E "(^|/)($1)\$" >/dev/null; }
+  {
+    if has_file 'Cargo\.toml'; then
+      [ -z "${CARGO_TARGET_DIR:-}" ] || printf 'cargo shared target folder (CARGO_TARGET_DIR)\t%s\n' "$CARGO_TARGET_DIR"
+      printf 'cargo downloads\t%s\n' "${CARGO_HOME:-$HOME/.cargo}/registry"
+    fi
+    if has_file 'package-lock\.json' && command -v npm >/dev/null 2>&1; then printf 'npm cache\t%s\n' "$(ask_tool npm config get cache)"; fi
+    if has_file 'pnpm-lock\.yaml' && command -v pnpm >/dev/null 2>&1; then printf 'pnpm store\t%s\n' "$(ask_tool pnpm store path)"; fi
+    if has_file 'yarn\.lock' && command -v yarn >/dev/null 2>&1; then printf 'yarn cache\t%s\n' "$(ask_tool yarn cache dir)"; fi
+    if has_file 'uv\.lock' && command -v uv >/dev/null 2>&1; then printf 'uv cache\t%s\n' "$(ask_tool uv cache dir)"
+    elif has_file 'requirements[^/]*\.txt|pyproject\.toml|setup\.py' && command -v pip3 >/dev/null 2>&1; then printf 'pip cache\t%s\n' "$(ask_tool pip3 cache dir)"; fi
+    if has_file 'go\.sum' && command -v go >/dev/null 2>&1; then printf 'go modules\t%s\n' "$(ask_tool go env GOMODCACHE)"; fi
+    if has_file 'build\.gradle(\.kts)?|settings\.gradle(\.kts)?'; then printf 'gradle caches\t%s\n' "${GRADLE_USER_HOME:-$HOME/.gradle}/caches"; fi
+  } | while IFS=$'\t' read -r c f; do [ -n "$f" ] && [ -d "$f" ] && printf '%s\t%s\n' "$c" "$f"; done
+  return 0
+}
+# <total KB> <available KB> of memory: /proc/meminfo (Linux, Git Bash), else sysctl and vm_stat (macOS)
+mem_kb() {
+  local t
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { if (a == "") a = f; print t + 0, a + 0 }' /proc/meminfo
+  elif t="$(sysctl -n hw.memsize 2>/dev/null)" && command -v vm_stat >/dev/null 2>&1; then
+    vm_stat | awk -v t="$t" '/page size of/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) ps = $i }
+      /^Pages (free|inactive|speculative):/ { v = $NF; sub(/\.$/, "", v); n += v }
+      END { print int(t / 1024), int(n * ps / 1024) }'
+  else echo "0 0"; fi
+}
+cpu_count() { getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1; }
+# The checkout a path is inside: the deepest of the repo's checkouts that holds it.
+checkout_of() { # checkout_of <absolute physical path>
+  local l p best=""
+  while IFS= read -r l; do
+    case "$l" in "worktree "*) p="${l#worktree }"; [ -d "$p" ] || continue; p="$(cd "$p" && pwd -P)"
+      case "$1/" in "$p"/*) [ "${#p}" -le "${#best}" ] || best="$p";; esac;; esac
+  done < <("${G[@]}" worktree list --porcelain)
+  echo "$best"
 }
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
@@ -4153,6 +4268,76 @@ Task: $tid")
     latest="$(newest_release)"
     if [ -n "$latest" ] && version_newer "$(plugin_version)" "$latest"; then
       echo "idleflow $latest is available (installed $(plugin_version)). Update between sessions: $UPDATE_CMD, then restart Claude Code."
+    fi
+    ;;
+  space)
+    # Where the disk and memory go, as doctor lines: each checkout and what of it git ignores, the
+    # largest ignored folders, the drive's free space, the shared caches the repo's tools use, and
+    # memory against the parallel tasks. It deletes nothing; `space drop` removes one folder a tool
+    # marked as rebuilt (regenerable), and only when asked.
+    if [ "${1:-}" = drop ]; then
+      p="${2:?usage: run.sh space drop <folder>}"
+      [ -d "$p" ] || { echo "space drop: no folder $p" >&2; exit 1; }
+      abs="$(cd "$p" && pwd -P)"; co="$(checkout_of "$abs")"
+      if [ -z "$co" ] || [ "$abs" = "$co" ]; then echo "space drop: $p is not a folder inside a checkout of this repo" >&2; exit 1; fi
+      rel="${abs#"$co"/}"
+      wg "$co" check-ignore -q -- "$rel/" || { echo "space drop: git does not ignore $rel, so it is part of the repo's files" >&2; exit 1; }
+      [ -z "$(wg "$co" --literal-pathspecs ls-files -- "$rel" | head -1)" ] || { echo "space drop: $rel holds tracked files" >&2; exit 1; }
+      what="$(regenerable "$abs")"
+      [ -n "$what" ] || { echo "space drop: nothing marks $rel as something a tool builds again, so it may hold the only copy of its files; delete it by hand if you are sure" >&2; exit 1; }
+      aid="$(checkout_run "$co")"
+      [ -z "$aid" ] || { echo "space drop: run $aid is active and uses $(native_path "$co"); drop it after the run" >&2; exit 1; }
+      before="$(du_kb "$abs")"
+      # git clean -X removes only what git ignores, so nothing tracked or merely untracked goes with it;
+      # the path is literal, so a name holding a glob character matches no other folder
+      wg "$co" --literal-pathspecs clean -f -d -X -q -- "$rel/" || { echo "space drop: git clean failed in $(native_path "$co")" >&2; exit 1; }
+      if [ -d "$abs" ]; then
+        after="$(du_kb "$abs")"
+        echo "space drop: freed $(human_kb $((before - after))), but $(human_kb "$after") is left at $(native_path "$abs") that git clean does not remove (a repository inside it, or files it may not delete)" >&2
+        exit 1
+      fi
+      echo "space drop: removed $what at $(native_path "$abs"), $(human_kb "$before") freed"
+      exit 0
+    fi
+    [ "$#" = 0 ] || { echo "usage: run.sh space [drop <folder>]" >&2; exit 2; }
+    while IFS=$'\t' read -r st co; do
+      [ -n "$co" ] || continue
+      aid="$(checkout_run "$co")"
+      sizes="$(ignored_sizes "$co")"
+      ign="$(printf '%s\n' "$sizes" | awk -F'\t' '{ s += $1 } END { print s + 0 }')"
+      check_line ok "space checkout" "$(native_path "$co") ($st): $(human_kb "$(du_kb "$co")") on disk, $(human_kb "$ign") of it files git ignores"
+      # the folders of 50 MB or more; those a tool marks as rebuilt are offered, unless a run uses the checkout
+      printf '%s\n' "$sizes" | awk -F'\t' '$1 >= 51200' | while IFS=$'\t' read -r kb rel; do
+        f="$co/$rel"; what=""; [ -d "$f" ] && what="$(regenerable "$f")"
+        if [ -n "$what" ] && [ -z "$aid" ]; then
+          printf -v q '%q' "$(native_path "$f")"
+          check_line suggest "space drop" "$(native_path "$f"): $(human_kb "$kb"), $what; deleting it frees that, and the next build or install in that checkout starts from scratch and takes longer" "run.sh space drop $q"
+        else
+          check_line ok "space folder" "$(native_path "$f"): $(human_kb "$kb")${what:+, $what (in use by run $aid)}"
+        fi
+      done
+    done < <(space_checkouts)
+    read -r dtotal dfree < <(df -Pk "$REPO" 2>/dev/null | awk 'NR == 2 { print $2, $4 }') || true
+    if [ -n "${dtotal:-}" ] && [ "$dtotal" -gt 0 ]; then
+      pct=$(( dfree * 100 / dtotal ))
+      line="$(human_kb "$dfree") free of $(human_kb "$dtotal") ($pct%) on the drive that holds the repo"
+      # under a tenth of the drive, or under 2 GB: a build or an install may fail for want of space
+      if [ "$pct" -lt 10 ] || [ "$dfree" -lt 2097152 ]; then check_line warn "space drive" "$line"; else check_line ok "space drive" "$line"; fi
+    fi
+    while IFS=$'\t' read -r what f; do
+      [ -n "$f" ] && check_line ok "space cache" "$what, $(native_path "$f"): $(human_kb "$(du_kb "$f")"), shared by every checkout"
+    done < <(space_caches)
+    read -r mtotal mavail < <(mem_kb) || true
+    if [ "${mtotal:-0}" -gt 0 ]; then
+      n="${MAX_IMPLEMENTERS:-4}"; share=$(( mtotal / n ))
+      check_line ok "space memory" "$(human_kb "$mavail") free now of $(human_kb "$mtotal"), $(cpu_count) CPUs; MAX_IMPLEMENTERS=$n parallel tasks get at most $(human_kb "$share") each"
+      # Judged on the machine's whole memory, not what is free this moment: the setting is shared
+      # through git, so one busy moment must not lower it. Under 1 GB a task, one compiler, bundler
+      # or test run commonly needs more than its share, so parallel builds swap or fail.
+      if [ "$share" -lt 1048576 ] && [ "$n" -gt 1 ]; then
+        k=$(( mtotal / 1048576 )); [ "$k" -ge 1 ] || k=1
+        if [ "$k" -lt "$n" ]; then check_line suggest "space parallel" "this machine's $(human_kb "$mtotal") of memory gives $n parallel tasks under 1 GB each; MAX_IMPLEMENTERS=$k gives each about 1 GB, and a run with more tasks takes longer. The setting is shared through git, so it applies to every teammate" "run.sh custom set MAX_IMPLEMENTERS $k"; fi
+      fi
     fi
     ;;
   doctor)
