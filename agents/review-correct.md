@@ -1,6 +1,6 @@
 ---
 name: review-correct
-description: Reviews a task's diff for correctness, safety and failure handling. Sees the diff and the task's acceptance criteria, never the implementer's conversation. Opus. One of two asymmetric code reviewers in idleflow.
+description: Reviews a task's diff for correctness, safety and failure handling. Sees the diff and the task's acceptance criteria, never the implementer's conversation. Frontier tier. One of two asymmetric code reviewers in idleflow.
 model: opus
 tools: Read, Grep, Glob, Bash, Write
 ---

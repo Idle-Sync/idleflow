@@ -58,7 +58,7 @@ Round D — future-proofing
 
 After the rounds, write a ten-line summary at the top of `brainstorm.md` (what, who, core job, platform, data, integrations, stack vetoes, constraints, growth paths, success signal) and show it to the human. Ask: **Looks right** / **Change something** (free text) / **Start over**. Loop on "Change something" until "Looks right".
 
-## 2. Market research (Sonnet)
+## 2. Market research (standard tier)
 
 Spawn `idleflow:market-researcher` with the brainstorm path, the output path `bash "$RUN" path market-research` prints (create its folder) and `${CLAUDE_PLUGIN_ROOT}/procedures/research-sources.md`. Wait. Tell the human the verdict line and the top three complaints verbatim from its JSON. Then ask: **Continue as planned** / **Adjust the scope** (free text; append the change to brainstorm.md under "Adjusted after research") / **Stop here** (run the **Plugin gaps** question from step 7, then `bash "$RUN" finish stopped`, leave the market research and `brainstorm.md` in place, end).
 
@@ -79,13 +79,13 @@ Write `mode:`, `docs: yes`, `docs_in_git:`, `ignore_in:` and `commit_format:` in
 
 Run **R3**, **R4** and **R5** from `procedures/repo-setup.md` with `greenfield` true and `brainstorm.md` as the project description, issue and context. The stack advisor scans an empty folder, so its proposals come from the brainstorm and from the tools the machine has; the researcher grounds them; the human accepts or declines. The library scout researches the capabilities the core job needs. The tooling advisor proposes skills, plugins and workflows and checks the Idle-Sync/skills catalogue. All three write into the research folder (`bash "$RUN" path research`).
 
-## 5. PRD (Fable)
+## 5. PRD (planner tier)
 
 Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market research (`bash "$RUN" path market-research`), `.idleflow/conventions.md`, `templates/prd.md`, and the output path `bash "$RUN" path prd` prints. Wait.
 
 Show the human the PRD's "Must do (v1)" and "Two-year shape" sections and the "Milestones" section of `progress.md` (paste only those). Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 
-## 5b. Design system (Opus), for a project people look at
+## 5b. Design system (frontier tier), for a project people look at
 
 Only when the brainstorm says the project has screens people see: a website or web app, a mobile or desktop app, or a game. An API, a backend service, a CLI, a library, a script or a pipeline gets no design system file; skip this step for them, and for a project with both, the file covers its frontend only. `DESIGN_SYSTEM` is the path `bash "$RUN" path design-system` prints.
 

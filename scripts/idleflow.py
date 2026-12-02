@@ -22,11 +22,15 @@ Subcommands:
   outside <globs-json>                    NUL-separated paths on stdin; prints those no glob covers
   port-free <port>                        exit 0 when nothing on this machine listens on the TCP port, else 1
   routemap check <plugin-map> <project-map|->              validate the routing map in use; prints map: <path>, ok
-  routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<model> <effort>[ pinned]"
+  routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<tier> <effort>[ pinned]"
   routelearn <plugin-map> <project-map> <log> <run.json> <run-id> <date> <raise-after> <lower-after>
                                           append the run's evidence to the routing log, move routes, print moves
   routereport <plugin-map> <project-map|-> <run.json>     per-kind spawns, routes, tokens; cost and saved %
-  routeweights <plugin-map>               "<model> <weight>" per model, weakest first
+  routeweights <plugin-map>               "<tier> <weight> <Claude Code model>" per tier, weakest first
+  models check|tiers|tier|provider|resolve|table <models.conf> <project models.conf|-> ...
+                                          model tiers and what each resolves to on a harness (cmd_models)
+  models ingest <provider> <json> <out.tsv>  a provider's model list as "<id>\t<date>" lines
+  models candidates|probe|refused|mark ... what a tier may be, how to check one, what a refusal says, the answer
   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
 """
 import json
@@ -1060,14 +1064,392 @@ def cmd_clip(n, text):
     print(text if len(text) <= n else text[: n - 3] + "...")
 
 
+# --- model tiers ------------------------------------------------------------
+# config/models.conf names the tiers idleflow asks for, weakest first, and how each harness turns a
+# tier into a model when idleflow runs: a chain of selectors, tried in order, so a new model reaches
+# idleflow through the harness's own alias or the provider's list, not through a release of
+# idleflow. A project's .idleflow/models.conf changes single lines of it. Same in idleflow.js.
+
+MODEL_WORD = re.compile(r"^[a-z][a-z0-9.-]*$")
+# a model id starts with a letter or digit, so none can pass for an option on a command line
+SELECTOR = re.compile(r"^(alias:[A-Za-z0-9][A-Za-z0-9._-]*|newest:[A-Za-z0-9*][A-Za-z0-9.*_-]*|id:[A-Za-z0-9][A-Za-z0-9._:/@-]*|inherit)$")
+MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]*$")
+MODELS_DEFAULT = {"tiers": ["fast", "standard", "frontier", "planner"],
+                  "older": {"haiku": "fast", "sonnet": "standard", "opus": "frontier", "fable": "planner"}}
+
+
+def models_parse(path, into, errors, plugin=True):
+    """Reads one models file into the dict into (tiers, older, provider, select, probe, recheck); a
+    later file replaces what an earlier one set, line by line. A probe line runs a command, so only
+    the plugin's file may hold one."""
+    try:
+        lines = route_text_lines(path)
+    except OSError:
+        errors.append("models %s: cannot read it" % path)
+        return
+    for n, line in enumerate(lines, 1):
+        words = route_words(line)
+        if not words:
+            continue
+        where = "models %s line %d: " % (path, n)
+        head = words[0]
+        if head == "tiers":
+            tiers = words[1:]
+            bad = [t for t in tiers if not MODEL_WORD.match(t)]
+            if not tiers or bad or len(set(tiers)) != len(tiers):
+                errors.append(where + "expected tiers <tier> ..., each a distinct lower-case word")
+            else:
+                into["tiers"] = tiers
+        elif head == "older":
+            if len(words) != 3 or not MODEL_WORD.match(words[1]):
+                errors.append(where + "expected older <name> <tier>")
+            else:
+                into["older"][words[1]] = words[2]
+        elif head == "provider":
+            if len(words) != 3:
+                errors.append(where + "expected provider <harness> <provider|->")
+            else:
+                into["provider"][words[1]] = words[2]
+        elif head == "probe":
+            if not plugin:
+                errors.append(where + "probe lines belong in the plugin's models file only")
+            elif len(words) < 3 or "{model}" not in words[2:]:
+                errors.append(where + "expected probe <harness> <command> ... {model} ... [{prompt}]")
+            else:
+                into["probe"][words[1]] = words[2:]
+        elif head == "refused":
+            if not plugin:
+                errors.append(where + "refused lines belong in the plugin's models file only")
+            elif len(words) < 3:
+                errors.append(where + "expected refused <harness> <pattern>")
+            else:
+                # an extended regular expression run.sh matches the probe's output with (grep -Ei)
+                into["refused"][words[1]] = " ".join(words[2:])
+        elif head == "recheck":
+            if len(words) != 2 or not re.match(r"^[1-9][0-9]*$", words[1]):
+                errors.append(where + "expected recheck <days, a whole number above 0>")
+            else:
+                into["recheck"] = int(words[1])
+        elif len(words) == 3 and MODEL_WORD.match(head):
+            chain = words[2].split("|")
+            bad = [s for s in chain if not SELECTOR.match(s)]
+            if bad:
+                errors.append(where + "unknown selector '%s' (alias:<name>, newest:<pattern>, inherit, id:<model>)" % bad[0])
+            else:
+                into["select"][(head, words[1])] = (chain, n, path)
+        else:
+            errors.append(where + "expected tiers, older, provider or <harness> <tier> <selector>[|<selector>...]")
+
+
+def models_load(plugin, project):
+    """The plugin's models file with the project's lines over it, and every error in either."""
+    conf = {"tiers": None, "older": {}, "provider": {}, "select": {}, "probe": {}, "refused": {}, "recheck": 30}
+    errors = []
+    models_parse(plugin, conf, errors)
+    if project != "-" and os.path.isfile(project):
+        models_parse(project, conf, errors, plugin=False)
+    if conf["tiers"] is None:
+        errors.append("models %s: no tiers line" % plugin)
+        conf["tiers"] = list(MODELS_DEFAULT["tiers"])
+    for name, tier in sorted(conf["older"].items()):
+        if tier not in conf["tiers"]:
+            errors.append("models: older name %s means tier %s, which is not a tier (%s)" % (name, tier, " ".join(conf["tiers"])))
+        if name in conf["tiers"]:
+            errors.append("models: %s is both a tier and an older name" % name)
+    harnesses = sorted(set(h for h, _ in conf["select"]))
+    for (harness, tier), (_, n, path) in sorted(conf["select"].items()):
+        if tier not in conf["tiers"]:
+            errors.append("models %s line %d: unknown tier '%s' (tiers: %s)" % (path, n, tier, " ".join(conf["tiers"])))
+    conf["errors"] = errors
+    return conf
+
+
+def models_beside(map_path):
+    """The models file that sits beside a routing map: config/models.conf for the plugin's,
+    .idleflow/models.conf for a project's."""
+    return os.path.join(os.path.dirname(map_path) or ".", "models.conf")
+
+
+def tier_of(conf, name):
+    """The tier a word names (a tier, or an older name of one), or None."""
+    if name in conf["tiers"]:
+        return name
+    return conf["older"].get(name)
+
+
+def version_key(model_id):
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in re.split(r"(\d+)", model_id) if part]
+
+
+def models_newest(cache_dir, provider, pattern):
+    """The newest model id the provider's cached list holds that matches the pattern (* any text):
+    the latest listed date, then the highest version in the id. None when nothing matches."""
+    if not provider or provider == "-" or not cache_dir:
+        return None
+    path = os.path.join(cache_dir, provider + ".tsv")
+    try:
+        lines = route_text_lines(path)
+    except OSError:
+        return None
+    rx = re.compile("^" + ".*".join(re.escape(p) for p in pattern.split("*")) + "$")
+    best = None
+    for line in lines:
+        parts = line.split("\t")
+        if not parts[0] or not rx.match(parts[0]):
+            continue
+        created = parts[1] if len(parts) > 1 else ""
+        key = (created, version_key(parts[0]))
+        if best is None or key > best[0]:
+            best = (key, parts[0])
+    return best[1] if best else None
+
+
+def models_availability(cache_dir, harness):
+    """{model: (yes|no, date, source, reason)} this machine has learned for the harness: by probing
+    it (models probe) or from a spawn it refused (models mark)."""
+    found = {}
+    if not cache_dir:
+        return found
+    try:
+        lines = route_text_lines(os.path.join(cache_dir, harness + ".avail.tsv"))
+    except OSError:
+        return found
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) >= 4 and parts[1] in ("yes", "no"):
+            found[parts[0]] = (parts[1], parts[2], parts[3], parts[4] if len(parts) > 4 else "")
+    return found
+
+
+def models_fresh(record, recheck, today):
+    """Whether an availability record is recent enough to trust (plans change: after recheck days
+    a model is checked again)."""
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", record[1]):
+        return False
+    try:
+        then = datetime.date.fromisoformat(record[1])
+    except ValueError:
+        return False
+    return 0 <= (today - then).days < recheck
+
+
+def models_entry(conf, harness, tier):
+    """The chain a tier uses on a harness: its own line, or, for a tier the harness has no line
+    for (one added later), the line of the nearest weaker tier, else the nearest stronger one."""
+    order = conf["tiers"]
+    if tier not in order:
+        return None
+    i = order.index(tier)
+    for t in [order[i]] + order[i - 1::-1] * (i > 0) + order[i + 1:]:
+        if (harness, t) in conf["select"]:
+            return conf["select"][(harness, t)]
+    return None
+
+
+def models_candidates(conf, harness, tier, cache_dir, today):
+    """[(model, selector, state)] for each selector of the tier's chain that names a model, in
+    order; state is yes or no (checked for this account on this harness, recently), or unchecked."""
+    entry = models_entry(conf, harness, tier)
+    if entry is None:
+        return []
+    known = models_availability(cache_dir, harness)
+    out = []
+    for selector in entry[0]:
+        kind, _, value = selector.partition(":")
+        if kind in ("alias", "id"):
+            model = value
+        elif kind == "inherit":
+            out.append(("inherit", selector, "yes"))
+            continue
+        else:
+            model = models_newest(cache_dir, conf["provider"].get(harness), value)
+            if not model:
+                continue
+        record = known.get(model)
+        state = record[0] if record and models_fresh(record, conf["recheck"], today) else "unchecked"
+        out.append((model, selector, state))
+    return out
+
+
+def models_resolve(conf, harness, tier, cache_dir, today=None):
+    """(model, selector, state, skipped) for the tier on the harness: the first model of its chain not
+    known to be unavailable to this account; skipped names the ones passed over. None when none is left."""
+    today = today or datetime.date.today()
+    skipped = []
+    for model, selector, state in models_candidates(conf, harness, tier, cache_dir, today):
+        if state == "no":
+            skipped.append(model)
+            continue
+        return model, selector, state, skipped
+    return None
+
+
+def models_default_cache():
+    """The cache run.sh keeps the provider lists and availability records in."""
+    base = win_path(os.environ.get("XDG_CACHE_HOME") or "") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "idleflow", "models")
+
+
+def models_line(conf, harness, tier, found):
+    """One line of models table: the tier, its model, where it came from and whether it is known to
+    be available to this account."""
+    chain = models_entry(conf, harness, tier)[0]
+    if found is None:
+        return "%s: unresolved (%s)" % (tier, "|".join(chain))
+    model, selector, state, skipped = found
+    text = "%s: %s from %s, %s" % (tier, model, selector, "available" if state == "yes" else "not checked")
+    if skipped:
+        text += ", passed over %s (not available)" % " ".join(skipped)
+    if selector != chain[0]:
+        text += " (fell back from %s)" % chain[0]
+    return text
+
+
+def models_mark(cache_dir, harness, model, answer, source, date, reason):
+    """Records whether a model is available to this account on the harness, replacing an older record."""
+    if not MODEL_ID.match(model) or answer not in ("yes", "no"):
+        sys.stderr.write("models: mark needs a model id and yes or no\n")
+        sys.exit(2)
+    os.makedirs(cache_dir, exist_ok=True)
+    path = os.path.join(cache_dir, harness + ".avail.tsv")
+    try:
+        lines = [line for line in route_text_lines(path) if line.split("\t")[0] != model]
+    except OSError:
+        lines = []
+    reason = re.sub(r"[\t\r\n]+", " ", reason).strip()[:200]
+    lines.append("\t".join([model, answer, date, source, reason]))
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(sorted(lines)) + "\n")
+    os.replace(tmp, path)
+
+
+def models_require(plugin, project):
+    conf = models_load(plugin, project)
+    if conf["errors"]:
+        for error in conf["errors"]:
+            sys.stderr.write(error + "\n")
+        sys.exit(1)
+    return conf
+
+
+def models_ingest(provider, source, out):
+    """A provider's model list (its API's JSON) as "<id>\\t<date>" lines, the date sortable as text
+    (empty when the list gives none)."""
+    try:
+        with open(source, "rb") as f:
+            data = json.loads(f.read().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        sys.stderr.write("models: %s is not a model list\n" % source)
+        sys.exit(1)
+    items = data.get("data") if isinstance(data, dict) and provider in ("anthropic", "openai") else \
+        data.get("models") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        sys.stderr.write("models: %s holds no list of models\n" % source)
+        sys.exit(1)
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        model_id = item.get("id") if provider != "google" else str(item.get("name") or "").replace("models/", "", 1)
+        if not isinstance(model_id, str) or not MODEL_ID.match(model_id):
+            continue
+        created = item.get("created_at") if provider == "anthropic" else item.get("created") if provider == "openai" else ""
+        if isinstance(created, (int, float)) and not isinstance(created, bool):
+            created = datetime.datetime.fromtimestamp(int(created), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        elif not isinstance(created, str):
+            created = ""
+        rows.append("%s\t%s\n" % (model_id, created))
+    tmp = "%s.%d.tmp" % (out, os.getpid())
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(sorted(rows)))
+    os.replace(tmp, out)
+    print(len(rows))
+
+
+def cmd_models(*args):
+    usage = ("usage: models check <plugin> <project|-> | models tiers <plugin> <project|-> | "
+             "models tier <plugin> <project|-> <name> | models resolve <plugin> <project|-> <harness> <tier> <cache-dir> | "
+             "models table <plugin> <project|-> <harness> <cache-dir> | models provider <plugin> <project|-> <harness> | "
+             "models candidates <plugin> <project|-> <harness> <tier> <cache-dir> | models probe|refused <plugin> <project|-> <harness> | "
+             "models mark <cache-dir> <harness> <model> <yes|no> <source> <date> [reason] | "
+             "models ingest <provider> <json> <out.tsv>\n")
+    if len(args) in (7, 8) and args[0] == "mark":
+        _, cache_dir, harness, model, answer, source, date = args[:7]
+        models_mark(cache_dir, harness, model, answer, source, date, args[7] if len(args) == 8 else "")
+        return
+    if len(args) == 4 and args[0] == "ingest":
+        if args[1] not in ("anthropic", "openai", "google"):
+            sys.stderr.write("models: unknown provider '%s' (anthropic, openai, google)\n" % args[1])
+            sys.exit(2)
+        models_ingest(args[1], args[2], args[3])
+        return
+    if len(args) < 3:
+        sys.stderr.write(usage)
+        sys.exit(2)
+    sub, plugin, project, rest = args[0], args[1], args[2], args[3:]
+    conf = models_require(plugin, project)
+    if sub == "check" and not rest:
+        print("ok")
+    elif sub == "tiers" and not rest:
+        print(" ".join(conf["tiers"]))
+    elif sub == "tier" and len(rest) == 1:
+        tier = tier_of(conf, rest[0])
+        if tier is None:
+            sys.stderr.write("models: unknown tier '%s' (tiers: %s)\n" % (rest[0], " ".join(conf["tiers"])))
+            sys.exit(2)
+        print(tier)
+    elif sub == "provider" and len(rest) == 1:
+        print(conf["provider"].get(rest[0], "-"))
+    elif sub == "resolve" and len(rest) == 3:
+        harness, name, cache_dir = rest
+        tier = tier_of(conf, name)
+        if tier is None:
+            sys.stderr.write("models: unknown tier '%s' (tiers: %s)\n" % (name, " ".join(conf["tiers"])))
+            sys.exit(2)
+        if not any(h == harness for h, _ in conf["select"]):
+            sys.stderr.write("models: no lines for harness '%s'\n" % harness)
+            sys.exit(2)
+        found = models_resolve(conf, harness, tier, cache_dir)
+        if found is None:
+            sys.stderr.write("models: nothing resolves tier %s on %s (%s); run.sh models refresh, or add a fallback\n"
+                             % (tier, harness, "|".join(models_entry(conf, harness, tier)[0])))
+            sys.exit(1)
+        print("%s %s %s %s" % (found[0], tier, found[1], "available" if found[2] == "yes" else "unchecked"))
+    elif sub == "table" and len(rest) == 2:
+        harness, cache_dir = rest
+        if not any(h == harness for h, _ in conf["select"]):
+            sys.stderr.write("models: no lines for harness '%s'\n" % harness)
+            sys.exit(2)
+        for tier in conf["tiers"]:
+            print(models_line(conf, harness, tier, models_resolve(conf, harness, tier, cache_dir)))
+    elif sub == "candidates" and len(rest) == 3:
+        harness, name, cache_dir = rest
+        tier = tier_of(conf, name)
+        if tier is None or models_entry(conf, harness, tier) is None:
+            sys.stderr.write("models: no tier '%s' on harness '%s'\n" % (name, harness))
+            sys.exit(2)
+        for model, selector, state in models_candidates(conf, harness, tier, cache_dir, datetime.date.today()):
+            print("%s %s %s" % (model, selector, state))
+    elif sub == "refused" and len(rest) == 1:
+        print(conf["refused"].get(rest[0], "-"))
+    elif sub == "probe" and len(rest) == 1:
+        print("\t".join(conf["probe"].get(rest[0], ["-"])))
+    else:
+        sys.stderr.write(usage)
+        sys.exit(2)
+
+
 # --- routing ----------------------------------------------------------------
-# The routing map says which model and effort each kind of work runs at. A project's map replaces
-# the plugin's whole; weights (relative prices) come from the plugin's map only. Same in idleflow.js.
+# The routing map says which model tier and effort each kind of work runs at. A project's map
+# replaces the plugin's whole; weights (relative prices) come from the plugin's map only. The tiers
+# are those of the models file beside each map (route_use_models). Same in idleflow.js.
 
 KINDS = ("chat", "search", "check", "mechanical", "research", "write", "build", "plan", "review")
-MODELS = ("haiku", "sonnet", "opus", "fable")
+ROUTE_MODELS = {"tiers": list(MODELS_DEFAULT["tiers"]), "older": dict(MODELS_DEFAULT["older"]),
+                "provider": {}, "select": {}}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-ROUTE_LINE = "<kind> <model>/<effort> <risk model>/<risk effort> [pinned]"
+ROUTE_LINE = "<kind> <tier>/<effort> <risk tier>/<risk effort> [pinned]"
 ROUTE_KIND_LINE = re.compile(r"^([ \t]*[^ \t#]+[ \t]+)([^ \t#]+)([ \t]+)([^ \t#]+)(.*)$")
 EVIDENCE_LINE = re.compile(r"^- ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (pass|fail) spawns=")
 MOVED_LINE = re.compile(r"^- ([^ ]+) moved ([^ ]+) ")
@@ -1089,20 +1471,34 @@ def route_words(line):
     return re.split(r"[ \t]+", content)
 
 
+def route_use_models(plugin_map, project_map):
+    """Loads the tiers the maps are read with, from the models files beside them; returns their errors."""
+    global ROUTE_MODELS
+    project_models = models_beside(project_map) if project_map != "-" else "-"
+    ROUTE_MODELS = models_load(models_beside(plugin_map), project_models)
+    return ROUTE_MODELS["errors"]
+
+
+def tiers():
+    return ROUTE_MODELS["tiers"]
+
+
 def route_parse_route(word):
-    """(model index, effort index), or the reason the word is not a route."""
+    """(tier index, effort index), or the reason the word is not a route. An older model name
+    counts as the tier it means."""
     if word.count("/") != 1:
-        return "route '%s' is not <model>/<effort>" % word
+        return "route '%s' is not <tier>/<effort>" % word
     model, effort = word.split("/")
-    if model not in MODELS:
-        return "unknown model '%s' (models: %s)" % (model, " ".join(MODELS))
+    tier = tier_of(ROUTE_MODELS, model)
+    if tier is None:
+        return "unknown tier '%s' (tiers: %s)" % (model, " ".join(tiers()))
     if effort not in EFFORTS:
         return "unknown effort '%s' (efforts: %s)" % (effort, " ".join(EFFORTS))
-    return (MODELS.index(model), EFFORTS.index(effort))
+    return (tiers().index(tier), EFFORTS.index(effort))
 
 
 def route_name(route):
-    return "%s/%s" % (MODELS[route[0]], EFFORTS[route[1]])
+    return "%s/%s" % (tiers()[route[0]], EFFORTS[route[1]])
 
 
 def route_line_error(words, kinds, weights, part):
@@ -1112,14 +1508,15 @@ def route_line_error(words, kinds, weights, part):
         if part == "map":
             return "weight lines belong in the plugin's map only"
         if len(words) != 3:
-            return "expected weight <model> <whole number above 0>"
-        if words[1] not in MODELS:
-            return "unknown model '%s' (models: %s)" % (words[1], " ".join(MODELS))
+            return "expected weight <tier> <whole number above 0>"
+        tier = tier_of(ROUTE_MODELS, words[1])
+        if tier is None:
+            return "unknown tier '%s' (tiers: %s)" % (words[1], " ".join(tiers()))
         if not re.match(r"^[1-9][0-9]*$", words[2]):
             return "weight '%s' is not a whole number above 0" % words[2]
-        if words[1] in weights:
-            return "weight for %s set twice" % words[1]
-        weights[words[1]] = int(words[2])
+        if tier in weights:
+            return "weight for %s set twice" % tier
+        weights[tier] = int(words[2])
         return None
     if part == "weights":
         return None
@@ -1165,6 +1562,7 @@ def route_parse(path, part):
 def route_load(plugin, project):
     """The map in use (the project's when it exists, else the plugin's), its weights from the
     plugin's map, and every error found in either."""
+    model_errors = route_use_models(plugin, project)
     path = project if project != "-" and os.path.isfile(project) else plugin
     if path == plugin:
         lines, kinds, weights, errors = route_parse(plugin, "plugin")
@@ -1182,10 +1580,24 @@ def route_load(plugin, project):
                 errors.append("routing map %s: missing kind %s" % (path, kind))
     errors.extend(weight_errors)
     if plugin_readable:
-        for model in MODELS:
-            if model not in weights:
-                errors.append("routing map %s: missing weight for %s" % (plugin, model))
+        route_fill_weights(weights, plugin, errors)
+    errors = model_errors + errors
     return {"path": path, "lines": lines, "kinds": kinds, "weights": weights, "errors": errors}
+
+
+def route_fill_weights(weights, plugin, errors):
+    """Gives a tier the map sets no weight for (one added later) the weight of the nearest weaker
+    tier that has one, else of the nearest stronger one."""
+    order = tiers()
+    if not any(t in weights for t in order):
+        errors.append("routing map %s: no weight for any tier (%s)" % (plugin, " ".join(order)))
+        return
+    for i, tier in enumerate(order):
+        if tier in weights:
+            continue
+        near = [t for t in order[i - 1::-1] if t in weights] if i > 0 else []
+        near = near or [t for t in order[i + 1:] if t in weights]
+        weights[tier] = weights[near[0]]
 
 
 def route_require(plugin, project):
@@ -1203,6 +1615,14 @@ def cmd_routemap(*args):
         print("map: %s" % rmap["path"])
         print("ok")
         return
+    if len(args) == 3 and args[0] == "tiers":
+        # the tiers the map in use routes to, weakest first
+        rmap = route_require(args[1], args[2])
+        used = set()
+        for entry in rmap["kinds"].values():
+            used.update((entry["route"][0], entry["risk"][0]))
+        print(" ".join(tiers()[i] for i in sorted(used)))
+        return
     if len(args) != 5 or args[0] != "get":
         sys.stderr.write("usage: routemap check <plugin-map> <project-map|-> | "
                          "routemap get <plugin-map> <project-map|-> <kind> <low|high>\n")
@@ -1216,17 +1636,24 @@ def cmd_routemap(*args):
         sys.exit(2)
     entry = route_require(plugin, project)["kinds"][kind]
     route = entry["risk"] if risk == "high" else entry["route"]
-    print("%s %s%s" % (MODELS[route[0]], EFFORTS[route[1]], " pinned" if entry["pinned"] else ""))
+    print("%s %s%s" % (tiers()[route[0]], EFFORTS[route[1]], " pinned" if entry["pinned"] else ""))
 
 
-def route_tier(model):
-    """Index of the model family a model name belongs to, or None."""
+def route_tier(spawn):
+    """Index of the tier a recorded spawn ran at: its tier, or the tier its model's older name
+    means (a spawn recorded before tiers, or a model id holding a family name); None when unknown."""
+    tier = spawn.get("tier") if isinstance(spawn.get("tier"), str) else None
+    if tier in tiers():
+        return tiers().index(tier)
+    model = spawn.get("model")
     if not isinstance(model, str):
         return None
     name = model.lower()
-    for i, family in enumerate(MODELS):
-        if family in name:
-            return i
+    if tier_of(ROUTE_MODELS, name) is not None:
+        return tiers().index(tier_of(ROUTE_MODELS, name))
+    for older, meant in sorted(ROUTE_MODELS["older"].items()):
+        if older in name and meant in tiers():
+            return tiers().index(meant)
     return None
 
 
@@ -1270,7 +1697,8 @@ def route_spawns_by_kind(run_path, plain_kinds=None):
             sys.exit(1)
         if plain_kinds is not None and (
                 spawn.get("risk") == "high"
-                or "%s/%s" % (spawn.get("model"), spawn.get("effort")) != route_name(plain_kinds[kind]["route"])):
+                or route_tier(spawn) != plain_kinds[kind]["route"][0]
+                or spawn.get("effort") != EFFORTS[plain_kinds[kind]["route"][1]]):
             continue
         group = by_kind.setdefault(kind, {"count": 0, "tokens": 0, "unknown": 0, "failed": False,
                                           "reasons": [], "spawns": []})
@@ -1287,9 +1715,10 @@ def route_spawns_by_kind(run_path, plain_kinds=None):
                 reason = re.sub(r"[\r\n]+", " ", reason).strip(" \t")
                 if reason:
                     group["reasons"].append(reason)
-        model = spawn.get("model") if isinstance(spawn.get("model"), str) else "unknown"
+        tier = route_tier(spawn)
+        name = tiers()[tier] if tier is not None else (spawn.get("model") if isinstance(spawn.get("model"), str) else "unknown")
         effort = spawn.get("effort") if isinstance(spawn.get("effort"), str) else "unknown"
-        group["spawns"].append((model, effort, tokens))
+        group["spawns"].append((name, effort, tokens, tier))
     return by_kind
 
 
@@ -1297,7 +1726,7 @@ def route_raise(route):
     model, effort = route
     if effort < EFFORTS.index("high"):
         return (model, effort + 1)
-    if model < len(MODELS) - 1:
+    if model < len(tiers()) - 1:
         return (model + 1, effort)
     if effort < len(EFFORTS) - 1:
         return (model, effort + 1)
@@ -1441,14 +1870,14 @@ def cmd_routelearn(plugin, project, log, run_path, run_id, date, raise_after, lo
         print(text)
 
 
-def cmd_routereport(plugin, project, run_path):
+def cmd_routereport(plugin, project, run_path, harness="claude"):
     rmap = route_require(plugin, project)
     by_kind = route_spawns_by_kind(run_path)
     if not by_kind:
         print("no routed spawns")
         return
-    # measured against the strongest model there is, so the number does not shift with the map
-    strongest = MODELS[-1]
+    # measured against the strongest tier there is, so the number does not shift with the map
+    strongest = tiers()[-1]
     top_weight = rmap["weights"][strongest]
     units, baseline, counted = 0, 0, 0
     for kind in KINDS:
@@ -1456,15 +1885,14 @@ def cmd_routereport(plugin, project, run_path):
             continue
         group = by_kind[kind]
         routes = []
-        for model, effort, tokens in group["spawns"]:
+        for model, effort, tokens, tier in group["spawns"]:
             name = "%s/%s" % (model, effort)
             if name not in routes:
                 routes.append(name)
-            tier = route_tier(model)
             if tokens is None or tier is None:
                 continue
             counted += 1
-            units += tokens * rmap["weights"][MODELS[tier]]
+            units += tokens * rmap["weights"][tiers()[tier]]
             baseline += tokens * top_weight
         if group["unknown"] == group["count"]:
             tokens = "tokens unknown"
@@ -1478,6 +1906,10 @@ def cmd_routereport(plugin, project, run_path):
     if counted == 0:
         print("saved: unknown (no token counts)")
         return
+    if harness != "claude":
+        # the weights are Claude Code's prices: on another harness a tier's model and price differ
+        print("saved: unknown on %s (the weights are Claude Code prices)" % harness)
+        return
     print("cost: %d units against %d at %s" % (units, baseline, strongest))
     if baseline == 0:
         print("saved: 0%")
@@ -1486,18 +1918,22 @@ def cmd_routereport(plugin, project, run_path):
     print("saved: %d%%" % ((200 * (baseline - units) + baseline) // (2 * baseline)))
 
 
-def cmd_routeweights(plugin):
-    lines, _, weights, errors = route_parse(plugin, "weights")
+def cmd_routeweights(plugin, project="-"):
+    """"<tier> <weight> <Claude Code model>" per tier, weakest first, for the mod that routes the
+    human's own messages, which runs in Claude Code only. The tiers are those of the models files
+    beside the plugin's map and the project's (which need not exist)."""
+    errors = route_use_models(plugin, project)
+    lines, _, weights, more = route_parse(plugin, "weights")
+    errors = errors + more
     if lines is not None:
-        for model in MODELS:
-            if model not in weights:
-                errors.append("routing map %s: missing weight for %s" % (plugin, model))
+        route_fill_weights(weights, plugin, errors)
     if errors:
         for error in errors:
             sys.stderr.write(error + "\n")
         sys.exit(1)
-    for model in MODELS:
-        print("%s %d" % (model, weights[model]))
+    for tier in tiers():
+        found = models_resolve(ROUTE_MODELS, "claude", tier, models_default_cache())
+        print("%s %d %s" % (tier, weights[tier], found[0] if found else "-"))
 
 
 # --- route hint (UserPromptSubmit hook) -------------------------------------
@@ -1645,7 +2081,14 @@ def hint_route(payload, plugin_root):
     entry = rmap["kinds"][kind]
     route = entry["risk"] if risk else entry["route"]
     return {"kind": kind, "risk": "high" if risk else "low", "class": risk or "",
-            "model": MODELS[route[0]], "effort": EFFORTS[route[1]], "pinned": entry["pinned"]}
+            "tier": tiers()[route[0]], "model": hint_model(route[0]), "effort": EFFORTS[route[1]],
+            "pinned": entry["pinned"]}
+
+
+def hint_model(tier_index):
+    """The Claude Code model a tier resolves to (the mod runs in Claude Code only)."""
+    found = models_resolve(ROUTE_MODELS, "claude", tiers()[tier_index], models_default_cache())
+    return found[0] if found else tiers()[tier_index]
 
 
 def cmd_routehint(plugin_root):
@@ -1680,6 +2123,7 @@ def main(argv):
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
         "routeweights": cmd_routeweights, "routehint": cmd_routehint,
+        "models": cmd_models,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)
