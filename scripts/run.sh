@@ -2532,7 +2532,7 @@ JSON
     # A signal that lands while the holders' folders are being changed waits until the change is
     # whole, so a stopped command never leaves a mutex or a holder half written.
     LOCK_SIG=""; LOCK_BUSY_FILES=""
-    # shellcheck disable=SC2317 # called from the traps below
+    # shellcheck disable=SC2317,SC2329 # called from the traps below
     lock_signal() { if [ -n "$LOCK_BUSY_FILES" ]; then LOCK_SIG="$1"; else exit "$1"; fi; }
     lock_sig_check() { LOCK_BUSY_FILES=""; [ -z "$LOCK_SIG" ] || exit "$LOCK_SIG"; }
     trap 'lock_signal 143' TERM; trap 'lock_signal 130' INT; trap 'lock_signal 129' HUP
