@@ -2665,6 +2665,14 @@ check "a CACHEDIR.TAG without its signature marks nothing" '! (cd "$sp" && bash 
 check "space drop takes a folder name literally, so a glob character in it deletes nothing else" '(cd "$sp" && bash "$RUN" space drop "out*" >/dev/null 2>&1) && [ ! -e "$sp/out*" ] && [ -f "$sp/out-data/keep" ]'
 nso="$(cd "$sp" && bash "$RUN" space drop nested 2>&1)"; nsr=$?
 check "space drop says what git clean left, never that it removed it all" '[ "$nsr" = 1 ] && echo "$nso" | has "is left at .*nested that git clean does not remove"'
+tq="$spt0/tool ask"; mkdir -p "$tq/bin" "$tq/repo" "$tq/home/.npm" "$tq/env-cache" "$tq/gp/pkg/mod" && printf '#!/bin/sh\n: > "%s/npm.ran"\n' "$tq" > "$tq/bin/npm" && cp "$tq/bin/npm" "$tq/bin/go" && cp "$tq/bin/npm" "$tq/bin/yarn" && chmod +x "$tq/bin/npm" "$tq/bin/go" "$tq/bin/yarn"
+printf '{}\n' > "$tq/package.json"; printf 'cache=%s/planted\n' "$tq" > "$tq/.npmrc"; mkdir -p "$tq/planted"
+(cd "$tq/repo" && git init -q && echo '{}' > package-lock.json && : > go.sum && git add -A)
+# LOCALAPPDATA empty: under Git Bash the Windows defaults would name the runner's own folders
+mkdir -p "$tq/yg/cache" "$tq/y1"; : > "$tq/repo/yarn.lock"; (cd "$tq/repo" && git add -A)
+tqo="$(cd "$tq/repo" && PATH="$tq/bin:$PATH" HOME="$tq/home" LOCALAPPDATA="" GOMODCACHE="" GOPATH="$tq/gp" npm_config_cache="" NPM_CONFIG_CACHE="" YARN_GLOBAL_FOLDER="$tq/yg" YARN_CACHE_FOLDER="$tq/y1" bash "$RUN" space 2>&1)"
+tqe="$(cd "$tq/repo" && PATH="$tq/bin:$PATH" HOME="$tq/home" LOCALAPPDATA="" GOMODCACHE="" GOPATH="" npm_config_cache="$tq/env-cache" bash "$RUN" space 2>&1)"
+check "the cache folders come from the environment and each tool's default, never by running the tool, so no planted setting above any folder is read" '[ ! -e "$tq/npm.ran" ] && echo "$tqo" | has "^ok space cache: npm cache, .*tool ask/home/\.npm:" && echo "$tqo" | has "^ok space cache: go modules, .*tool ask/gp/pkg/mod:" && echo "$tqo" | has "^ok space cache: yarn cache (Yarn 2 and later), .*tool ask/yg/cache:" && echo "$tqo" | has "^ok space cache: yarn cache, .*tool ask/y1:" && ! echo "$tqo" | has "planted" && echo "$tqe" | has "^ok space cache: npm cache, .*tool ask/env-cache:"'
 check "space names the shared caches the repo's tools use" 'echo "$spo" | has "^ok space cache: cargo downloads, .*cargo-home/registry: .*, shared by every checkout$"'
 dro="$(cd "$sp" && bash "$RUN" space drop target 2>&1)"; drrc=$?
 check "space drop removes a marked folder with git, and says what it freed" '[ "$drrc" = 0 ] && [ ! -e "$sp/target" ] && echo "$dro" | has "^space drop: removed a build cache (it carries CACHEDIR.TAG) at .*target, [0-9]* MB freed$" && [ -f "$sp/.env" ] && [ -f "$sp/src/a.rs" ]'

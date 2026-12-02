@@ -957,29 +957,70 @@ space_checkouts() {
 }
 # The shared caches the repo's package managers and build tools use, one per line: <what>\t<folder>.
 # Each is named only when the repo has that tool's manifest or lock file and the folder exists.
-# The tools are asked from idleflow's own temp folder, so no setting the repo commits (a pinned
-# package manager, a toolchain a go.mod names, a yarnPath script) runs or downloads anything, and
-# with no terminal to prompt on.
-ask_tool() {
-  local d; d="$(user_tmp 2>/dev/null)" && [ -n "$d" ] || return 0
-  ( cd "$d" && GOTOOLCHAIN=local COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_STRICT=0 "$@" < /dev/null 2>/dev/null ) || true
-}
+# The folders come from each tool's own environment variable and its documented default, never by
+# running the tool: a package manager reads settings from the folder it runs in and every folder
+# above it, and a pinned version or plugin there runs code, so no folder is safe to run it from on
+# every machine (the checkout is the repo's, a temp root is shared, and a home folder may sit under
+# a folder other users can write to). A cache moved by a setting in a config file rather than the
+# environment is missed, and the report is smaller for it, never wrong about what it names.
+# A Windows path from the environment (C:\Users\...), as a path Git Bash can use; others unchanged.
+env_path() { case "$1" in [A-Za-z]:[\\/]*) command -v cygpath >/dev/null 2>&1 && cygpath -u "$1" || printf '%s\n' "$1";; *) printf '%s\n' "$1";; esac; }
 space_caches() {
-  local files c
+  local files c f os home="${HOME:-}" xc la
   files="$("${G[@]}" ls-files 2>/dev/null || true)"
   has_file() { printf '%s\n' "$files" | grep -E "(^|/)($1)\$" >/dev/null; }
+  case "$(uname -s 2>/dev/null)" in Darwin) os=mac;; MINGW*|MSYS*|CYGWIN*) os=win;; *) os=unix;; esac
+  xc="${XDG_CACHE_HOME:-$home/.cache}"
+  la=""; [ -z "${LOCALAPPDATA:-}" ] || la="$(env_path "$LOCALAPPDATA")"
   {
     if has_file 'Cargo\.toml'; then
-      [ -z "${CARGO_TARGET_DIR:-}" ] || printf 'cargo shared target folder (CARGO_TARGET_DIR)\t%s\n' "$CARGO_TARGET_DIR"
-      printf 'cargo downloads\t%s\n' "${CARGO_HOME:-$HOME/.cargo}/registry"
+      [ -z "${CARGO_TARGET_DIR:-}" ] || printf 'cargo shared target folder (CARGO_TARGET_DIR)\t%s\n' "$(env_path "$CARGO_TARGET_DIR")"
+      printf 'cargo downloads\t%s\n' "$(env_path "${CARGO_HOME:-$home/.cargo}")/registry"
     fi
-    if has_file 'package-lock\.json' && command -v npm >/dev/null 2>&1; then printf 'npm cache\t%s\n' "$(ask_tool npm config get cache)"; fi
-    if has_file 'pnpm-lock\.yaml' && command -v pnpm >/dev/null 2>&1; then printf 'pnpm store\t%s\n' "$(ask_tool pnpm store path)"; fi
-    if has_file 'yarn\.lock' && command -v yarn >/dev/null 2>&1; then printf 'yarn cache\t%s\n' "$(ask_tool yarn cache dir)"; fi
-    if has_file 'uv\.lock' && command -v uv >/dev/null 2>&1; then printf 'uv cache\t%s\n' "$(ask_tool uv cache dir)"
-    elif has_file 'requirements[^/]*\.txt|pyproject\.toml|setup\.py' && command -v pip3 >/dev/null 2>&1; then printf 'pip cache\t%s\n' "$(ask_tool pip3 cache dir)"; fi
-    if has_file 'go\.sum' && command -v go >/dev/null 2>&1; then printf 'go modules\t%s\n' "$(ask_tool go env GOMODCACHE)"; fi
-    if has_file 'build\.gradle(\.kts)?|settings\.gradle(\.kts)?'; then printf 'gradle caches\t%s\n' "${GRADLE_USER_HOME:-$HOME/.gradle}/caches"; fi
+    if has_file 'package-lock\.json'; then
+      if [ -n "${npm_config_cache:-${NPM_CONFIG_CACHE:-}}" ]; then f="${npm_config_cache:-$NPM_CONFIG_CACHE}"
+      elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/npm-cache"; else f="$home/.npm"; fi
+      printf 'npm cache\t%s\n' "$(env_path "$f")"
+    fi
+    if has_file 'pnpm-lock\.yaml'; then
+      # pnpm's order: its store-dir setting, then PNPM_HOME, then XDG_DATA_HOME, then the OS default
+      f="${pnpm_config_store_dir:-${npm_config_store_dir:-}}"
+      if [ -n "$f" ]; then f="$(env_path "$f")"
+      elif [ -n "${PNPM_HOME:-}" ]; then f="$(env_path "$PNPM_HOME")/store"
+      elif [ -n "${XDG_DATA_HOME:-}" ]; then f="$(env_path "$XDG_DATA_HOME")/pnpm/store"
+      elif [ "$os" = mac ]; then f="$home/Library/pnpm/store"
+      elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/pnpm/store"; else f="$home/.local/share/pnpm/store"; fi
+      printf 'pnpm store\t%s\n' "$f"
+    fi
+    if has_file 'yarn\.lock'; then
+      # Yarn 1 keeps one cache per machine, moved by YARN_CACHE_FOLDER
+      if [ -n "${YARN_CACHE_FOLDER:-}" ]; then f="$(env_path "$YARN_CACHE_FOLDER")"
+      elif [ "$os" = mac ]; then f="$home/Library/Caches/Yarn"; elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/Yarn/Cache"; else f="$xc/yarn"; fi
+      printf 'yarn cache\t%s\n' "$f"
+      # Yarn 2 and later keep a shared cache in their global folder, which YARN_CACHE_FOLDER does not move:
+      # YARN_GLOBAL_FOLDER, then LOCALAPPDATA on Windows, then XDG_DATA_HOME, then ~/.yarn/berry
+      if [ -n "${YARN_GLOBAL_FOLDER:-}" ]; then f="$(env_path "$YARN_GLOBAL_FOLDER")"
+      elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/Yarn/Berry"
+      elif [ -n "${XDG_DATA_HOME:-}" ]; then f="$(env_path "$XDG_DATA_HOME")/yarn/berry"; else f="$home/.yarn/berry"; fi
+      printf 'yarn cache (Yarn 2 and later)\t%s\n' "$f/cache"
+    fi
+    if has_file 'uv\.lock'; then
+      if [ -n "${UV_CACHE_DIR:-}" ]; then f="$(env_path "$UV_CACHE_DIR")"; elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/uv/cache"; else f="$xc/uv"; fi
+      printf 'uv cache\t%s\n' "$f"
+    elif has_file 'requirements[^/]*\.txt|pyproject\.toml|setup\.py'; then
+      if [ -n "${PIP_CACHE_DIR:-}" ]; then f="$(env_path "$PIP_CACHE_DIR")"; elif [ "$os" = mac ]; then f="$home/Library/Caches/pip"
+      elif [ "$os" = win ] && [ -n "$la" ]; then f="$la/pip/Cache"; else f="$xc/pip"; fi
+      printf 'pip cache\t%s\n' "$f"
+    fi
+    if has_file 'go\.sum'; then
+      if [ -n "${GOMODCACHE:-}" ]; then f="$(env_path "$GOMODCACHE")"
+      elif [ -n "${GOPATH:-}" ]; then
+        # the first entry of the list: ; separates them on Windows, : elsewhere
+        if [ "$os" = win ]; then f="${GOPATH%%;*}"; else f="${GOPATH%%:*}"; fi; f="$(env_path "$f")/pkg/mod"
+      else f="$home/go/pkg/mod"; fi
+      printf 'go modules\t%s\n' "$f"
+    fi
+    if has_file 'build\.gradle(\.kts)?|settings\.gradle(\.kts)?'; then printf 'gradle caches\t%s\n' "$(env_path "${GRADLE_USER_HOME:-$home/.gradle}")/caches"; fi
   } | while IFS=$'\t' read -r c f; do [ -n "$f" ] && [ -d "$f" ] && printf '%s\t%s\n' "$c" "$f"; done
   return 0
 }
