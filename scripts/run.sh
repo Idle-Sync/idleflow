@@ -158,6 +158,13 @@
 #   run.sh session-name                   -> the path for a new session note (time-author, numbered or per-person, from conventions)
 #   run.sh behind                         -> commits the upstream has that this branch lacks (fetches first; empty offline)
 #   run.sh team-install                   -> recommends idleflow to teammates: .claude/settings.json plus a CLAUDE.md install note
+#   run.sh context [<session id>]         -> the session's measured context use: `<pct>% used (<pct>% remaining), <tokens> of
+#                                            <window> tokens, model <model>, measured <time>`; exit 1 with why when there is none
+#   run.sh context pct [<session id>]     -> the percent used alone, for scripts; exit 1 when nothing is measured
+#   run.sh context install [local|repo]   -> the context hook for this repo only (context_hook: in conventions when not given):
+#                                            .idleflow/hooks/context.sh, registered in .claude/settings.local.json (local)
+#                                            or .claude/settings.json (repo); prints installed|up to date
+#   run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
 #   run.sh docs [--check]                 -> regenerates the generated blocks in the repo's Markdown (--check: exit 1 if stale)
 #   run.sh detect                         -> suggests Repo fit and Records settings from evidence in the repo (read-only)
 #   run.sh repo-gate <base|main|task> [--quick] -> runs the approved gate (or gate_quick) there, times it; 1 failed, 7 unapproved
@@ -1818,6 +1825,40 @@ exclude_file() {
   f="$("${G[@]}" rev-parse --git-common-dir)/info/exclude"
   case "$f" in /*|?:*) ;; *) f="$REPO/$f";; esac
   echo "$f"
+}
+
+# The context hook measures how full a session's context window is, in this repo only: a copy of
+# templates/context-hook.sh in .idleflow/hooks/, registered on UserPromptSubmit and Stop in the
+# repo's own Claude Code settings, which finds the installed plugin and runs scripts/context-hook.sh.
+# Its measurements go to .idleflow/context/<session id>.log, never committed.
+# shellcheck disable=SC2016  # expanded by Claude Code when it runs the hook, never here
+CONTEXT_HOOK_CMD='bash "$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh"'
+context_where() { # local | repo | off, from context_hook: in conventions (unset means local)
+  case "$(conventions_value context_hook)" in repo) echo repo;; off) echo off;; *) echo local;; esac
+}
+context_settings() { # context_settings <local|repo>
+  if [ "$1" = repo ]; then echo "$REPO/.claude/settings.json"; else echo "$REPO/.claude/settings.local.json"; fi
+}
+context_installed() { # 0 when the hook is registered in either settings file and its copy is in place
+  [ -f "$IDLE/hooks/context.sh" ] || return 1
+  idleflow_rt settingshook "$(context_settings local)" has "$CONTEXT_HOOK_CMD" 2>/dev/null ||
+    idleflow_rt settingshook "$(context_settings repo)" has "$CONTEXT_HOOK_CMD" 2>/dev/null
+}
+# the session's newest measurement line: CLAUDE_CODE_SESSION_ID's log, or the newest log of any session
+context_line() { # context_line [<session id>] -> prints "<log line>\t<own|newest>"
+  local sid="${1:-${CLAUDE_CODE_SESSION_ID:-}}" f="" which=own
+  sid="$(printf '%s' "$sid" | sed 's/[^A-Za-z0-9_.-]/_/g')"
+  if [ -n "$sid" ]; then f="$IDLE/context/$sid.log"
+  else
+    which=newest
+    local c
+    for c in "$IDLE/context/"*.log; do
+      [ -f "$c" ] || continue
+      if [ -z "$f" ] || [ "$(file_mtime "$c")" -gt "$(file_mtime "$f")" ]; then f="$c"; fi
+    done
+  fi
+  [ -n "$f" ] && [ -s "$f" ] || return 1
+  printf '%s\t%s\n' "$(tail -n 1 "$f" | tr -d '\r')" "$which"
 }
 
 # The work history (.idleflow/idleflow-work-history.md): one section per run and a line per merged task,
@@ -4193,6 +4234,70 @@ Task: $tid")
     [ "$n" -gt 0 ] && echo "$n"
     exit 0
     ;;
+  context)
+    case "${1:-}" in
+      install)
+        [ -f "$CONVENTIONS" ] || { echo "context install: idleflow is not set up in this repo (/idleflow:setup)" >&2; exit 1; }
+        where="${2:-$(context_where)}"
+        case "$where" in local|repo) ;; off) echo "context install: context_hook is off in the conventions; set it to local or repo first" >&2; exit 1;;
+          *) echo "context install: where is local or repo, not '$where'" >&2; exit 1;; esac
+        mkdir -p "$IDLE/hooks"
+        state="up to date"
+        if ! cmp -s "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; then
+          cp "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; chmod +x "$IDLE/hooks/context.sh"; state=installed
+        fi
+        # the plugin folder this run.sh came from, used when the plugin is loaded from a folder rather than installed
+        (cd "$HERE/.." && pwd) > "$IDLE/hooks/plugin-root"
+        other=local; [ "$where" = repo ] || other=repo
+        r="$(idleflow_rt settingshook "$(context_settings "$where")" add "$CONTEXT_HOOK_CMD")" || exit 1
+        [ "$r" = present ] || state=installed
+        idleflow_rt settingshook "$(context_settings "$other")" remove "$CONTEXT_HOOK_CMD" >/dev/null 2>&1 || true
+        # measurements and this machine's plugin path are never shared (the measurements' folder also
+        # ignores itself, for clones that never ran install); in local mode nothing of the hook is, and in
+        # repo mode its copy must be committable, since the shared settings run it
+        x="$(exclude_file)"
+        add_ignore "$x" "/.idleflow/context/" >/dev/null
+        add_ignore "$x" "/.idleflow/hooks/plugin-root" >/dev/null
+        if [ "$where" = local ]; then
+          add_ignore "$x" "/.idleflow/hooks/context.sh" >/dev/null
+          add_ignore "$x" "/.claude/settings.local.json" >/dev/null
+        elif [ -f "$x" ]; then
+          { grep -vxF -e "/.idleflow/hooks/context.sh" -e "/.idleflow/hooks/" "$x" || true; } > "$x.$$.tmp" && mv "$x.$$.tmp" "$x"
+          if "${G[@]}" check-ignore -q --no-index -- .idleflow/hooks/context.sh; then
+            echo "context install: .idleflow/hooks/context.sh is ignored ($("${G[@]}" check-ignore -v --no-index -- .idleflow/hooks/context.sh | cut -f1)); the shared settings run it, so remove that rule and commit it" >&2
+          fi
+        fi
+        echo "$state: context hook ($where, $(native_path "$(context_settings "$where")"))"
+        ;;
+      remove)
+        a="$(idleflow_rt settingshook "$(context_settings local)" remove "$CONTEXT_HOOK_CMD" 2>/dev/null || true)"
+        b="$(idleflow_rt settingshook "$(context_settings repo)" remove "$CONTEXT_HOOK_CMD" 2>/dev/null || true)"
+        rm -f "$IDLE/hooks/context.sh" "$IDLE/hooks/plugin-root"
+        rmdir "$IDLE/hooks" 2>/dev/null || true
+        if [ "$a" = removed ] || [ "$b" = removed ]; then echo "removed: context hook"; else echo "absent: context hook"; fi
+        ;;
+      pct)
+        l="$(context_line "${2:-}")" || exit 1
+        p="$(printf '%s' "${l%%$'\t'*}" | sed -n 's/^[^ ]* [^ ]* \([0-9][0-9]*\)% .*/\1/p')"
+        [ -n "$p" ] || exit 1
+        echo "$p"
+        ;;
+      *)
+        if ! l="$(context_line "${1:-}")"; then
+          if ! context_installed; then echo "context: the context hook is not installed in this repo (run.sh context install)" >&2
+          else echo "context: nothing measured for this session yet; the hook writes a line at the next prompt or turn end" >&2; fi
+          exit 1
+        fi
+        which="${l##*$'\t'}"; l="${l%%$'\t'*}"
+        # <time> <event> <pct>% (<tokens> tokens, window <window>, <model>)
+        read -r at _ p tok _ _ win m _ <<< "$l"
+        p="${p%\%}"; tok="${tok#(}"; win="${win%,}"; m="${m%)}"
+        printf '%s%% used (%s%% remaining), %s of %s tokens, model %s, measured %s' "$p" "$((100 - p))" "$tok" "$win" "$m" "$at"
+        if [ "$which" = newest ]; then printf ' (the newest measurement in this repo: no session id, so it may be another session)'; fi
+        echo
+        ;;
+    esac
+    ;;
   team-install)
     f="$REPO/.claude/settings.json"
     mkdir -p "$REPO/.claude"
@@ -5250,6 +5355,21 @@ Task: $tid")
       [ -f "$HERE/../agents/$(basename "$f")" ] || check_line warn agents "instructions for unknown agent $(basename "$f" .md)" "rename or delete $f"
     done
 
+    case "$(context_where)" in
+      off) check_line ok context "the context hook is off (context_hook: off)";;
+      *)
+        if ! context_installed; then check_line warn context "the context hook is not installed, so nothing measures how full a session's context is" "run.sh context install"
+        elif ! cmp -s "$HERE/../templates/context-hook.sh" "$IDLE/hooks/context.sh"; then check_line warn context "the context hook's copy in .idleflow/hooks/ is from another idleflow version" "run.sh context install"
+        else
+          reg=local; idleflow_rt settingshook "$(context_settings local)" has "$CONTEXT_HOOK_CMD" 2>/dev/null || reg=repo
+          if [ "$reg" != "$(context_where)" ]; then check_line warn context "the context hook is registered in the $reg settings, but context_hook says $(context_where)" "run.sh context install"
+          # installed over a day ago and nothing measured since: the hook is not running
+          elif ! compgen -G "$IDLE/context/*.log" >/dev/null && [ $(( $(date +%s) - $(file_mtime "$IDLE/hooks/context.sh") )) -gt 86400 ]; then
+            check_line warn context "installed ($reg) over a day ago, but nothing has been measured, so the hook is not running (is the idleflow plugin installed, and Python or Node on the PATH?)" "/idleflow:context-check"
+          elif cl="$(context_line 2>/dev/null)"; then check_line ok context "installed ($reg); newest measurement: ${cl%%$'\t'*}"
+          else check_line ok context "installed ($reg); no measurement yet, the first comes at the next prompt"; fi
+        fi;;
+    esac
     behind="$(bash "$0" behind 2>/dev/null || true)"
     if [ -n "$behind" ]; then check_line warn sync "this branch is $behind commit(s) behind its upstream: teammates' lessons and settings are missing" "git pull --ff-only"; fi
     people="$({ "${G[@]}" log --format='%ae' 2>/dev/null || true; } | sort -u | grep -c . || true)"

@@ -8,9 +8,9 @@ Every answer a section takes for a human who is not present, a default included,
 
 Pushback applies throughout: when the human's answer conflicts with something you can cite, say so once before acting, with the evidence and a better option with its cost; then do what they decide and record the decision and its reason. Nothing without evidence.
 
-## R1. Readability mode, ignore file, commit subjects and records — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:`, `commit_format:`, `history_in:` or `run_records:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
+## R1. Readability mode, ignore file, commit subjects, records and context hook — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:`, `commit_format:`, `history_in:`, `run_records:` or `context_hook:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
 
-Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section; if it has no `history_in:` or `run_records:` line, add it under "Records" as `unset`). Ask the unanswered questions in one AskUserQuestion call, and the two records questions in a second when more than four are unanswered.
+Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section; if it has no `history_in:` or `run_records:` line, add it under "Records" as `unset`; if it has no `context_hook:` line, add the template's "Context hook" section). Ask the unanswered questions in one AskUserQuestion call, and the records and context hook questions in a second when more than four are unanswered.
 
 **Readability mode.** When the repo already has code (`bash "$RUN" loc` is above 0), offer this first:
 
@@ -51,6 +51,14 @@ Write `local` or `repo` into the `history_in:` line. If the human is not present
 - **Remove it** — deleted when the next run starts after the session that ran it was handed off (`/idleflow:endsession` reads each run's findings first); the work history's lines stay, and git keeps the code. A run that stopped before it finished is kept, so it can be resumed. Pros: nothing piles up. Cons: a run's plan and reviews cannot be read again, and the retro loses the earlier runs it compares against, so it stops suggesting settings changes and lessons that need the same signal in two runs.
 
 Write `keep` or `remove` into the `run_records:` line. If the human is not present, write `keep` and say so.
+
+**Context hook.** A hook that measures how full a session's context window is, from the session's own transcript, so idleflow decides when to hand off on a measured number instead of a guess (`/idleflow:context-check`). It is set up in this repo only, never for other projects:
+
+- **In my local settings (Recommended)** — registered in `.claude/settings.local.json`; the hook's copy in `.idleflow/hooks/` stays out of git. Pros: nothing about it reaches the repo. Cons: each clone installs it on its own first run.
+- **In the shared settings** — registered in the committed `.claude/settings.json`, with the hook's copy committed. Pros: every teammate's session measures it. Cons: the repo carries idleflow's hook.
+- **Off** — nothing is measured.
+
+Write `local`, `repo` or `off` into the `context_hook:` line, then, unless it is `off`, run `bash "$RUN" context install`. The measurements themselves (`.idleflow/context/`) never leave this clone. If the human is not present, write `local`, install it and say so.
 
 ## R2. Project docs
 

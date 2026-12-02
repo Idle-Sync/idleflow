@@ -75,10 +75,29 @@ commit() { git -c user.name=t -c user.email=t@t commit -q "$@"; }
 echo "runtime: $(idleflow_rt_name)"
 d="$(mktemp -d)"; d="$(cd "$d" && pwd)"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
-# names; the cleanup keeps its own copy, which nothing can change
+# names, and send every later section's folders there; both are read-only, so such a check fails at
+# once instead
 readonly SUITE_ROOT="$d"
+readonly d
+# The suite runs with a user git config of its own, as on a CI runner: no identity, no aliases, hooks
+# or settings of the developer's. A commit without the commit helper's identity then fails here as it
+# would on every runner. Only the folders the user trusts (safe.directory, which a container job sets)
+# are carried over. The system config stays: Git for Windows keeps core.autocrlf there, the setting
+# the suite's line-ending cases exist for.
+# The file is made by mktemp, private to this OS user, never at a name another user could guess
+# and create first; the suite stops if it cannot be written.
+gc="$(mktemp)" || gc=""
+if [ -z "$gc" ] || [ ! -f "$gc" ] || [ -L "$gc" ] || [ ! -O "$gc" ]; then echo "selftest: cannot make a private git config" >&2; exit 1; fi
+readonly SUITE_GITCONFIG="$gc"
+git config --file "$SUITE_GITCONFIG" user.useConfigOnly true || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+# --get-all exits 1 when there is no entry, so the list is read first
+sds="$(git config --global --get-all safe.directory 2>/dev/null || true)"
+while IFS= read -r sd; do
+  [ -z "$sd" ] || git config --file "$SUITE_GITCONFIG" --add safe.directory "$sd" || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+done <<< "$sds"
+export GIT_CONFIG_GLOBAL="$SUITE_GITCONFIG"
 can_symlink=""; ln -s "$d" "$d.probe" 2>/dev/null && [ -L "$d.probe" ] && can_symlink=1; rm -f "$d.probe"
-cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" 2>/dev/null || true; }
+cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" "$SUITE_GITCONFIG" 2>/dev/null || true; }
 trap cleanup EXIT
 # the suite's own root for task temp folders and port claims, so a suite running beside it never meets it
 export IDLEFLOW_TMP_ROOT="$d-tmp"; mkdir -p "$IDLEFLOW_TMP_ROOT"; utmp="$IDLEFLOW_TMP_ROOT/idleflow-$(id -u)"
@@ -2589,8 +2608,11 @@ check "ui-rules-scan exits 0 on clean files and 2 for a folder that is not a git
 check "ui-rules-scan exits 2 for --repo with no folder and for an unknown option" 'bash "$UIR" --repo >/dev/null 2>&1; rc=$?; (cd "$ux" && bash "$UIR" --help) >/dev/null 2>&1; rc2=$?; [ "$rc" = 2 ] && [ "$rc2" = 2 ]'
 check "every rule ui-rules-scan reports has its severity in the design review" 'ids="$(grep -o "hit(\"[a-z-]*\"" "$HERE/ui-rules-scan.sh" | cut -d"\"" -f2 | sort -u)"; miss=0; for id in $ids; do has -F "\`$id\`" "$HERE/../agents/review-design.md" || miss=1; done; [ -n "$ids" ] && [ "$miss" = 0 ]'
 check "the design review checks a chosen style family, motion, the rules a screenshot cannot show, library components and the console" 'rd="$HERE/../agents/review-design.md"; has -F "When the design system'"'"'s Direction names a \`Style:\` other than \`none\`" "$rd" && has "^6\. \*\*Motion\.\*\*" "$rd" && has -F "design knowledge base §5.3 to §5.7" "$rd" && has -F "reference/animation.md" "$rd" && has "^7\. \*\*Rules a screenshot cannot show\.\*\*" "$rd" && has -F "scripts/ui-rules-scan.sh" "$rd" && has "^8\. \*\*Library components\.\*\*" "$rd" && has -F "read the browser console and the network requests" "$rd" && { n=0; for item in Controls Inputs Media Numbers Typography Locale Touch "Browser and theme" Focus Zoom; do has -F -e "- **$item.**" "$HERE/../procedures/design-data.md" && n=$((n+1)); done; [ "$n" = 10 ]; }'
-check "feedback, continuity and placement are specified per screen, tokenised, built and checked frame by frame" 'd="$HERE/../procedures/design.md"; has -F "**Feedback at the element.**" "$d" && has -F "**Continuity between screens.**" "$d" && has -F "**Placement near the trigger.**" "$d" && has -F "the feedback for every state change and the transition for every way in and out" "$d" && has -F "| feedback | 150 to 200 ms |" "$HERE/../procedures/design-data.md" && has -F "| transition | 250 to 400 ms |" "$HERE/../procedures/design-data.md" && has -F "the feedback and transition tokens" "$HERE/../templates/design-system.md" && has -F "the feedback for every state change and the transition for every way in and out of the screen" "$HERE/../agents/designer.md" && has -F "with the feedback, transitions and opening places their specs list" "$HERE/../agents/implementer.md" && has -F "capture several frames across each one" "$HERE/../agents/review-design.md"'
-check "the handbook keeps structure quiet, depth single, padding and radius consistent and neutrals off the pure values, citing its primary sources" 'd="$HERE/../procedures/design.md"; has -F "Structure is low-contrast and content high-contrast" "$d" && has -F "never the pure values" "$d" && has -F "One depth technique per theme" "$d" && has -F "outer padding is at least its inner padding" "$d" && has -F "the outer radius minus the gap" "$d" && has -x "## Primary sources" "$HERE/../procedures/design-data.md" && [ "$(sed -n "/^## Primary sources/,/^## Breakpoints/p" "$HERE/../procedures/design-data.md" | grep -c "https://")" -ge 3 ]'
+check "feedback, continuity and placement are specified per screen, tokenised, built and checked frame by frame" 'hb="$HERE/../procedures/design.md"; has -F "**Feedback at the element.**" "$hb" && has -F "**Continuity between screens.**" "$hb" && has -F "**Placement near the trigger.**" "$hb" && has -F "the feedback for every state change and the transition for every way in and out" "$hb" && has -F "| feedback | 150 to 200 ms |" "$HERE/../procedures/design-data.md" && has -F "| transition | 250 to 400 ms |" "$HERE/../procedures/design-data.md" && has -F "the feedback and transition tokens" "$HERE/../templates/design-system.md" && has -F "the feedback for every state change and the transition for every way in and out of the screen" "$HERE/../agents/designer.md" && has -F "with the feedback, transitions and opening places their specs list" "$HERE/../agents/implementer.md" && has -F "capture several frames across each one" "$HERE/../agents/review-design.md"'
+git init -q "$d/gc-probe"
+check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_GITCONFIG" ] && [ -O "$SUITE_GITCONFIG" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
+check "a check cannot move the suite's folder: d is read-only" '! (d=/elsewhere) 2>/dev/null && [ "$d" = "$SUITE_ROOT" ]'
+check "the handbook keeps structure quiet, depth single, padding and radius consistent and neutrals off the pure values, citing its primary sources" 'hb="$HERE/../procedures/design.md"; has -F "Structure is low-contrast and content high-contrast" "$hb" && has -F "never the pure values" "$hb" && has -F "One depth technique per theme" "$hb" && has -F "outer padding is at least its inner padding" "$hb" && has -F "the outer radius minus the gap" "$hb" && has -x "## Primary sources" "$HERE/../procedures/design-data.md" && [ "$(sed -n "/^## Primary sources/,/^## Breakpoints/p" "$HERE/../procedures/design-data.md" | grep -c "https://")" -ge 3 ]'
 check "the explorer records the component library, and implementers install from it and look at their screens" 'has -F "a component library'"'"'s config file at the repo root" "$HERE/../agents/explorer.md" && has "^- UI components: library config" "$HERE/../templates/context.md" && { miss=0; for a in implementer implementer-hard; do has -F "**The component library.**" "$HERE/../agents/$a.md" && has -F "\`Component installer: <command>\`, with the component" "$HERE/../agents/$a.md" && has -F "**Look at what you built.**" "$HERE/../agents/$a.md" && has -F "screens: not opened (<which was missing>)" "$HERE/../agents/$a.md" || miss=1; done; [ "$miss" = 0 ]; } && [ "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer.md")" = "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer-hard.md")" ]'
 check "the UX review records the console at every step" 'has -F "also read the browser console and the failed network requests" "$HERE/../procedures/ux-review.md"'
 # #318 item 4: /idleflow:design passes, and the polish pass after merge
@@ -2863,6 +2885,78 @@ check "remove keeps a done run's folder until a session note endsession wrote ha
 check "remove keeps the folder of a run that stopped before done, so it can be resumed" '[ -n "$bid" ] && [ -f "$wh/.idleflow/runs/$bid/run.json" ] && (cd "$wh" && bash "$RUN" history "$bid") | has "; needs-human; .*records .idleflow/runs/$bid/$"'
 check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
 check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
+echo "--- context use: measured by a hook in idleflow repos only"
+cx="$(mktemp -d)"; cxh="$(mktemp -d)"
+mkdir -p "$cxh/.claude/plugins"
+# a transcript whose latest assistant turn used 1200 tokens (1000 input + 150 read + 50 written)
+cxt="$cxh/session.jsonl"
+printf '%s\n' '{"type":"user","message":{"content":"hi"}}' \
+  '{"type":"assistant","message":{"model":"claude-test-old","usage":{"input_tokens":10}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","usage":{"input_tokens":1000,"cache_read_input_tokens":150,"cache_creation_input_tokens":50}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","content":"no usage here"}}' \
+  '{"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}' > "$cxt"
+cxin() { printf '{"transcript_path":"%s","session_id":"%s","hook_event_name":"%s","cwd":"%s"}' "$cxt" "$1" "$2" "$cx"; }
+( cd "$cx" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init )
+cxno="$(cd "$cx" && bash "$RUN" context 2>&1)"; cxno_rc=$?
+check "context says the hook is not installed, and gives no number" '[ "$cxno_rc" = 1 ] && echo "$cxno" | has -F "the context hook is not installed in this repo"'
+mkdir -p "$cx/.idleflow" && printf 'window *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxbare="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxbare_rc=$?
+check "context install refuses a repo where idleflow is not set up" '[ "$cxbare_rc" = 1 ] && echo "$cxbare" | has -F "idleflow is not set up in this repo" && [ ! -e "$cx/.idleflow/hooks" ] && [ ! -e "$cx/.claude" ]'
+printf 'context_hook: unset\n' > "$cx/.idleflow/conventions.md"
+cxi1="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxi2="$(cd "$cx" && bash "$RUN" context install 2>&1)"
+check "context install registers the hook in the local settings once, keeps every file of it out of git, and says up to date the second time" 'echo "$cxi1" | has "^installed: context hook (local, " && echo "$cxi2" | has "^up to date: context hook (local, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json")" = 2 ] && [ ! -e "$cx/.claude/settings.json" ] && [ -z "$(git -C "$cx" status --porcelain -- .claude .idleflow/hooks)" ]'
+# the plugin found where Claude Code lists it installed (a JSON string path), not the folder it was installed from
+mkdir -p "$cxh/cache/idleflow"
+if ! ln -s "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9" 2>/dev/null; then cp -R "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9"; fi
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}\n' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '/no/such/plugin\n' > "$cx/.idleflow/hooks/plugin-root"
+cxin s1 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx1.out"
+check "the hook logs the latest answered turn's tokens against the model's window, past a turn Claude Code wrote itself, one log per session, and says nothing below warn" '[ ! -s "$scratch/cx1.out" ] && has "^[0-9T:-]* Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s1.log" && [ "$(cat "$cx/.idleflow/context/.gitignore")" = "*" ]'
+check "context reads this session's number" '(cd "$cx" && CLAUDE_CODE_SESSION_ID=s1 bash "$RUN" context) | has "^12% used (88% remaining), 1200 of 10000 tokens, model claude-test-7, measured [0-9T:-]*$" && [ "$(cd "$cx" && bash "$RUN" context pct s1)" = 12 ]'
+# with no listed install, the folder the hook was installed from; a pin to a long-context form is matched first
+printf '{"version":2,"plugins":{}}\n' > "$cxh/.claude/plugins/installed_plugins.json"
+(cd "$HERE/.." && pwd) > "$cx/.idleflow/hooks/plugin-root"
+idleflow_rt set "$cx/.claude/settings.local.json" model '"test-7[1m]"'
+printf 'warn 10\nwindow *[1m]* 8000\nwindow *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxin s2 UserPromptSubmit | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx2.out"
+check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log")" = 1 ]'
+# a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
+idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
+cxin s4 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxt" "$cxh/before-compact.jsonl"; printf '%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}' >> "$cxt"
+cxin s5 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxh/before-compact.jsonl" "$cxt"
+check "a pin to another model leaves the window to the session's model, and nothing is logged right after a compaction" 'has "Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s4.log" && [ ! -e "$cx/.idleflow/context/s5.log" ]'
+# the plugin's own windows follow the model's generation: a 5.x model of any family has 1M, a 4.x
+# Opus and a 3.x model 200K, a model no line names the small window, and a plain pin decides nothing
+cxg="$(mktemp -d)"; mkdir -p "$cxg/.idleflow"; ( cd "$cxg" && git init -q )
+cxwin() { # cxwin <model> [<pin>] -> the window the hook logged
+  local t="$cxh/gen.jsonl"
+  printf '{"type":"assistant","message":{"model":"%s","usage":{"input_tokens":100}}}\n' "$1" > "$t"
+  rm -rf "$cxg/.idleflow/context" "$cxg/.claude"; [ -z "${2:-}" ] || { mkdir -p "$cxg/.claude"; printf '{"model":"%s"}\n' "$2" > "$cxg/.claude/settings.local.json"; }
+  printf '{"transcript_path":"%s","session_id":"g","hook_event_name":"Stop"}' "$t" | (cd "$cxg" && CLAUDE_CONFIG_DIR="$cxh/none" CLAUDE_PROJECT_DIR="$cxg" bash "$HERE/context-hook.sh")
+  sed -n 's/.*window \([0-9]*\),.*/\1/p' "$cxg/.idleflow/context/g.log" 2>/dev/null
+}
+check "the window follows the model's generation: 1M from the 5 generation in every family, 200K before, small for a model no line names" '[ "$(cxwin claude-sonnet-5-5)" = 1000000 ] && [ "$(cxwin claude-haiku-5-5)" = 1000000 ] && [ "$(cxwin claude-fable-5-2)" = 1000000 ] && [ "$(cxwin claude-opus-5-5)" = 1000000 ] && [ "$(cxwin claude-opus-4-5-20251101)" = 200000 ] && [ "$(cxwin claude-3-7-sonnet-20250219)" = 200000 ] && [ "$(cxwin gpt-x-luna)" = 200000 ] && [ "$(cxwin claude-sonnet-4-5 "sonnet[1m]")" = 1000000 ] && [ "$(cxwin claude-opus-4-5 opus)" = 200000 ]'
+check "context with no session id reads the newest log and says it may be another session's" '(cd "$cx" && CLAUDE_CODE_SESSION_ID= bash "$RUN" context) | has -F "(the newest measurement in this repo: no session id, so it may be another session)"'
+# a repo where idleflow is not set up measures nothing, even with the hook command run there
+cxo="$(mktemp -d)"; ( cd "$cxo" && git init -q )
+printf '{"transcript_path":"%s","session_id":"s3","hook_event_name":"Stop"}' "$cxt" | (cd "$cxo" && CLAUDE_PROJECT_DIR="$cxo" bash "$HERE/context-hook.sh") > "$scratch/cx3.out"
+check "outside an idleflow repo the hook writes and says nothing" '[ ! -s "$scratch/cx3.out" ] && [ ! -e "$cxo/.idleflow" ]'
+cxr="$(cd "$cx" && bash "$RUN" context install repo 2>&1)"
+check "context install repo moves the hook to the shared settings, and its copy can be committed" 'echo "$cxr" | has "^installed: context hook (repo, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.json")" = 2 ] && ! has -F "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json" && has -F "\"model\"" "$cx/.claude/settings.local.json" && ! git -C "$cx" check-ignore -q --no-index .idleflow/hooks/context.sh'
+# a clone that never ran install gets the hook from the shared settings; its measurements stay out of git
+( cd "$cx" && git add .claude/settings.json .idleflow/hooks/context.sh .idleflow/conventions.md .idleflow/context.conf && commit -m "context hook" )
+cxc="$(mktemp -d)/clone"; git clone -q "$cx" "$cxc"
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '{"transcript_path":"%s","session_id":"c1","hook_event_name":"Stop"}' "$cxt" | (cd "$cxc" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cxc" bash "$cxc/.idleflow/hooks/context.sh") >/dev/null
+check "a teammate's clone measures with the shared hook and its measurements stay out of git" '[ -s "$cxc/.idleflow/context/c1.log" ] && [ -z "$(git -C "$cxc" status --porcelain)" ]'
+# another hook of the human's in the same group stays when the context hook goes
+idleflow_rt set "$cx/.claude/settings.json" hooks.Stop "[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo mine\"},{\"type\":\"command\",\"command\":\"bash \\\"\$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh\\\"\"}]}]"
+printf 'context_hook: local\n' > "$cx/.idleflow/conventions.md"
+check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
+cxrm="$(cd "$cx" && bash "$RUN" context remove)"
+check "context remove unregisters it everywhere, keeps the human's own hooks, and deletes its copy" '[ "$cxrm" = "removed: context hook" ] && ! has -F "context.sh" "$cx/.claude/settings.json" && has -F "echo mine" "$cx/.claude/settings.json" && [ ! -e "$cx/.idleflow/hooks/context.sh" ] && [ "$(cd "$cx" && bash "$RUN" context remove)" = "absent: context hook" ]'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
