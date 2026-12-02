@@ -75,10 +75,29 @@ commit() { git -c user.name=t -c user.email=t@t commit -q "$@"; }
 echo "runtime: $(idleflow_rt_name)"
 d="$(mktemp -d)"; d="$(cd "$d" && pwd)"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
-# names; the cleanup keeps its own copy, which nothing can change
+# names, and send every later section's folders there; both are read-only, so such a check fails at
+# once instead
 readonly SUITE_ROOT="$d"
+readonly d
+# The suite runs with a user git config of its own, as on a CI runner: no identity, no aliases, hooks
+# or settings of the developer's. A commit without the commit helper's identity then fails here as it
+# would on every runner. Only the folders the user trusts (safe.directory, which a container job sets)
+# are carried over. The system config stays: Git for Windows keeps core.autocrlf there, the setting
+# the suite's line-ending cases exist for.
+# The file is made by mktemp, private to this OS user, never at a name another user could guess
+# and create first; the suite stops if it cannot be written.
+gc="$(mktemp)" || gc=""
+if [ -z "$gc" ] || [ ! -f "$gc" ] || [ -L "$gc" ] || [ ! -O "$gc" ]; then echo "selftest: cannot make a private git config" >&2; exit 1; fi
+readonly SUITE_GITCONFIG="$gc"
+git config --file "$SUITE_GITCONFIG" user.useConfigOnly true || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+# --get-all exits 1 when there is no entry, so the list is read first
+sds="$(git config --global --get-all safe.directory 2>/dev/null || true)"
+while IFS= read -r sd; do
+  [ -z "$sd" ] || git config --file "$SUITE_GITCONFIG" --add safe.directory "$sd" || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+done <<< "$sds"
+export GIT_CONFIG_GLOBAL="$SUITE_GITCONFIG"
 can_symlink=""; ln -s "$d" "$d.probe" 2>/dev/null && [ -L "$d.probe" ] && can_symlink=1; rm -f "$d.probe"
-cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" 2>/dev/null || true; }
+cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" "$SUITE_GITCONFIG" 2>/dev/null || true; }
 trap cleanup EXIT
 # the suite's own root for task temp folders and port claims, so a suite running beside it never meets it
 export IDLEFLOW_TMP_ROOT="$d-tmp"; mkdir -p "$IDLEFLOW_TMP_ROOT"; utmp="$IDLEFLOW_TMP_ROOT/idleflow-$(id -u)"
@@ -405,6 +424,11 @@ check "merged file on main"            '[ -f src/code.py ]'
 check "merge takes commits, never uncommitted work" '[ ! -e src/generated.py ] && [ "$(git show HEAD:src/code.py)" = "$(printf "x\ny\nz")" ] && git diff --quiet -- src/code.py && grep -q "not merged: .*src/generated.py" "$scratch/merge.err"'
 check "merge leaves untracked caches out" '[ ! -e .pytest_cache ] && ! git ls-files | has pytest_cache'
 check "merge keeps the human identity" '[ "$(git log -1 --format=%an)" = "Human" ]'
+wh_before="$(cksum < .idleflow/idleflow-work-history.md)"; bash "$RUN" history bad T1 >/dev/null 2>&1; hb_rc=$?
+check "history bad with no reason refuses and writes nothing" '[ "$hb_rc" = 1 ] && [ "$(cksum < .idleflow/idleflow-work-history.md)" = "$wh_before" ]'
+bash "$RUN" history bad T1 "the parser drops the last line" 2>/dev/null; bash "$RUN" history bad T1 "a second finding" 2>/dev/null
+check "history bad keeps each finding on a merged task as its own line, with its merge commit, and a task lookup shows them" 'bash "$RUN" history T1 | has "^- T1 found wrong 1: the parser drops the last line; model [^;]*; at $(git rev-parse --short=12 HEAD) on branch idleflow/$id/T1$" && bash "$RUN" history T1 | has "^- T1 found wrong 2: a second finding; " && [ "$(bash "$RUN" history T1 | grep -c "^## ")" = 1 ]'
+check "merge writes the task's line to the work history, kept out of git by default" 'bash "$RUN" history "$id" T1 | has "^- T1: .*; merged as $(git rev-parse --short=12 HEAD); [0-9]* files*: .*src/code.py" && has -xF "/.idleflow/idleflow-work-history.md" .git/info/exclude && ! git ls-files --error-unmatch .idleflow/idleflow-work-history.md >/dev/null 2>&1'
 bash "$RUN" wt add TL > "$scratch/wl" 2>/dev/null
 check "a task added after a merge branches from it"  '[ "$(bash "$RUN" get tasks.TL.base_sha)" = "$(git rev-parse HEAD)" ] && [ -f "$(cat "$scratch/wl")/src/code.py" ]'
 bash "$RUN" wt rm TL
@@ -414,8 +438,8 @@ check "guard allows gaps.md while building"              'bash "$RUN" set tasks.
 printf 'docs/\n' >> .git/info/exclude; mkdir -p docs; echo n > docs/new.md
 check "snapshot skips a docs/ ignored only in info/exclude" 'bash "$RUN" snapshot >/dev/null 2>&1; ! git ls-files --error-unmatch docs/new.md >/dev/null 2>&1'
 rm -f docs/new.md; grep -vxF 'docs/' .git/info/exclude > "$scratch/exclude"; cp "$scratch/exclude" .git/info/exclude
-echo "docs/" >> .gitignore; git add .gitignore; commit -m "ignore docs"; mkdir -p docs; echo n > docs/new.md
-check "snapshot skips an ignored docs/ and says so" 'bash "$RUN" snapshot 2>&1 >/dev/null | has "docs is ignored" && ! git ls-files --error-unmatch docs/new.md >/dev/null 2>&1'
+echo "idleflow-docs/" >> .gitignore; git add .gitignore; commit -m "ignore idleflow-docs"; mkdir -p idleflow-docs; echo n > idleflow-docs/new.md
+check "snapshot skips an ignored idleflow-docs/ and says so" 'bash "$RUN" snapshot 2>&1 >/dev/null | has "idleflow-docs is ignored" && ! git ls-files --error-unmatch idleflow-docs/new.md >/dev/null 2>&1'
 rm -f docs/new.md; sed -i '/^docs\/$/d' .gitignore; git add .gitignore; commit -m "unignore docs"
 wt2="$(bash "$RUN" wt add T2 HEAD)"
 bash "$RUN" own T2 '["src/**"]'
@@ -439,6 +463,7 @@ check "finish message"                 'echo "$f" | has "finished: done"'
 check "active renamed to id"           '[ ! -e .idleflow/runs/active ] && [ -f ".idleflow/runs/$id/run.json" ]'
 check "log.jsonl appended, compact"    'grep -q "\"id\":\"$id\"" .idleflow/runs/log.jsonl'
 check "status in run.json"             '[ "$(idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ]'
+check "finish ends the run's history section with how it ended, the commit it ran up to and where its records are, and a task id finds its run" 'bash "$RUN" history "$id" | has "^- run: .*; finished .*; done; care [a-z]*; size [a-zA-Z]*; up to commit $(git rev-parse --short=12 HEAD); records .idleflow/runs/$id/$" && bash "$RUN" history T1 | has -x "## $id" && ! bash "$RUN" history T99 2>/dev/null'
 check "wt list works without a run"    'bash "$RUN" wt list | has "idleflow/$id/T2"'
 bash "$RUN" wt rm T1; bash "$RUN" wt rm T2
 check "wt rm works without a run"      '[ ! -d "$wt" ] && [ ! -d "$wt2" ]'
@@ -508,7 +533,7 @@ check "a tracked stylesheet is a UI, and the doctor asks for its design system f
 printf '# x\n' > .idleflow/design-system.md
 check "the doctor passes a UI repo that has its design system file" 'bash "$RUN" doctor | has -F "ok design: .idleflow/design-system.md"'
 if grep -q '^docs:' .idleflow/conventions.md; then sed -i.bak 's#^docs: .*#docs: yes#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else echo 'docs: yes' >> .idleflow/conventions.md; fi
-check "with project docs on, the design system file lives with them" '[ "$(bash "$RUN" path --relative design-system)" = docs/design-system.md ] && [ "$(bash "$RUN" path design-system)" = "$(native "$(git rev-parse --show-toplevel)")/docs/design-system.md" ]'
+check "with project docs on, the design system file lives with them" '[ "$(bash "$RUN" path --relative design-system)" = idleflow-docs/design-system.md ] && [ "$(bash "$RUN" path design-system)" = "$(native "$(git rev-parse --show-toplevel)")/idleflow-docs/design-system.md" ]'
 git rm -q --cached site.css && rm -f site.css .idleflow/design-system.md && cp "$d-conv-ds.bak" .idleflow/conventions.md && rm -f "$d-conv-ds.bak"
 mkdir -p dist tests/fixtures docs/_templates ProjectSettings
 printf 'a{}\n' > dist/app.css; printf '<p>x</p>\n' > tests/fixtures/page.html; printf '<p>x</p>\n' > docs/_templates/layout.html
@@ -518,7 +543,7 @@ printf 'm_EditorVersion: 6\n' > ProjectSettings/ProjectVersion.txt && git add Pr
 check "a game engine's project file is a UI, though its type is left out of the diff" '[ "$(bash "$RUN" ui)" = "yes ProjectSettings/ProjectVersion.txt" ]'
 git rm -q --cached dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt
 rm -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt; rmdir dist tests/fixtures tests docs/_templates docs ProjectSettings 2>/dev/null || true
-check "init and setup make the design system file only for a project people look at" 'grep -q "^## 5b. Design system (Opus), for a project people look at" "$HERE/../commands/init.md" && grep -q "gets no design system file" "$HERE/../commands/init.md" && grep -q "^## 5b. Design system, for a repo with a UI" "$HERE/../commands/setup.md" && grep -qF "the \`design\` line is \`ok\` or absent" "$HERE/../commands/setup.md" && grep -qF "bash \"\$RUN\" ui\` prints \`yes <file>\`" "$HERE/../commands/setup.md" && grep -q "^## System mode" "$HERE/../agents/designer.md" && grep -qF "\`DESIGN_SYSTEM\` is the path \`bash \"\$RUN\" path design-system\` prints." "$HERE/../commands/feature.md"'
+check "init and setup make the design system file only for a project people look at" 'grep -q "^## 5b. Design system (frontier tier), for a project people look at" "$HERE/../commands/init.md" && grep -q "gets no design system file" "$HERE/../commands/init.md" && grep -q "^## 5b. Design system, for a repo with a UI" "$HERE/../commands/setup.md" && grep -qF "the \`design\` line is \`ok\` or absent" "$HERE/../commands/setup.md" && grep -qF "bash \"\$RUN\" ui\` prints \`yes <file>\`" "$HERE/../commands/setup.md" && grep -q "^## System mode" "$HERE/../agents/designer.md" && grep -qF "\`DESIGN_SYSTEM\` is the path \`bash \"\$RUN\" path design-system\` prints." "$HERE/../commands/feature.md"'
 check "the design system template has every section the designer fills" '[ "$(grep -cE "^## (Direction|Type|Colour roles|Space and layout|Shape and depth|Motion|Components|Libraries|Looks this project avoids|Game)\$" "$HERE/../templates/design-system.md")" = 10 ]'
 cp .idleflow/conventions.md "$d-conv-cm.bak"; [ -f .idleflow/idleflow.conf ] && cp .idleflow/idleflow.conf "$d-conf-cm.bak"
 printf 'LARGE_REPO_LOC=1\n' >> .idleflow/idleflow.conf
@@ -572,8 +597,8 @@ check "every agent that weighs compatibility follows the release setting" 'grep 
 
 echo "--- records where the repo keeps them"
 cp .idleflow/conventions.md "$d-conv.bak"
-check "the vocabulary file is vocabulary.md at the repo root by default" '[ "$(bash "$RUN" path --relative vocabulary)" = vocabulary.md ]'
-check "the learning log is learning.md at the repo root by default" '[ "$(bash "$RUN" path --relative learning)" = learning.md ]'
+check "the vocabulary file is in idleflow-docs/ by default" '[ "$(bash "$RUN" path --relative vocabulary)" = idleflow-docs/vocabulary.md ]'
+check "the learning log is in idleflow-docs/ by default" '[ "$(bash "$RUN" path --relative learning)" = idleflow-docs/learning.md ]'
 printf 'lessons_in: lessons.md\nprogress_file: docs/progress.md\nindex_file: docs/index.md\nvocabulary_file: docs/terms.md\nsessions_dir: docs/notes\nsession_names: numbered\nlearning_log: docs/learned.md\n' >> .idleflow/conventions.md
 top="$(native "$(git rev-parse --show-toplevel)")"
 check "record paths follow the conventions" '[ "$(bash "$RUN" path lessons)" = "$top/lessons.md" ] && [ "$(bash "$RUN" path progress)" = "$top/docs/progress.md" ] && [ "$(bash "$RUN" path index)" = "$top/docs/index.md" ]'
@@ -588,12 +613,12 @@ check "a named folder comes from idleflow.person" '[ "$(bash "$RUN" session-name
 git config --local --unset idleflow.person
 rm -rf docs
 sed -i.bak 's#^progress_file: .*#progress_file: ../outside.md#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
-check "a path outside the repo falls back"  'p="$(bash "$RUN" path progress 2>/dev/null)"; [ "$p" = "$top/progress.md" ] && bash "$RUN" path progress 2>&1 >/dev/null | has "not a relative path"'
+check "a path outside the repo falls back"  'p="$(bash "$RUN" path progress 2>/dev/null)"; [ "$p" = "$top/idleflow-docs/progress.md" ] && bash "$RUN" path progress 2>&1 >/dev/null | has "not a relative path"'
 sed -i.bak 's#^progress_file: .*#progress_file: /abs/progress.md#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
-check "an absolute path falls back"  'p="$(bash "$RUN" path progress 2>/dev/null)"; [ "$p" = "$top/progress.md" ] && bash "$RUN" path progress 2>&1 >/dev/null | has "not a relative path"'
+check "an absolute path falls back"  'p="$(bash "$RUN" path progress 2>/dev/null)"; [ "$p" = "$top/idleflow-docs/progress.md" ] && bash "$RUN" path progress 2>&1 >/dev/null | has "not a relative path"'
 for bad in .git/hooks/post-commit docs/.GIT/x.md -progress.md; do
   sed -i.bak "s#^progress_file: .*#progress_file: $bad#" .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
-  check "a path under .git or starting with - falls back ($bad)" '[ "$(bash "$RUN" path progress 2>/dev/null)" = "$top/progress.md" ]'
+  check "a path under .git or starting with - falls back ($bad)" '[ "$(bash "$RUN" path progress 2>/dev/null)" = "$top/idleflow-docs/progress.md" ]'
 done
 sed -i.bak 's#^progress_file: .*#progress_file: ./.docs/notes..md#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
 printf 'time_log: .idleflow/time-log.md\n' >> .idleflow/conventions.md
@@ -664,11 +689,11 @@ cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^shared_files:/d; /^gate:/d; /^preview:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
 git add .idleflow/conventions.md && commit -q -m "no shared files, no gate"
 bash "$RUN" new late-setup >/dev/null 2>&1
-check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\"]" ] && [ -z "$(bash "$RUN" get gate)" ]'
+check "new copies what conventions say now" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\".idleflow/debt.md\"]" ] && [ -z "$(bash "$RUN" get gate)" ]'
 printf 'shared_files: CHANGELOG.md\ngate: echo gate-ok\npreview: echo preview-ok\n' >> .idleflow/conventions.md
 bash "$RUN" skip preview
 bash "$RUN" snapshot >/dev/null
-check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\"debt.md\",\"CHANGELOG.md\"]" ]'
+check "snapshot gives the run the shared files setup chose" '[ "$(idleflow_rt get .idleflow/runs/active/ownership.json shared)" = "[\".idleflow/debt.md\",\"CHANGELOG.md\"]" ]'
 check "snapshot gives the run the gate setup committed"     '[ "$(bash "$RUN" get gate)" = "echo gate-ok" ]'
 check "a skipped command stays skipped after snapshot"      '[ -z "$(bash "$RUN" get preview)" ]'
 check "skip refuses a key that is not a command"            '! bash "$RUN" skip mode 2>/dev/null'
@@ -1103,6 +1128,62 @@ rm -f .idleflow/idleflow.conf; [ ! -f "$scratch/conf.bak" ] || mv "$scratch/conf
 git remote remove origin; git config --unset url."$scratch/ci-remote.git".insteadOf; git rm -rq .github && commit -q -m "no workflows"
 check "a task blocked until a CI job is planned, asked, pushed and read as the run says" 'grep -q "write \`blocked_until: ci <job> — <what it waits to learn>\`" "$HERE/../agents/planner.md" && grep -q "or: ci <job> — " "$HERE/../templates/plan.md" && grep -q "^   \*\*CI evidence\.\*\* A field \`ci <job> — …\`" "$HERE/../commands/feature.md" && grep -qF "**Push and wait** / **I'"'"'ll paste the evidence** / **Stop the run**" "$HERE/../commands/feature.md" && grep -q "^   - Exit 3 (the job ended \`cancelled\`" "$HERE/../commands/feature.md" && grep -q "^   - Exit 1 (no \`gh\`" "$HERE/../commands/feature.md" && grep -q "\`ci push\` exits 2 once \`CI_EVIDENCE_TRIES\` are used up" "$HERE/../commands/feature.md" && grep -q "^- Never push, tag, open a pull request or start a workflow yourself\." "$HERE/../commands/feature.md" && grep -q "^CI_EVIDENCE_MINUTES=30$" "$HERE/../config/idleflow.conf" && grep -q "^CI_EVIDENCE_TRIES=2$" "$HERE/../config/idleflow.conf" && grep -q "CI_EVIDENCE_TRIES)" "$HERE/conf.sh" && grep -q "\`CI_EVIDENCE_MINUTES\` (1–720), \`CI_EVIDENCE_TRIES\` (1–5)" "$HERE/../commands/customize.md" && [ -n "$(bash "$RUN" conf | grep -x "CI_EVIDENCE_TRIES=2")" ] && grep -q "^| CI evidence |" "$HERE/../README.md"'
 
+echo "--- shared resources parallel tasks take turns on"
+git add -u && commit -q -m "tidy before shared resources"
+cp .idleflow/conventions.md "$d-conv.bak"
+printf 'shared_resources: integration-db — the integration suites; `scratch-dir` — the shared fixture folder; they reset it\n' >> .idleflow/conventions.md
+git add .idleflow/conventions.md && commit -q -m "shared resources"
+bash "$RUN" new shared >/dev/null 2>&1
+printf '%s\n' '## Shared resources' '- device — the one test device' '## Tasks' '### T1: one' 'uses: [integration-db]' 'owns: [a/**]' '### T2: two' 'uses: [`integration-db`, device]   # both' 'owns: [b/**]' \
+  '### T3: three' 'uses: none' 'owns: [c/**]' '### T4: four' 'uses: [ghost, Bad_Name]' 'owns: [e/**]' '### T5: five' 'uses:' '  - device' 'owns: [f/**]' > .idleflow/runs/active/plan.md
+pc="$(bash "$RUN" plan-check 2>&1)"
+check "plan-check accepts uses: naming resources conventions or the plan declare" '! echo "$pc" | has "T1 uses\|T2 uses\|T3 uses\|scratch-dir"'
+check "a part of shared_resources that is not <name> — <what uses it> names nothing, and plan-check says so" '! echo "$pc" | has "uses they" && echo "$pc" | has -F "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'"'
+check "plan-check names a resource nothing declares, a bad name and uses: on lines of their own" 'echo "$pc" | has -F "plan-check: T4 uses ghost, which neither shared_resources in conventions nor the plan" && echo "$pc" | has -F "plan-check: T4 uses '"'"'Bad_Name'"'"', which is not a resource name" && echo "$pc" | has -F "plan-check: T5 lists its uses: on lines of their own"'
+for t in T1 T2 T3; do bash "$RUN" wt add "$t" >/dev/null 2>&1; done
+sr="$d-tmp/shared-order"; : > "$sr"
+bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; sleep 6; echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
+for _ in $(seq 1 50); do grep -q T1-start "$sr" && break; sleep 0.1; done
+bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1
+bash "$RUN" exec T3 -- sh -c "echo T3 >> '$sr'" > /dev/null 2>&1
+t2err="$(bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" 2>&1)"; order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
+wait "$e1"
+check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
+check "a job's command file keeps the command as asked, without the hold" '! grep -q " lock " .idleflow/runs/active/tasks/T2/jobs/1/command'
+check "the resources are free once their commands end" '[ -z "$(ls -A "$utmp/resources" 2>/dev/null)" ]'
+mkdir -p "$utmp/resources/device/pids"; printf 'elsewhere\tr0\tT9\n' > "$utmp/resources/device/owner"; : > "$utmp/resources/device/pids/999999"
+check "a resource whose holder has died is taken" 'bash "$RUN" exec T2 -- true >/dev/null 2>&1 && [ ! -d "$utmp/resources/device" ]'
+bash "$RUN" exec T1 --limit 1 -- sleep 30 > /dev/null 2>&1
+check "a job stopped at its limit gives its resources back" 'bash "$RUN" lock --wait 1 integration-db -- true 2>/dev/null'
+bash "$RUN" lock device -- sleep 3 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
+wait "$lk"
+check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
+mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
+check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
+check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
+for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
+bash "$RUN" finish "done" >/dev/null 2>&1
+printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
+bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
+bash "$RUN" lock scratch-dir -- sleep 3 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
+wait "$lk"
+check "the gate holds every declared resource, so it waits for one another holds" '[ "$grc" = 0 ] && echo "$glog" | has "waiting for the shared resource scratch-dir" && echo "$glog" | has -x gate-ran'
+check "the time a gate waited is not counted as its own" '[ "$(bash "$RUN" get gate_seconds_max)" -lt 2 ]'
+bash "$RUN" custom set LOCK_WAIT_SECONDS 1 >/dev/null
+bash "$RUN" lock scratch-dir -- sleep 4 & lk=$!
+for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?
+wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
+check "a gate whose resource stays held is not run and exits 69, never as a red gate" '[ "$grc" = 69 ] && echo "$gout" | has "^repo gate base: not run, a shared resource stayed held (exit 69)"'
+bash "$RUN" finish "done" >/dev/null 2>&1; git config --local --unset idleflow.approved-gate
+check "LOCK_WAIT_SECONDS is a setting with a bound" 'grep -q "^LOCK_WAIT_SECONDS=1800$" "$HERE/../config/idleflow.conf" && grep -q "LOCK_WAIT_SECONDS)" "$HERE/conf.sh" && grep -q "\`LOCK_WAIT_SECONDS\` (1–86400)" "$HERE/../commands/customize.md"'
+check "the planner, the implementers and the reviewer know uses: and never add locks of their own" 'has -F "list it in the \`uses:\` of every task whose commands use it" "$HERE/../agents/planner.md" && [ -z "$(for a in implementer implementer-hard review-correct; do has -F "never add a lock of your own" "$HERE/../agents/$a.md" || echo "$a"; done)" ] && has "^uses: none " "$HERE/../templates/plan.md" && has "^## Shared resources" "$HERE/../templates/plan.md" && has "^shared_resources: unset$" "$HERE/../templates/conventions.md" && has -F "**Shared resources proposal**" "$HERE/../commands/feature.md"'
+cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
+
 echo "--- the repo's gate"
 git add -u && commit -q -m "tidy before the gate"
 cp .idleflow/conventions.md "$d-conv.bak"
@@ -1264,6 +1345,7 @@ busy_job "$jb"
 nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)"; out="$(bash "$RUN" new after-busy 2>&1)"; rc=$?
 check "new refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$brid" ] && has -F "new: the active run, which a new run would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "new --park <slug>" <<< "$out" && kill -0 "$live" 2>/dev/null'
 nid="$(bash "$RUN" new --park after-busy 2>"$scratch/park.err")"
+check "a parked run stays in the work history as abandoned" 'bash "$RUN" history "$brid" | has "^- run: .*; abandoned; care "'
 if [ -z "$on_windows" ]; then
   check "new --park parks it anyway and ends its job" '[ -n "$nid" ] && [ "$(bash "$RUN" get id)" = "$nid" ] && [ "$(idleflow_rt get ".idleflow/runs/$brid/run.json" status)" = abandoned ] && ! kill -0 "$live" 2>/dev/null'
 else
@@ -1444,6 +1526,7 @@ w1="$(bash "$RUN" wt add T1 2>/dev/null)"
 mkdir -p "$w1/src/sc" && echo a1 > "$w1/src/sa/a.txt" && echo b1 > "$w1/src/sb/b.txt" && echo c1 > "$w1/src/sc/c.txt"
 git -C "$w1" add src && git -C "$w1" -c user.name=t -c user.email=t@t commit -qm "T1: big work"
 bash "$RUN" set tasks.T1.status '"split"'; bash "$RUN" wt rm T1
+check "a task left split keeps its attempt in the work history, with its commit and branch" 'sid="$(bash "$RUN" get id)" && bash "$RUN" history "$sid" T1 | has "^- T1 split: left split; its branch is kept; model [^;]*; at $(git rev-parse --short=12 "idleflow/$sid/T1") on branch idleflow/$sid/T1$"'
 # a group merged meanwhile, so the sub-tasks start from a base the split task never saw
 echo other > src/other.txt && git add src/other.txt && commit -m "a group merged"
 printf '%s\n' '## Tasks' '### T2: part a' 'from: T1' 'owns: [src/sa/**]' '### T3: part b' 'from: T1' 'owns: [src/sb/**]' \
@@ -1700,7 +1783,7 @@ printf '\n```\n## inside a fence\n```\n' >> debt.md
 check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
 rm -f debt.md
 bash "$RUN" finish "done" >/dev/null
-check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a run that goes the light way (a \`care: blitz\` run or a small ask)" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: debt.md" "$HERE/../templates/conventions.md"'
+check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a run that goes the light way (a \`care: blitz\` run or a small ask)" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: .idleflow/debt.md" "$HERE/../templates/conventions.md"'
 check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
 check "a test designer writes each task's cases before any code, the planner puts them in the acceptance, and coverage and mutation tools measure their strength" 'td="$HERE/../agents/test-designer.md"; miss_ts=""; for a in implementer implementer-hard; do { has -F "coverage: <not measured (Coverage: none)" "$HERE/../agents/$a.md" && has -F "**Test strength.** With \`Coverage: <command>\`" "$HERE/../agents/$a.md"; } || miss_ts="$miss_ts $a"; done; [ -z "$miss_ts" ] && grep -qx "name: test-designer" "$td" && has -F "docs/research/failures-<class>.md" "$td" && has -F "**Test design**, after this first planner call" "$HERE/../commands/feature.md" && has -F "**Test strength**, everywhere in this run" "$HERE/../commands/feature.md" && has -F "5c. **Test design**" "$HERE/../agents/planner.md" && has -F "15. **Coverage**, when your prompt gives \`Coverage: <command>\`" "$HERE/../agents/review-correct.md" && has -F "\`gate\`, \`coverage\`, \`mutations\`" "$HERE/../agents/review-conform.md" && has -x "coverage: unset" "$HERE/../templates/conventions.md" && has -x "mutation: unset" "$HERE/../templates/conventions.md" && has -x "STEP_TEST_DESIGN=auto" "$HERE/../config/idleflow.conf"'
 check "conformance lets a debt fix remove its own entry, and checks a split sub-task's tests-first order after its bring-over" 'has -F "a task whose notes in the plan say \`fixes debt: \"<heading>\"\` may remove that entry" "$HERE/../agents/review-conform.md" && has -F "its first commit is the one \`wt add\` made to bring over the split task" "$HERE/../agents/review-conform.md"'
@@ -1744,6 +1827,7 @@ printf 'verdict: reject\nremedy: report\nfinding one\n' > .idleflow/runs/active/
 round_out="$(bash "$RUN" round T10 report 2>&1)"; t10_fix_base="$(git -C "$wr10" rev-parse HEAD)"
 bash "$RUN" round T10 report >/dev/null 2>&1; round_again=$?
 ( cd "$wr10" && echo f10b >> src/t10.py && git add src/t10.py && commit -m "ten, fixed" )
+check "a rejected round stays in the work history with its reviewers and the commit they saw" 'sid="$(bash "$RUN" get id)" && bash "$RUN" history "$sid" T10 | has "^- T10 round 1: rejected by correct (report next): correct: [^;]*; model [^;]*; at ${t10_fix_base:0:12} on branch idleflow/$sid/T10$"'
 check "round counts a fix round once, with the head it starts from and the reviews it answers" 'echo "$round_out" | has -F "round: report for T10, answering: correct" && [ "$round_again" = 5 ] && [ "$(bash "$RUN" get tasks.T10.fixes)" = 1 ] && [ "$(bash "$RUN" get tasks.T10.fix_base)" = "$t10_fix_base" ] && [ "$(bash "$RUN" get tasks.T10.round.kind)" = report ] && ! bash "$RUN" round T2 report 2>/dev/null && ! bash "$RUN" round T10 nonsense 2>/dev/null'
 # T12 used its one retry, and the re-review rejected it again with new findings
 wr12="$(bash "$RUN" wt add T12 2>/dev/null)"; ( cd "$wr12" && echo f12 > src/t12.py && git add src/t12.py && commit -m "twelve" )
@@ -1870,7 +1954,7 @@ check "the procedure goes on with each kept task from its step, and the implemen
 check "the run procedure and the handoffs name the resume command" 'grep -q "^\*\*Resuming a stopped run.\*\* When \`\$ARGUMENTS\` is \`resume <run id>\`" "$HERE/../commands/feature.md" && grep -q "/idleflow:feature resume <run id>" "$HERE/../commands/endsession.md" && grep -q "/idleflow:feature resume <run id>" "$HERE/../commands/progress.md"'
 
 echo "--- team"
-check "session notes are named by time and author" 'bash "$RUN" session-name | has -E "^docs/sessions/s_[0-9]{8}-[0-9]{4}-human\.md$"'
+check "session notes are named by time and author" 'bash "$RUN" session-name | has -E "^idleflow-docs/sessions/s_[0-9]{8}-[0-9]{4}-human\.md$"'
 # the clock is pinned for both names, so a minute that turns between them cannot change the answer
 # (the real date is looked up before the shim is on PATH, so the shim never runs itself)
 clock="$IDLEFLOW_TMP_ROOT/clock"; mkdir -p "$clock"
@@ -1881,7 +1965,7 @@ rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
 bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "idleflow-docs/progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
 # ignore_in: exclude keeps idleflow out of committed files, merge rules included
 cp .gitattributes "$d-attrs.bak"
 sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
@@ -1889,7 +1973,7 @@ git add .idleflow/conventions.md && commit -q -m "local rules"
 attrs="$(git rev-parse --git-common-dir)/info/attributes"; rm -f "$attrs"
 printf '.idleflow/suggestions.md\n' >> .git/info/exclude
 bash "$RUN" snapshot >/dev/null
-check "local merge rules go to .git/info/attributes" 'grep -qx "progress.md merge=union" "$attrs" && grep -qx ".idleflow/lessons.md merge=union" "$attrs" && cmp -s .gitattributes "$d-attrs.bak" && git diff --quiet HEAD -- .gitattributes'
+check "local merge rules go to .git/info/attributes" 'grep -qx "idleflow-docs/progress.md merge=union" "$attrs" && grep -qx ".idleflow/lessons.md merge=union" "$attrs" && cmp -s .gitattributes "$d-attrs.bak" && git diff --quiet HEAD -- .gitattributes'
 check "an ignored record gets no merge rule"          '! grep -q "suggestions.md" "$attrs"'
 doc="$(bash "$RUN" doctor 2>/dev/null)"
 check "doctor reads the local merge rules"            'echo "$doc" | has "^ok merges"'
@@ -1938,7 +2022,7 @@ doc="$(bash "$RUN" doctor 2>/dev/null)"
 check "doctor lists skipped and kept settings" 'echo "$doc" | has "^warn customizations: lines skipped" && echo "$doc" | has "^ok customizations: DIFF_LIMIT=3000"'
 bash "$RUN" custom set MODEL_REVIEW_CONFORM opus >/dev/null; mkdir -p .idleflow/agents; echo "Also check X." > .idleflow/agents/retro.md
 a1="$(bash "$RUN" agent review-conform 2>/dev/null)"; a2="$(bash "$RUN" agent retro 2>/dev/null)"
-check "agent reports model and instructions" 'echo "$a1" | has -x "model: opus" && echo "$a2" | has "^extra: .*\.idleflow/agents/retro\.md"'
+check "agent reports the model its pinned tier is here, and instructions" 'echo "$a1" | has -x "model: opus (tier frontier, from MODEL_REVIEW_CONFORM)" && echo "$a2" | has "^extra: .*\.idleflow/agents/retro\.md"'
 bash "$RUN" custom replace planner >/dev/null 2>&1
 a1="$(bash "$RUN" agent planner 2>/dev/null)"
 check "replace copies the built-in agent"  'grep -q "^name: idleflow-planner" .claude/agents/idleflow-planner.md && echo "$a1" | has -x "agent: idleflow-planner"'
@@ -1952,7 +2036,7 @@ check "merge keeps the project's edits"    'grep -q "planner for this repo" .cla
 bash "$RUN" custom restore planner >/dev/null 2>&1
 printf -- '- [r1] SIZE_S_MAX: 150 -> 200 because a; evidence: r1\n- [r2] SIZE_S_MAX: 150 -> 250 because b; evidence: r1 r2\n- [r2] MAX_RETRIES: 1 -> 2 because c; evidence: r2\n- [r2] DIFF_LIMIT: 1500 -> 3000 because d; evidence: r2\n' > .idleflow/runs/config-proposals.md
 printf -- '- declined: MAX_RETRIES -> 2 (r2, today)\n' > .idleflow/suggestions.md
-sug="$(bash "$RUN" doctor 2>/dev/null | grep '^suggest' || true)"
+sug="$(bash "$RUN" doctor 2>/dev/null | grep '^suggest [A-Z]' || true)"
 check "doctor offers the newest open suggestion" '[ "$(echo "$sug" | wc -l | tr -d " ")" = "1" ] && echo "$sug" | has "^suggest SIZE_S_MAX: .*150 -> 250.*fix: /idleflow:customize SIZE_S_MAX 250"'
 a1="$(bash "$RUN" agent planner 2>/dev/null)"
 check "restore brings the built-in back"   '[ ! -e .claude/agents/idleflow-planner.md ] && echo "$a1" | has -x "agent: idleflow:planner"'
@@ -2217,7 +2301,7 @@ check "a change to a file git ignores is planned by hand after merge" 'grep -q "
 check "the designer and design reviewer exist" '[ -f "$HERE/../agents/designer.md" ] && [ -f "$HERE/../agents/review-design.md" ] && grep -q "\"ui\"" "$HERE/../agents/classifier.md" && grep -q "^### 2c. Design" "$HERE/../commands/feature.md"'
 check "the API reviewer exists and reviews every task the plan marks api" '[ -f "$HERE/../agents/review-api.md" ] && [ -f "$HERE/../procedures/api-design.md" ] && grep -q "^api: true | false" "$HERE/../templates/plan.md" && grep -q "^4b. \*\*API marking.\*\*" "$HERE/../agents/planner.md" && grep -qF "An \`api: true\` task at any size also gets \`idleflow:review-api\`" "$HERE/../commands/feature.md" && grep -qF "review/<id>-api.md" "$HERE/../commands/feature.md"'
 check "the API reviewer follows the API's own conventions before any guide" 'grep -q "^## 1. The API.s own conventions come first" "$HERE/../procedures/api-design.md" && grep -q "^## 4. Outside callers" "$HERE/../procedures/api-design.md" && grep -q "^callers: " "$HERE/../agents/review-api.md" && grep -q "^conventions: " "$HERE/../agents/review-api.md"'
-check "the security reviewer exists and reviews every task the plan marks security" '[ -f "$HERE/../agents/review-security.md" ] && [ -f "$HERE/../procedures/security-review.md" ] && grep -q "^security: true | false" "$HERE/../templates/plan.md" && grep -q "^6b. \*\*Security marking.\*\*" "$HERE/../agents/planner.md" && grep -qF "A task marked \`security: true\` is also \`model: opus\`." "$HERE/../agents/planner.md" && grep -qF "\`accepted risk: <the weakness> — <why>\`" "$HERE/../agents/planner.md" && grep -qF "A \`security: true\` task at any size also gets \`idleflow:review-security\`" "$HERE/../commands/feature.md" && grep -qF "\`\${CLAUDE_PLUGIN_ROOT}/procedures/security-review.md\`, the output path \`review/<id>-security.md\` and \`Run commands with:" "$HERE/../commands/feature.md"'
+check "the security reviewer exists and reviews every task the plan marks security" '[ -f "$HERE/../agents/review-security.md" ] && [ -f "$HERE/../procedures/security-review.md" ] && grep -q "^security: true | false" "$HERE/../templates/plan.md" && grep -q "^6b. \*\*Security marking.\*\*" "$HERE/../agents/planner.md" && grep -qF "A task marked \`security: true\` is also \`model: frontier\`." "$HERE/../agents/planner.md" && grep -qF "\`accepted risk: <the weakness> — <why>\`" "$HERE/../agents/planner.md" && grep -qF "A \`security: true\` task at any size also gets \`idleflow:review-security\`" "$HERE/../commands/feature.md" && grep -qF "\`\${CLAUDE_PLUGIN_ROOT}/procedures/security-review.md\`, the output path \`review/<id>-security.md\` and \`Run commands with:" "$HERE/../commands/feature.md"'
 check "a security finding needs a trace, a CWE id and the repo's own control" 'grep -q "^## 2. The repo.s own security architecture is the convention" "$HERE/../procedures/security-review.md" && grep -q "^trace: " "$HERE/../agents/review-security.md" && grep -q "^cwe: " "$HERE/../agents/review-security.md" && grep -q "^control: " "$HERE/../agents/review-security.md" && grep -q "^accepted: " "$HERE/../agents/review-security.md" && grep -qF "a \`medium\` finding whose \`accepted:\` is \`no\`" "$HERE/../agents/review-security.md"'
 check "requirements no screen shows reach the plan" 'grep -q "^- \`design.md\` at the output path: the screens for this run, \"Not on a screen\"" "$HERE/../agents/designer.md" && grep -q "Each line under \"Not on a screen\" becomes acceptance of the task that builds its surface" "$HERE/../agents/planner.md" && grep -q "listed under \"Not on a screen\"" "$HERE/../procedures/design.md"'
 check "the design handbook carries the contrast rule" 'grep -q "4.5:1" "$HERE/../procedures/design.md" && grep -q "0.2126 R + 0.7152 G + 0.0722 B" "$HERE/../procedures/design-data.md"'
@@ -2237,7 +2321,7 @@ check "the conformance reviewer names every field the implementer's report has" 
 check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "^while_waiting: work\$" "$HERE/../templates/conventions.md" && grep -qF "**While a slow step runs, everywhere in this run.**" "$HERE/../commands/feature.md" && grep -qF "A missing line means \`wait\`." "$HERE/../commands/feature.md" && grep -qF "the awaited result is never assumed" "$HERE/../commands/feature.md" && grep -qF "is not a step this file orders after the awaited one" "$HERE/../commands/feature.md" && grep -qF "Before the run stops or finishes, wait for everything started in the meantime" "$HERE/../commands/feature.md" && grep -qF "\`while_waiting:\` under" "$HERE/../commands/customize.md" && grep -q "language tone explain asking care report learning while_waiting rereview component_add; do" "$HERE/run.sh"'
 check "how much idleflow explains is one setting every command follows" 'grep -q "^explain: unset\$" "$HERE/../templates/conventions.md" && grep -q "^- \*\*\`explain\`\*\* sets how much is explained" "$HERE/../procedures/talking.md" && grep -q "^  - \`novice\`" "$HERE/../procedures/talking.md" && grep -q "^  - \`expert\`" "$HERE/../procedures/talking.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/init.md" && grep -qF "How much should idleflow explain?" "$HERE/../commands/setup.md" && grep -qF "\`explain:\` in conventions is answered" "$HERE/../commands/setup.md" && grep -q "services_start language tone explain" "$HERE/run.sh" && grep -qF "\`explain:\` and \`report:\` under" "$HERE/../commands/customize.md" && [ -z "$(cd "$HERE/../commands" && grep -L "\`tone:\` and \`explain:\` from conventions" *.md | grep -vx fix.md)" ]'
 check "who reads the reports is one setting every report follows, and nothing is dropped for a manager" 'has -x "report: builder" "$HERE/../templates/conventions.md" && has "^- \*\*\`report\`\*\* sets who the reports are for" "$HERE/../procedures/talking.md" && has -F "go in one closing section, **For whoever builds it**" "$HERE/../procedures/talking.md" && has -F "Every failure, open finding, unverified check and follow-up still appears" "$HERE/../procedures/talking.md" && has -F "Under \`report: manager\`, write all of this for its reader" "$HERE/../commands/feature.md" && has -F "\`explain:\` and \`report:\` under" "$HERE/../commands/customize.md" && has -F "**Learning.** \`learning:\` under" "$HERE/../commands/customize.md"'
-check "teach keeps a learning note per run, and shadow has the human build every task idleflow would spawn an implementer for" 'has -x "learning: off" "$HERE/../templates/conventions.md" && has -x "learning_log: learning.md" "$HERE/../templates/conventions.md" && has "^- \*\*\`learning\`\*\*" "$HERE/../procedures/talking.md" && has -x "## Teach" "$HERE/../procedures/learning.md" && has -x "## Shadow" "$HERE/../procedures/learning.md" && has -F "own records only" "$HERE/../procedures/learning.md" && has -F "**Done, check it** / **Give me a hint** / **Build this task for me** / **Stop the run**" "$HERE/../procedures/learning.md" && has -F "never from what you expect them to show" "$HERE/../procedures/learning.md" && has -F "With no human present, nothing is built" "$HERE/../procedures/learning.md" && has -F "an unfinished attempt is the normal path of learning, never a plan defect" "$HERE/../procedures/learning.md" && has -F "remedy is the orchestrator"  "$HERE/../procedures/learning.md" && has -F "Under \`learning: shadow\` the human builds, and the two rules below" "$HERE/../commands/feature.md" && has -F "**Learning modes, everywhere in this run.**" "$HERE/../commands/feature.md" && has -F "wherever this file spawns an implementer for a task" "$HERE/../commands/feature.md" && has -F "Under \`learning: teach\`, write and commit the learning note now" "$HERE/../commands/feature.md" && has -F "procedures/learning.md" "$HERE/../README.md"'
+check "teach keeps a learning note per run, and shadow has the human build every task idleflow would spawn an implementer for" 'has -x "learning: off" "$HERE/../templates/conventions.md" && has -x "learning_log: idleflow-docs/learning.md" "$HERE/../templates/conventions.md" && has "^- \*\*\`learning\`\*\*" "$HERE/../procedures/talking.md" && has -x "## Teach" "$HERE/../procedures/learning.md" && has -x "## Shadow" "$HERE/../procedures/learning.md" && has -F "own records only" "$HERE/../procedures/learning.md" && has -F "**Done, check it** / **Give me a hint** / **Build this task for me** / **Stop the run**" "$HERE/../procedures/learning.md" && has -F "never from what you expect them to show" "$HERE/../procedures/learning.md" && has -F "With no human present, nothing is built" "$HERE/../procedures/learning.md" && has -F "an unfinished attempt is the normal path of learning, never a plan defect" "$HERE/../procedures/learning.md" && has -F "remedy is the orchestrator"  "$HERE/../procedures/learning.md" && has -F "Under \`learning: shadow\` the human builds, and the two rules below" "$HERE/../commands/feature.md" && has -F "**Learning modes, everywhere in this run.**" "$HERE/../commands/feature.md" && has -F "wherever this file spawns an implementer for a task" "$HERE/../commands/feature.md" && has -F "Under \`learning: teach\`, write and commit the learning note now" "$HERE/../commands/feature.md" && has -F "procedures/learning.md" "$HERE/../README.md"'
 check "R3 chunks and concatenates"      'grep -q "stack-research-<n>.md" "$setup" && grep -q "\`cat\` them in order into \`.idleflow/runs/active/stack-research.md\` before step 3" "$setup"'
 
 # one term per concept: run.sh vocab over idleflow's own Markdown, and what it counts as a hit
@@ -2252,7 +2336,7 @@ check "vocab finds the same hits from a subfolder, with the vocabulary named fro
 mkdir -p "$scratch/vrepo2/docs" && git -C "$scratch/vrepo2" init -q && git -C "$scratch/vrepo2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 cp "$scratch/vocab.md" "$scratch/vrepo2/docs/v.md" && cp "$scratch/vdoc.md" "$scratch/vrepo2/a.md" && git -C "$scratch/vrepo2" add -A && git -C "$scratch/vrepo2" -c user.name=t -c user.email=t@t commit -qm docs
 check "vocab --since checks the Markdown the later commits changed, never the vocabulary file" '(cd "$scratch/vrepo2" && bash "$RUN" vocab --file docs/v.md --since HEAD~1) > "$scratch/vc.out" 2>&1; [ $? = 1 ] && [ "$(wc -l < "$scratch/vc.out" | tr -d " ")" = 5 ] && ! has -F "v.md:" "$scratch/vc.out" && (cd "$scratch/vrepo2" && bash "$RUN" vocab --file docs/v.md --since HEAD) && { (cd "$scratch/vrepo2" && bash "$RUN" vocab --file docs/v.md --since no-such-rev 2>/dev/null); [ $? = 2 ]; }'
-check "the vocabulary template seeds terms a new repo's docs are checked against" 'printf "the main repo\n" > "$scratch/vtm.md"; bash "$RUN" vocab --file "$HERE/../templates/vocabulary.md" "$scratch/vtm.md" > /dev/null; [ $? = 1 ] && has -F "\`templates/vocabulary.md\` to the vocabulary file" "$HERE/../procedures/repo-setup.md" && has "^vocabulary_file: vocabulary.md$" "$HERE/../templates/conventions.md"'
+check "the vocabulary template seeds terms a new repo's docs are checked against" 'printf "the main repo\n" > "$scratch/vtm.md"; bash "$RUN" vocab --file "$HERE/../templates/vocabulary.md" "$scratch/vtm.md" > /dev/null; [ $? = 1 ] && has -F "\`templates/vocabulary.md\` to the vocabulary file" "$HERE/../procedures/repo-setup.md" && has "^vocabulary_file: idleflow-docs/vocabulary.md$" "$HERE/../templates/conventions.md"'
 check "a run checks each task's Markdown and the docs its agents write, and those agents get the vocabulary" 'has -F "**Vocabulary check**, before a task'"'"'s review: \`bash \"\$RUN\" vocab --task <id>\`" "$HERE/../commands/feature.md" && has -F "Every agent that writes the repo'"'"'s docs gets \`Vocabulary: <that path>\`" "$HERE/../commands/feature.md" && has -F "This round is not one of step 7'"'"'s fix rounds" "$HERE/../commands/feature.md" && n=0 && for a in planner doc-keeper retro implementer implementer-hard; do has -F "When your prompt gives \`Vocabulary: <path>\`" "$HERE/../agents/$a.md" && n=$((n + 1)); done && [ "$n" = 5 ]'
 check "vocab refuses a vocabulary that bans nothing rather than pass every file" 'printf "| use | means | never write |\n|---|---|---|\n| human | x | |\n" > "$scratch/vnone.md"; bash "$RUN" vocab --file "$scratch/vnone.md" "$scratch/vdoc.md" 2> "$scratch/vnone.err"; [ $? = 2 ] && has -F "has no" "$scratch/vnone.err"'
 check "vocab passes a file with no hit, and a call with no file" 'printf "the main checkout\n" > "$scratch/vok.md" && bash "$RUN" vocab --file "$scratch/vocab.md" "$scratch/vok.md" && bash "$RUN" vocab --file "$scratch/vocab.md"'
@@ -2467,8 +2551,11 @@ check "ui-rules-scan exits 0 on clean files and 2 for a folder that is not a git
 check "ui-rules-scan exits 2 for --repo with no folder and for an unknown option" 'bash "$UIR" --repo >/dev/null 2>&1; rc=$?; (cd "$ux" && bash "$UIR" --help) >/dev/null 2>&1; rc2=$?; [ "$rc" = 2 ] && [ "$rc2" = 2 ]'
 check "every rule ui-rules-scan reports has its severity in the design review" 'ids="$(grep -o "hit(\"[a-z-]*\"" "$HERE/ui-rules-scan.sh" | cut -d"\"" -f2 | sort -u)"; miss=0; for id in $ids; do has -F "\`$id\`" "$HERE/../agents/review-design.md" || miss=1; done; [ -n "$ids" ] && [ "$miss" = 0 ]'
 check "the design review checks a chosen style family, motion, the rules a screenshot cannot show, library components and the console" 'rd="$HERE/../agents/review-design.md"; has -F "When the design system'"'"'s Direction names a \`Style:\` other than \`none\`" "$rd" && has "^6\. \*\*Motion\.\*\*" "$rd" && has -F "design knowledge base §5.3 to §5.7" "$rd" && has -F "reference/animation.md" "$rd" && has "^7\. \*\*Rules a screenshot cannot show\.\*\*" "$rd" && has -F "scripts/ui-rules-scan.sh" "$rd" && has "^8\. \*\*Library components\.\*\*" "$rd" && has -F "read the browser console and the network requests" "$rd" && { n=0; for item in Controls Inputs Media Numbers Typography Locale Touch "Browser and theme" Focus Zoom; do has -F -e "- **$item.**" "$HERE/../procedures/design-data.md" && n=$((n+1)); done; [ "$n" = 10 ]; }'
-check "feedback, continuity and placement are specified per screen, tokenised, built and checked frame by frame" 'd="$HERE/../procedures/design.md"; has -F "**Feedback at the element.**" "$d" && has -F "**Continuity between screens.**" "$d" && has -F "**Placement near the trigger.**" "$d" && has -F "the feedback for every state change and the transition for every way in and out" "$d" && has -F "| feedback | 150 to 200 ms |" "$HERE/../procedures/design-data.md" && has -F "| transition | 250 to 400 ms |" "$HERE/../procedures/design-data.md" && has -F "the feedback and transition tokens" "$HERE/../templates/design-system.md" && has -F "the feedback for every state change and the transition for every way in and out of the screen" "$HERE/../agents/designer.md" && has -F "with the feedback, transitions and opening places their specs list" "$HERE/../agents/implementer.md" && has -F "capture several frames across each one" "$HERE/../agents/review-design.md"'
-check "the handbook keeps structure quiet, depth single, padding and radius consistent and neutrals off the pure values, citing its primary sources" 'd="$HERE/../procedures/design.md"; has -F "Structure is low-contrast and content high-contrast" "$d" && has -F "never the pure values" "$d" && has -F "One depth technique per theme" "$d" && has -F "outer padding is at least its inner padding" "$d" && has -F "the outer radius minus the gap" "$d" && has -x "## Primary sources" "$HERE/../procedures/design-data.md" && [ "$(sed -n "/^## Primary sources/,/^## Breakpoints/p" "$HERE/../procedures/design-data.md" | grep -c "https://")" -ge 3 ]'
+check "feedback, continuity and placement are specified per screen, tokenised, built and checked frame by frame" 'hb="$HERE/../procedures/design.md"; has -F "**Feedback at the element.**" "$hb" && has -F "**Continuity between screens.**" "$hb" && has -F "**Placement near the trigger.**" "$hb" && has -F "the feedback for every state change and the transition for every way in and out" "$hb" && has -F "| feedback | 150 to 200 ms |" "$HERE/../procedures/design-data.md" && has -F "| transition | 250 to 400 ms |" "$HERE/../procedures/design-data.md" && has -F "the feedback and transition tokens" "$HERE/../templates/design-system.md" && has -F "the feedback for every state change and the transition for every way in and out of the screen" "$HERE/../agents/designer.md" && has -F "with the feedback, transitions and opening places their specs list" "$HERE/../agents/implementer.md" && has -F "capture several frames across each one" "$HERE/../agents/review-design.md"'
+git init -q "$d/gc-probe"
+check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_GITCONFIG" ] && [ -O "$SUITE_GITCONFIG" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
+check "a check cannot move the suite's folder: d is read-only" '! (d=/elsewhere) 2>/dev/null && [ "$d" = "$SUITE_ROOT" ]'
+check "the handbook keeps structure quiet, depth single, padding and radius consistent and neutrals off the pure values, citing its primary sources" 'hb="$HERE/../procedures/design.md"; has -F "Structure is low-contrast and content high-contrast" "$hb" && has -F "never the pure values" "$hb" && has -F "One depth technique per theme" "$hb" && has -F "outer padding is at least its inner padding" "$hb" && has -F "the outer radius minus the gap" "$hb" && has -x "## Primary sources" "$HERE/../procedures/design-data.md" && [ "$(sed -n "/^## Primary sources/,/^## Breakpoints/p" "$HERE/../procedures/design-data.md" | grep -c "https://")" -ge 3 ]'
 check "the explorer records the component library, and implementers install from it and look at their screens" 'has -F "a component library'"'"'s config file at the repo root" "$HERE/../agents/explorer.md" && has "^- UI components: library config" "$HERE/../templates/context.md" && { miss=0; for a in implementer implementer-hard; do has -F "**The component library.**" "$HERE/../agents/$a.md" && has -F "\`Component installer: <command>\`, with the component" "$HERE/../agents/$a.md" && has -F "**Look at what you built.**" "$HERE/../agents/$a.md" && has -F "screens: not opened (<which was missing>)" "$HERE/../agents/$a.md" || miss=1; done; [ "$miss" = 0 ]; } && [ "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer.md")" = "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer-hard.md")" ]'
 check "the UX review records the console at every step" 'has -F "also read the browser console and the failed network requests" "$HERE/../procedures/ux-review.md"'
 # #318 item 4: /idleflow:design passes, and the polish pass after merge
@@ -2539,14 +2626,16 @@ printf 'Q9: default (human not present)\nthe tone: plain (autopilot)\n' >> "$dr/
 check "after finish the run id still lists its decisions, and lines of the earlier format show as they are" '[ "$(grep -c "^$did: " "$scratch/dec.out")" = 4 ] && has -xF "$did: the tone: plain (autopilot)" "$scratch/dec.out" && has -xF "  reason: not recorded (an earlier format)" "$scratch/dec.out"'
 check "every decision made for a human not present is recorded one way, read back by the planner and shown at the end" 'has -F "**Deciding for a human who is not there.**" "$HERE/../procedures/talking.md" && has -F "**Deciding for a human who is not there** says" "$HERE/../procedures/modes.md" && ! grep -rqF "(autopilot)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && ! grep -rqF "(default, human not present)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" "$HERE/../agents" && has -F "decided --list <run id>" "$HERE/../commands/feature.md" && has -F "decided --list <run id>" "$HERE/../skills/quick/SKILL.md" && has -F "[AUTOMATED DECISIONS TAKEN BY AGENT]" "$HERE/../agents/planner.md" && has -F "decided --list <their run ids>" "$HERE/../commands/endsession.md" && has -F "decided --list <their run ids>" "$HERE/../commands/progress.md"'
 
-# routing: each kind of work runs at the model and effort the map gives it, raised for risky work
+# routing: each kind of work runs at the model tier and effort the map gives it, raised for risky work
+# (availability records and provider lists are read from this scratch cache, never the machine's own)
+export XDG_CACHE_HOME="$scratch/xdg"
 rr="$scratch/routefx"; mkdir -p "$rr/.idleflow" && git -C "$rr" init -q && git -C "$rr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 PMAP="$HERE/../config/routing.conf"
 check "the plugin's routing map is valid" 'idleflow_rt routemap check "$PMAP" - >/dev/null'
 badmap() { printf '%s\n' "$@" > "$scratch/badmap.conf"; ! idleflow_rt routemap check "$PMAP" "$scratch/badmap.conf" >/dev/null 2>&1; }
 grep -E '^(chat|search|check|mechanical|research|write|build|plan|review) ' "$PMAP" > "$scratch/goodmap.conf"
 check "a project map is refused for an unknown kind, model or effort, a risk route below the plain one, a missing or repeated kind, a weight line or a stray word" 'idleflow_rt routemap check "$PMAP" "$scratch/goodmap.conf" >/dev/null && badmap "$(cat "$scratch/goodmap.conf")" "talk haiku/low haiku/low" && badmap "$(sed "s#^chat .*#chat gpt/low sonnet/medium#" "$scratch/goodmap.conf")" && badmap "$(sed "s#^chat .*#chat haiku/tiny sonnet/medium#" "$scratch/goodmap.conf")" && badmap "$(sed "s#^build .*#build opus/high sonnet/high#" "$scratch/goodmap.conf")" && badmap "$(sed "s#^build .*#build opus/high opus/medium#" "$scratch/goodmap.conf")" && badmap "$(grep -v "^plan " "$scratch/goodmap.conf")" && badmap "$(cat "$scratch/goodmap.conf")" "plan opus/high opus/xhigh" && badmap "$(cat "$scratch/goodmap.conf")" "weight haiku 1" && badmap "$(sed "s#^build .*#build sonnet/medium opus/high always#" "$scratch/goodmap.conf")"'
-check "a project map line keeps its route and pin, and get refuses an unknown kind or risk (exit 2)" 'sed "s#^review .*#review sonnet/high opus/xhigh pinned#" "$scratch/goodmap.conf" > "$scratch/pinmap.conf" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/pinmap.conf" review low)" = "sonnet high pinned" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/pinmap.conf" review high)" = "opus xhigh pinned" ] && [ "$(idleflow_rt routemap get "$PMAP" - build high)" = "opus high" ] && { idleflow_rt routemap get "$PMAP" - talk low >/dev/null 2>&1; [ $? = 2 ]; } && { idleflow_rt routemap get "$PMAP" - build medium >/dev/null 2>&1; [ $? = 2 ]; }'
+check "a project map line keeps its route and pin, and get refuses an unknown kind or risk (exit 2)" 'sed "s#^review .*#review sonnet/high opus/xhigh pinned#" "$scratch/goodmap.conf" > "$scratch/pinmap.conf" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/pinmap.conf" review low)" = "standard high pinned" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/pinmap.conf" review high)" = "frontier xhigh pinned" ] && [ "$(idleflow_rt routemap get "$PMAP" - build high)" = "frontier high" ] && { idleflow_rt routemap get "$PMAP" - talk low >/dev/null 2>&1; [ $? = 2 ]; } && { idleflow_rt routemap get "$PMAP" - build medium >/dev/null 2>&1; [ $? = 2 ]; }'
 
 (cd "$rr" && bash "$RUN" new routing >/dev/null 2>&1)
 (cd "$rr" && bash "$RUN" route explorer) > "$scratch/route.out" 2>&1
@@ -2555,40 +2644,76 @@ printf 'ROUTING=on\nMODEL_RED_TEAM=sonnet\n' > "$rr/.idleflow/idleflow.conf"
 mkdir -p "$rr/.idleflow/runs/active"
 printf '# Plan\n\n## Tasks\n\n### T1: pay\ngroup: 1\nrisk: high — money\nsecurity: false\n\n### T2: copy\ngroup: 1\nrisk: low\nsecurity: false\n\n### T3: auth\ngroup: 1\nrisk: low\nsecurity: true\n' > "$rr/.idleflow/runs/active/plan.md"
 (cd "$rr" && bash "$RUN" set risk '"low"' && bash "$RUN" route explorer && bash "$RUN" route implementer --task T1 && bash "$RUN" route implementer --task T2 && bash "$RUN" route review-correct --task T3 && bash "$RUN" route red-team && bash "$RUN" route --kind mechanical) > "$scratch/route.out" 2>&1; rrc=$?
-check "route gives each spawn its kind's route, the risk route for a risky task or a security task, a pinned agent's model, and numbers the spawns" '[ "$rrc" = 0 ] && [ "$(grep -c "^spawn: " "$scratch/route.out")" = 6 ] && has -xF "spawn: 6" "$scratch/route.out" && [ "$(sed -n 1,5p "$scratch/route.out" | tr "\n" "|")" = "kind: search|risk: low|model: haiku|effort: low|spawn: 1|" ] && [ "$(sed -n 6,10p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: high|model: opus|effort: high|spawn: 2|" ] && [ "$(sed -n 11,15p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: low|model: sonnet|effort: medium|spawn: 3|" ] && [ "$(sed -n 16,20p "$scratch/route.out" | tr "\n" "|")" = "kind: review|risk: high|model: opus|effort: xhigh|spawn: 4|" ] && has -xF "model: sonnet (pinned by MODEL_RED_TEAM)" "$scratch/route.out" && has -xF "kind: mechanical" "$scratch/route.out" && [ "$(cd "$rr" && bash "$RUN" get spawns.2.task)" = T1 ]'
+check "route gives each spawn its kind's tier and the model it is here, the risk route for a risky task or a security task, a pinned agent's tier, and numbers the spawns" '[ "$rrc" = 0 ] && [ "$(grep -c "^spawn: " "$scratch/route.out")" = 6 ] && has -xF "spawn: 6" "$scratch/route.out" && [ "$(sed -n 1,6p "$scratch/route.out" | tr "\n" "|")" = "kind: search|risk: low|tier: fast|model: haiku|effort: low|spawn: 1|" ] && [ "$(sed -n 7,12p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: high|tier: frontier|model: opus|effort: high|spawn: 2|" ] && [ "$(sed -n 13,18p "$scratch/route.out" | tr "\n" "|")" = "kind: build|risk: low|tier: standard|model: sonnet|effort: medium|spawn: 3|" ] && [ "$(sed -n 19,24p "$scratch/route.out" | tr "\n" "|")" = "kind: review|risk: high|tier: frontier|model: opus|effort: xhigh|spawn: 4|" ] && has -xF "tier: standard (pinned by MODEL_RED_TEAM)" "$scratch/route.out" && [ "$(cd "$rr" && bash "$RUN" get spawns.2.tier)" = frontier ] && has -xF "kind: mechanical" "$scratch/route.out" && [ "$(cd "$rr" && bash "$RUN" get spawns.2.task)" = T1 ]'
 (cd "$rr" && bash "$RUN" route tokens 1 1000 && bash "$RUN" route tokens 1 500 && bash "$RUN" route tokens 2 2000 && bash "$RUN" route fail 3 "sent back by the correctness reviewer") > /dev/null 2>&1
 (cd "$rr" && bash "$RUN" route tokens 9 10) > /dev/null 2>&1; rtc=$?
 check "route tokens adds up a spawn's tokens, route fail records why, and both refuse a spawn the run never made" '[ "$(cd "$rr" && bash "$RUN" get spawns.1.tokens)" = 1500 ] && [ "$(cd "$rr" && bash "$RUN" get spawns.3.outcome)" = fail ] && [ "$(cd "$rr" && bash "$RUN" get spawns.3.reason)" = "sent back by the correctness reviewer" ] && [ "$rtc" = 1 ]'
 (cd "$rr" && bash "$RUN" route report) > "$scratch/rreport.out" 2>&1
-check "route report says what ran where and what it saved against running everything on fable" 'has -F "search: 1 spawn at haiku/low" "$scratch/rreport.out" && has "^saved: [0-9][0-9]*%$" "$scratch/rreport.out" && has " at fable$" "$scratch/rreport.out"'
+check "route report says what ran where and what it saved against running everything at the strongest tier" 'has -F "search: 1 spawn at fast/low" "$scratch/rreport.out" && has "^saved: [0-9][0-9]*%$" "$scratch/rreport.out" && has " at planner$" "$scratch/rreport.out"'
 (cd "$rr" && bash "$RUN" set risk '"high"' && bash "$RUN" route implementer --task T2) > "$scratch/route2.out" 2>&1
 (cd "$rr" && bash "$RUN" route implementer --task T9) > /dev/null 2>&1; rnc=$?
 check "a task only raises the run's risk, and route refuses a task the plan does not have" 'has -xF "risk: high" "$scratch/route2.out" && [ "$rnc" = 1 ] && [ "$(cd "$rr" && bash "$RUN" get spawn_count)" = 7 ]'
 (cd "$rr" && bash "$RUN" set risk '"low"') > /dev/null 2>&1
 (cd "$rr" && bash "$RUN" route learn) > "$scratch/rlearn.out" 2>&1
-check "route learn writes one evidence line per kind of the run to the routing log from the spawns at the plain route, the failed kind with its reason" '[ "$(grep -c " build " "$rr/.idleflow/routing-log.md")" = 1 ] && has -F "build sonnet/medium fail spawns=1" "$rr/.idleflow/routing-log.md" && has -F "sent back by the correctness reviewer" "$rr/.idleflow/routing-log.md" && has -F "search haiku/low pass spawns=1 tokens=1500" "$rr/.idleflow/routing-log.md" && [ ! -f "$rr/.idleflow/routing.conf" ]'
+check "route learn writes one evidence line per kind of the run to the routing log from the spawns at the plain route, the failed kind with its reason" '[ "$(grep -c " build " "$rr/.idleflow/routing-log.md")" = 1 ] && has -F "build standard/medium fail spawns=1" "$rr/.idleflow/routing-log.md" && has -F "sent back by the correctness reviewer" "$rr/.idleflow/routing-log.md" && has -F "search fast/low pass spawns=1 tokens=1500" "$rr/.idleflow/routing-log.md" && [ ! -f "$rr/.idleflow/routing.conf" ]'
 
 # learning: a second failed run raises the kind one step; five passes in a row lower it; a pinned kind never moves
 lrn() { printf '{"spawns": {"1": {"agent": "implementer", "kind": "build", "risk": "low", "task": "T1", "model": "sonnet", "effort": "%s", "tokens": 10, "outcome": "%s"}}}\n' "${3:-medium}" "$1" > "$scratch/lrun.json"; idleflow_rt routelearn "$PMAP" "$scratch/lmap.conf" "$scratch/llog.md" "$scratch/lrun.json" "$2" 2026-12-01 2 5; }
 rm -f "$scratch/lmap.conf" "$scratch/llog.md"
 lrn fail r1 > "$scratch/l1.out"; lrn fail r2 > "$scratch/l2.out"
-check "two failed runs raise build one step, write the project map and log the move with its evidence" '[ ! -s "$scratch/l1.out" ] && has -F "moved build sonnet/medium -> sonnet/high" "$scratch/l2.out" && has -F "moved build sonnet/medium -> sonnet/high: 2 of 2 runs failed (r1, r2)" "$scratch/llog.md" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet high" ] && ! has "^weight " "$scratch/lmap.conf" && idleflow_rt routemap check "$PMAP" "$scratch/lmap.conf" >/dev/null'
+check "two failed runs raise build one step, write the project map and log the move with its evidence (a spawn recorded with only an older model name counts as its tier)" '[ ! -s "$scratch/l1.out" ] && has -F "moved build standard/medium -> standard/high" "$scratch/l2.out" && has -F "moved build standard/medium -> standard/high: 2 of 2 runs failed (r1, r2)" "$scratch/llog.md" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "standard high" ] && ! has "^weight " "$scratch/lmap.conf" && idleflow_rt routemap check "$PMAP" "$scratch/lmap.conf" >/dev/null'
 lrn fail f3 > /dev/null; for i in 1 2 3 4; do lrn pass "p$i" high > "$scratch/lp.out"; done
-check "a failure and four passes after the move do not move it" '[ ! -s "$scratch/lp.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet high" ]'
+check "a failure and four passes after the move do not move it" '[ ! -s "$scratch/lp.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "standard high" ]'
 lrn pass p5 high > "$scratch/lp.out"
-check "the fifth pass in a row since the last failure lowers it one step" 'has -F "moved build sonnet/high -> sonnet/medium: 5 passes in a row" "$scratch/lp.out" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet medium" ]'
+check "the fifth pass in a row since the last failure lowers it one step" 'has -F "moved build standard/high -> standard/medium: 5 passes in a row" "$scratch/lp.out" && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "standard medium" ]'
 sed -i.bak "s#^build .*#build sonnet/medium opus/high pinned#" "$scratch/lmap.conf"
 lrn fail q1 > /dev/null; lrn fail q2 > "$scratch/lq.out"
-check "a pinned kind never moves, whatever the evidence" '[ ! -s "$scratch/lq.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "sonnet medium pinned" ]'
+check "a pinned kind never moves, whatever the evidence" '[ ! -s "$scratch/lq.out" ] && [ "$(idleflow_rt routemap get "$PMAP" "$scratch/lmap.conf" build low)" = "standard medium pinned" ]'
 
 # the human's messages: the routing mod sends each turn at the route the local classifier gives
 rh() { printf '{"prompt":%s,"cwd":%s}' "$(jstr "$1")" "$(jstr "$2")" | bash "$HERE/route-classify.sh"; }
 check "with routing off, or outside a repo, the classifier prints nothing" '[ -z "$(rh "fix the payment refund code" "$scratch")" ] && { r0="$scratch/routeoff"; mkdir -p "$r0" && git -C "$r0" init -q; [ -z "$(rh "hello" "$r0")" ]; }'
-check "with routing on, the classifier names a kind and its route, and the risk route for money or deletion" 'o="$(rh "thanks, that is all" "$rr")"; printf "%s" "$o" | has -F "\"kind\":\"chat\"" && printf "%s" "$o" | has -F "\"model\":\"haiku\"" && o="$(rh "change the code that charges customers for refunds" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\"" && o="$(rh "drop the old users table in production" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\""'
+check "with routing on, the classifier names a kind and its route, and the risk route for money or deletion" 'o="$(rh "thanks, that is all" "$rr")"; printf "%s" "$o" | has -F "\"kind\":\"chat\"" && printf "%s" "$o" | has -F "\"tier\":\"fast\",\"model\":\"haiku\"" && o="$(rh "change the code that charges customers for refunds" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\"" && o="$(rh "drop the old users table in production" "$rr")" && printf "%s" "$o" | has -F "\"risk\":\"high\""'
 rn="$scratch/routenorun"; mkdir -p "$rn/.idleflow" && git -C "$rn" init -q && printf 'ROUTING=on\n' > "$rn/.idleflow/idleflow.conf"
 (cd "$rn" && bash "$RUN" route explorer) > "$scratch/route3.out" 2>&1; rnr=$?
 check "with no run active, route gives the route and records nothing" '[ "$rnr" = 0 ] && has -xF "model: haiku" "$scratch/route3.out" && has -xF "spawn: none" "$scratch/route3.out" && [ ! -d "$rn/.idleflow/runs/active" ]'
 check "a message the classifier cannot place prints {} under routing, so the mod keeps the last route" '[ "$(rh "yes" "$rn")" = "{}" ]'
+# model tiers: idleflow asks for a tier; each harness resolves it when idleflow runs, to a model this account can use
+MCONF="$HERE/../config/models.conf"; MC="$XDG_CACHE_HOME/idleflow/models"; mkdir -p "$MC"
+today="$(date '+%Y-%m-%d')"
+check "the models file is valid, and on Claude Code each tier is its own alias and an older name means its tier" 'idleflow_rt models check "$MCONF" - >/dev/null && [ "$(idleflow_rt models tiers "$MCONF" -)" = "fast standard frontier planner" ] && [ "$(idleflow_rt models resolve "$MCONF" - claude opus "$MC")" = "opus frontier alias:opus unchecked" ] && [ "$(idleflow_rt models resolve "$MCONF" - claude planner "$MC")" = "fable planner alias:fable unchecked" ]'
+printf 'gpt-6-luna\t2026-01-01T00:00:00Z\ngpt-6.2-sol\t2026-03-01T00:00:00Z\ngpt-6.10-sol\t\ngpt-7-sol\t2026-06-01T00:00:00Z\n' > "$MC/openai.tsv"
+check "newest: takes the latest listed model that matches, and a tier the list has nothing for falls back to the session's model" '[ "$(idleflow_rt models resolve "$MCONF" - codex standard "$MC")" = "gpt-7-sol standard newest:gpt-*-sol unchecked" ] && [ "$(idleflow_rt models resolve "$MCONF" - codex frontier "$MC")" = "inherit frontier inherit available" ]'
+idleflow_rt models mark "$MC" claude fable no probe "$today" "not on this plan" && idleflow_rt models mark "$MC" claude opus yes probe "$today"
+check "a model this account cannot use is passed over for the next in the tier's chain, and the table says so" '[ "$(idleflow_rt models resolve "$MCONF" - claude planner "$MC")" = "opus planner alias:opus available" ] && idleflow_rt models table "$MCONF" - claude "$MC" | has -xF "planner: opus from alias:opus, available, passed over fable (not available) (fell back from alias:fable)"'
+printf 'sonnet\tno\t2020-01-01\tprobe\told\n' >> "$MC/claude.avail.tsv"
+check "an answer older than the recheck days is not trusted" '[ "$(idleflow_rt models resolve "$MCONF" - claude standard "$MC")" = "sonnet standard alias:sonnet unchecked" ]'
+check "the routing mod gets the Claude Code model each tier resolves to on this account" '[ "$(idleflow_rt routeweights "$PMAP" | sed -n 4p)" = "planner 80 opus" ]'
+mp="$scratch/mproj"; mkdir -p "$mp"; printf 'tiers fast standard frontier deep planner\nclaude deep alias:opus\n' > "$mp/models.conf"
+grep -E '^(chat|search|check|mechanical|research|write|build|plan|review) ' "$PMAP" | sed 's#^plan .*#plan deep/high deep/xhigh#' > "$mp/routing.conf"
+check "a project adds a tier with one line: another harness gives it the nearest weaker tier's chain, and routing takes it" '[ "$(idleflow_rt models resolve "$MCONF" "$mp/models.conf" codex deep "$MC")" = "inherit deep inherit available" ] && [ "$(idleflow_rt routemap get "$PMAP" "$mp/routing.conf" plan low)" = "deep high" ]'
+printf 'probe claude touch {model}\n' > "$scratch/mbad.conf"; printf 'claude fast newest:\n' > "$scratch/mbad2.conf"; printf 'gemini fast alias:--yolo\n' > "$scratch/mbad3.conf"; printf 'refused claude .\n' > "$scratch/mbad4.conf"
+check "a project's models file may not hold a probe command or a refusal pattern, and a selector that names nothing or reads as an option is refused" '! idleflow_rt models check "$MCONF" "$scratch/mbad.conf" 2>/dev/null && ! idleflow_rt models check "$MCONF" "$scratch/mbad2.conf" 2>/dev/null && ! idleflow_rt models check "$MCONF" "$scratch/mbad3.conf" 2>/dev/null && ! idleflow_rt models check "$MCONF" "$scratch/mbad4.conf" 2>/dev/null && ! idleflow_rt models mark "$MC" claude --yolo yes run "$today" 2>/dev/null'
+printf '{"data":[{"id":"claude-x-1","created_at":"2026-05-01T00:00:00Z"},{"id":"bad id"}]}' > "$scratch/anth.json"
+printf '{"models":[{"name":"models/gemini-9-pro"}]}' > "$scratch/goog.json"
+check "a provider's model list is kept as id and date lines, leaving out ids that name no model" '[ "$(idleflow_rt models ingest anthropic "$scratch/anth.json" "$scratch/anth.tsv")" = 1 ] && has "^claude-x-1.2026-05-01T00:00:00Z$" "$scratch/anth.tsv" && idleflow_rt models ingest google "$scratch/goog.json" "$scratch/goog.tsv" >/dev/null && has "^gemini-9-pro" "$scratch/goog.tsv"'
+fb="$scratch/fakebin"; mkdir -p "$fb"; printf '#!/bin/sh\n[ "$3" = sonnet ] && { echo ok; exit 0; }\n[ "$3" = haiku ] && { echo "Error: fetch failed (ECONNRESET)" >&2; exit 1; }\necho "model $3 is not available" >&2; exit 1\n' > "$fb/claude"; chmod +x "$fb/claude"
+rm -f "$MC/claude.avail.tsv"
+(cd "$rn" && PATH="$fb:$PATH" bash "$RUN" models probe frontier) > "$scratch/mprobe.out" 2>&1
+check "models probe asks the harness down a tier's chain until a model answers, and records each answer" 'has -F "frontier: opus is not available to this account" "$scratch/mprobe.out" && has -xF "frontier: sonnet (available)" "$scratch/mprobe.out" && has "^opus.no.$today.probe" "$MC/claude.avail.tsv" && has "^sonnet.yes.$today.probe" "$MC/claude.avail.tsv" && [ "$(cd "$rn" && bash "$RUN" models frontier)" = sonnet ]'
+(cd "$rn" && PATH="$fb:$PATH" bash "$RUN" models probe fast) > "$scratch/mprobe2.out" 2>&1
+check "a probe that fails without saying the model is refused records nothing" 'has -F "could not check haiku, nothing recorded: Error: fetch failed" "$scratch/mprobe2.out" && ! has "^haiku" "$MC/claude.avail.tsv"'
+(cd "$rn" && bash "$RUN" models unavailable haiku "refused for this account") > "$scratch/mun.out" 2>&1
+(cd "$rn" && bash "$RUN" doctor) > "$scratch/mdoc.out" 2>&1
+check "a model a spawn was refused is recorded, its tier moves on, and doctor says the tier is not its first choice and offers the probe" 'has -xF "fast: sonnet from alias:sonnet, available, passed over haiku (not available) (fell back from alias:haiku)" "$scratch/mun.out" && has "^warn models: on claude, not the first choice: " "$scratch/mdoc.out" && has "^suggest models-probe: " "$scratch/mdoc.out"'
+rm -f "$MC/claude.avail.tsv"
+(cd "$rn" && bash "$RUN" agent planner && bash "$RUN" models unavailable fable "not on this plan" >/dev/null && bash "$RUN" agent planner && bash "$RUN" models tier sonnet) > "$scratch/magent.out" 2>&1
+check "an agent's own model is a tier too, so an unpinned agent moves on when its model is refused, and models tier names an older name's tier" 'has -xF "model: fable (tier planner, from its definition)" "$scratch/magent.out" && has -xF "model: opus (tier planner, from its definition)" "$scratch/magent.out" && has -xF "standard" "$scratch/magent.out"'
+(cd "$rn" && IDLEFLOW_HARNESS=opencode bash "$RUN" route check) > /dev/null 2>&1; mrc=$?
+(cd "$rr" && IDLEFLOW_HARNESS=codex bash "$RUN" route report) > "$scratch/mreport.out" 2>&1
+check "route check fails when a tier the map uses has no model on this harness, and the report claims no saving outside Claude Code" '[ "$mrc" = 1 ] && has -xF "saved: unknown on codex (the weights are Claude Code prices)" "$scratch/mreport.out"'
+rm -f "$MC/claude.avail.tsv"
+
 if command -v node >/dev/null 2>&1; then
   node "$HERE/route-mod-check.mjs" "file://$(native "$HERE/../hooks/route.mjs")" > "$scratch/routemod.out" 2>&1; rmc=$?
   check "the routing mod leaves turns alone with no settings or routing off (no process started), routes once routing is on, keeps the last route for an unplaced message, and leaves slash commands and an /effort pick alone" '[ "$rmc" = 0 ] && [ ! -s "$scratch/routemod.out" ]'
@@ -2642,6 +2767,139 @@ check "wt clean --with-ignored removes a merged worktree holding ignored files, 
 wa_swap="$(cd "$wa/repo" && bash "$RUN" wt audit | grep " swap ")"
 check "a worktree folder now holding another repository counts as moved, and its config runs nothing" '[ "${wa_swap%% *}" = moved ] && [ ! -e "$wa/fsmonitor-ran" ]'
 check "endsession offers wt clean for merged worktrees and lists the ones holding work as next steps" 'has -F "bash \"\$RUN\" wt audit" "$HERE/../commands/endsession.md" && has -F "(\`bash \"\$RUN\" wt clean\`" "$HERE/../commands/endsession.md" && has -F "wt clean --with-ignored" "$HERE/../commands/endsession.md"'
+echo "--- idleflow's files: idleflow-docs/ for people, .idleflow/ for idleflow's records"
+lo="$(mktemp -d)"
+( cd "$lo" && git init -q && git checkout -q -b main && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo r > README.md && git add -A && commit -m init )
+check "a new repo's docs go to idleflow-docs/ and its records to .idleflow/, never the root or docs/" '[ "$(cd "$lo" && bash "$RUN" path --relative prd)" = idleflow-docs/prd.md ] && [ "$(cd "$lo" && bash "$RUN" path --relative progress)" = idleflow-docs/progress.md ] && [ "$(cd "$lo" && bash "$RUN" path --relative sessions)" = idleflow-docs/sessions ] && [ "$(cd "$lo" && bash "$RUN" path --relative market-research)" = idleflow-docs/market-research.md ] && [ "$(cd "$lo" && bash "$RUN" path --relative research)" = idleflow-docs/research ] && [ "$(cd "$lo" && bash "$RUN" path --relative debt)" = .idleflow/debt.md ] && [ -z "$(cd "$lo" && bash "$RUN" layout)" ]'
+# a repo set up before the layout: its files keep working where they are until the human moves them
+lm="$(mktemp -d)"
+( cd "$lm" && git init -q && git checkout -q -b main && mkdir -p .idleflow docs/sessions && printf 'docs: yes\nprogress_file: progress.md\nsessions_dir: docs/sessions\n' > .idleflow/conventions.md \
+  && echo '# P' > prd.md && printf '# Progress\nThe [PRD](prd.md), the [notes](docs/sessions/), the [readme](README.md).\n' > progress.md && echo n > docs/sessions/s_1.md \
+  && echo '# M' > docs/market-research.md && echo '# team doc' > docs/guide.md && printf 'See [the PRD](prd.md#scope).\n' > README.md && git add -A && commit -m old )
+lmd="$(cd "$lm" && bash "$RUN" doctor 2>/dev/null)"
+check "an old repo keeps working from the old places, and the doctor says what would move" '[ "$(cd "$lm" && bash "$RUN" path --relative prd)" = prd.md ] && [ "$(cd "$lm" && bash "$RUN" path --relative sessions)" = docs/sessions ] && echo "$lmd" | has -F "warn docs-place: idleflow files still in the places the layout moved them from: prd.md -> idleflow-docs/prd.md, progress.md -> idleflow-docs/progress.md, docs/sessions -> idleflow-docs/sessions, docs/market-research.md -> idleflow-docs/market-research.md"'
+lmv="$(cd "$lm" && bash "$RUN" layout move 2>&1)"
+check "layout move moves them, rewrites links to them, points conventions at the new places, commits that alone, and leaves the team's own docs/ alone" '[ -f "$lm/idleflow-docs/prd.md" ] && [ -f "$lm/idleflow-docs/sessions/s_1.md" ] && [ ! -e "$lm/prd.md" ] && [ -f "$lm/docs/guide.md" ] && has -xF "See [the PRD](idleflow-docs/prd.md#scope)." "$lm/README.md" && has -F "[notes](sessions/), the [readme](../README.md)." "$lm/idleflow-docs/progress.md" && has -x "progress_file: idleflow-docs/progress.md" "$lm/.idleflow/conventions.md" && [ "$(git -C "$lm" log -1 --format=%s)" = "chore: move idleflow'"'"'s docs to idleflow-docs/ and its records to .idleflow/" ] && [ -z "$(git -C "$lm" status --porcelain)" ] && [ -z "$(cd "$lm" && bash "$RUN" layout)" ] && [ "$(cd "$lm" && bash "$RUN" path --relative prd)" = idleflow-docs/prd.md ]'
+lk="$(mktemp -d)"
+( cd "$lk" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && bash "$RUN" layout keep >/dev/null )
+check "layout keep leaves the old places, the doctor only suggests the move, and the move still works later" 'has -x "layout: old" "$lk/.idleflow/conventions.md" && [ -z "$(cd "$lk" && bash "$RUN" layout)" ] && (cd "$lk" && bash "$RUN" doctor 2>/dev/null) | has "^suggest docs-place: kept in the old places .* | fix: run.sh layout move$" && [ "$(cd "$lk" && bash "$RUN" path --relative progress)" = progress.md ] && [ "$(cd "$lk" && bash "$RUN" path --relative docs)" = docs ] && (cd "$lk" && git add -A && commit -m kept && bash "$RUN" layout move >/dev/null) && [ -f "$lk/idleflow-docs/prd.md" ] && has -x "layout: new" "$lk/.idleflow/conventions.md"'
+# docs the human kept out of git stay out; uncommitted work is never swept into the move's commit;
+# a second copy is refused; a link's title survives and a fenced example is left as written
+lp="$(mktemp -d)"
+( cd "$lp" && git init -q && git checkout -q -b main && mkdir -p .idleflow docs/sessions && printf 'docs: yes\ndocs_in_git: no\nlessons_in: docs\n' > .idleflow/conventions.md \
+  && printf '/docs/\n' >> .git/info/exclude && echo n > docs/sessions/s_1.md && echo l > docs/lessons.md \
+  && printf 'The [PRD](prd.md "the product").\n```\n[example](prd.md)\n```\n' > README.md && echo '# P' > prd.md && git add -A && commit -m old \
+  && echo "work in progress" >> README.md )
+lpo="$(cd "$lp" && bash "$RUN" layout move 2>&1)"
+check "a moved folder the human kept out of git stays out, the lessons leave docs/ for .idleflow/, and uncommitted work stays out of the commit" 'git -C "$lp" check-ignore -q idleflow-docs/sessions/s_1.md && [ -f "$lp/.idleflow/lessons.md" ] && has -x "lessons_in: idleflow" "$lp/.idleflow/conventions.md" && ! git -C "$lp" show HEAD:README.md | has "work in progress" && has -xF "The [PRD](idleflow-docs/prd.md \"the product\")." "$lp/README.md" && has -xF "[example](prd.md)" "$lp/README.md" && has "work in progress" "$lp/README.md" && echo "$lpo" | has -F "README.md had uncommitted changes"'
+# a project's own files that share a name with idleflow's are never taken for idleflow's
+lf="$(mktemp -d)"
+( cd "$lf" && git init -q && mkdir -p .idleflow docs/research && printf 'docs: no\n' > .idleflow/conventions.md && echo '# Site' > index.md && echo r > docs/research/notes.md && echo '# Our debts' > debt.md && git add -A && commit -m own )
+check "files of the project's own named like idleflow's are not moved or reported" '[ -z "$(cd "$lf" && bash "$RUN" layout)" ] && (cd "$lf" && bash "$RUN" doctor 2>/dev/null) | has "^ok docs-place" && [ "$(cd "$lf" && bash "$RUN" layout move)" = "layout: nothing to move" ]'
+# docs/ kept local keeps the new places local, also for docs made after the move; the lessons are found mid-move
+check "after a move from a local docs/, a doc made later is still kept out of git, and lessons_in: docs finds the moved lessons file" 'mkdir -p "$lp/idleflow-docs/research" && echo x > "$lp/idleflow-docs/research/later.md" && git -C "$lp" check-ignore -q idleflow-docs/research/later.md && cp "$lp/.idleflow/conventions.md" "$scratch/lp-conv" && grep -v "^lessons_in:" "$scratch/lp-conv" > "$lp/.idleflow/conventions.md" && echo "lessons_in: docs" >> "$lp/.idleflow/conventions.md" && (cd "$lp" && bash "$RUN" path lessons) | has "[/\\\\]\.idleflow[/\\\\]lessons\.md$"; r=$?; cp "$scratch/lp-conv" "$lp/.idleflow/conventions.md"; [ "$r" = 0 ]'
+# the link rewrite works with mawk, the default awk of some Linux distributions
+if command -v mawk >/dev/null 2>&1; then
+  mwb="$(mktemp -d)"; ln -s "$(command -v mawk)" "$mwb/awk"
+  lw="$(mktemp -d)"
+  ( cd "$lw" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf 'The [PRD](prd.md).\n```\nkept\n```\n' > README.md && git add -A && commit -m old )
+  (cd "$lw" && PATH="$mwb:$PATH" bash "$RUN" layout move >/dev/null 2>&1)
+  check "with mawk as awk the move rewrites the links" 'has -xF "The [PRD](idleflow-docs/prd.md)." "$lw/README.md" && [ -z "$(git -C "$lw" status --porcelain)" ]'
+else skip "with mawk as awk the move rewrites the links" "mawk is not installed"; fi
+lc="$(mktemp -d)"
+( cd "$lc" && git init -q && mkdir -p .idleflow idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && echo old > prd.md && echo new > idleflow-docs/prd.md && git add -A && commit -m two )
+lcm="$(cd "$lc" && bash "$RUN" layout move 2>&1)"; lcm_rc=$?
+check "two copies of a moved file are reported and the move refuses them" '(cd "$lc" && bash "$RUN" doctor 2>/dev/null) | has "^warn docs-place: .*prd.md -> idleflow-docs/prd.md" && [ "$lcm_rc" = 1 ] && echo "$lcm" | has -F "both prd.md and idleflow-docs/prd.md exist" && [ -f "$lc/prd.md" ]'
+echo "--- the work history, shared with the team, outlives the run folders it was told to remove"
+wh="$(mktemp -d)"
+( cd "$wh" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init &&
+  mkdir -p .idleflow && printf 'history_in: repo\nrun_records: remove\n' > .idleflow/conventions.md &&
+  printf '.idleflow/runs/\n' >> .git/info/exclude && git add .idleflow/conventions.md && commit -m conventions &&
+  hid="$(bash "$RUN" new history-a 2>/dev/null)" && hw="$(bash "$RUN" wt add T1 HEAD 2>/dev/null)" &&
+  ( cd "$hw" && echo b > b.txt && git add b.txt && commit -m "T1: b" ) && bash "$RUN" approved T1 >/dev/null &&
+  bash "$RUN" merge T1 >/dev/null && bash "$RUN" wt rm T1 && bash "$RUN" finish "done" >/dev/null &&
+  echo "$hid" > "$wh/.hid" && bash "$RUN" new history-b > "$wh/.bid" 2>/dev/null && bash "$RUN" finish needs-human >/dev/null &&
+  { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept"; true; } &&
+  mkdir -p docs/sessions && echo note > docs/sessions/s_0002.md && git add docs/sessions/s_0002.md && commit -m "hand-written note" &&
+  bash "$RUN" new history-c > "$wh/.cid" 2>/dev/null && { [ -d ".idleflow/runs/$hid" ] && echo kept > "$wh/.kept2"; true; } &&
+  printf '# Session\nby: Claude Code session, t\n' > docs/sessions/s_0001.md && git add docs/sessions/s_0001.md && commit -m "session note" && bash "$RUN" new history-d >/dev/null 2>&1 ) > "$scratch/wh.out" 2>&1
+hid="$(cat "$wh/.hid" 2>/dev/null)"; bid="$(cat "$wh/.bid" 2>/dev/null)"; cid="$(cat "$wh/.cid" 2>/dev/null)"
+check "remove keeps a done run's folder until a session note endsession wrote has handed it off, never for a note written by hand" '[ -f "$wh/.kept" ] && [ -f "$wh/.kept2" ] && [ ! -d "$wh/.idleflow/runs/$hid" ]'
+check "remove keeps the folder of a run that stopped before done, so it can be resumed" '[ -n "$bid" ] && [ -f "$wh/.idleflow/runs/$bid/run.json" ] && (cd "$wh" && bash "$RUN" history "$bid") | has "; needs-human; .*records .idleflow/runs/$bid/$"'
+check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
+check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: none" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
+echo "--- context use: measured by a hook in idleflow repos only"
+cx="$(mktemp -d)"; cxh="$(mktemp -d)"
+mkdir -p "$cxh/.claude/plugins"
+# a transcript whose latest assistant turn used 1200 tokens (1000 input + 150 read + 50 written)
+cxt="$cxh/session.jsonl"
+printf '%s\n' '{"type":"user","message":{"content":"hi"}}' \
+  '{"type":"assistant","message":{"model":"claude-test-old","usage":{"input_tokens":10}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","usage":{"input_tokens":1000,"cache_read_input_tokens":150,"cache_creation_input_tokens":50}}}' \
+  '{"type":"assistant","message":{"model":"claude-test-7","content":"no usage here"}}' \
+  '{"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}' > "$cxt"
+cxin() { printf '{"transcript_path":"%s","session_id":"%s","hook_event_name":"%s","cwd":"%s"}' "$cxt" "$1" "$2" "$cx"; }
+( cd "$cx" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init )
+cxno="$(cd "$cx" && bash "$RUN" context 2>&1)"; cxno_rc=$?
+check "context says the hook is not installed, and gives no number" '[ "$cxno_rc" = 1 ] && echo "$cxno" | has -F "the context hook is not installed in this repo"'
+mkdir -p "$cx/.idleflow" && printf 'window *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxbare="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxbare_rc=$?
+check "context install refuses a repo where idleflow is not set up" '[ "$cxbare_rc" = 1 ] && echo "$cxbare" | has -F "idleflow is not set up in this repo" && [ ! -e "$cx/.idleflow/hooks" ] && [ ! -e "$cx/.claude" ]'
+printf 'context_hook: unset\n' > "$cx/.idleflow/conventions.md"
+cxi1="$(cd "$cx" && bash "$RUN" context install 2>&1)"; cxi2="$(cd "$cx" && bash "$RUN" context install 2>&1)"
+check "context install registers the hook in the local settings once, keeps every file of it out of git, and says up to date the second time" 'echo "$cxi1" | has "^installed: context hook (local, " && echo "$cxi2" | has "^up to date: context hook (local, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json")" = 2 ] && [ ! -e "$cx/.claude/settings.json" ] && [ -z "$(git -C "$cx" status --porcelain -- .claude .idleflow/hooks)" ]'
+# the plugin found where Claude Code lists it installed (a JSON string path), not the folder it was installed from
+mkdir -p "$cxh/cache/idleflow"
+if ! ln -s "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9" 2>/dev/null; then cp -R "$(cd "$HERE/.." && pwd)" "$cxh/cache/idleflow/9.9.9"; fi
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}\n' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '/no/such/plugin\n' > "$cx/.idleflow/hooks/plugin-root"
+cxin s1 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx1.out"
+check "the hook logs the latest answered turn's tokens against the model's window, past a turn Claude Code wrote itself, one log per session, and says nothing below warn" '[ ! -s "$scratch/cx1.out" ] && has "^[0-9T:-]* Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s1.log" && [ "$(cat "$cx/.idleflow/context/.gitignore")" = "*" ]'
+check "context reads this session's number" '(cd "$cx" && CLAUDE_CODE_SESSION_ID=s1 bash "$RUN" context) | has "^12% used (88% remaining), 1200 of 10000 tokens, model claude-test-7, measured [0-9T:-]*$" && [ "$(cd "$cx" && bash "$RUN" context pct s1)" = 12 ]'
+# with no listed install, the folder the hook was installed from; a pin to a long-context form is matched first
+printf '{"version":2,"plugins":{}}\n' > "$cxh/.claude/plugins/installed_plugins.json"
+(cd "$HERE/.." && pwd) > "$cx/.idleflow/hooks/plugin-root"
+idleflow_rt set "$cx/.claude/settings.local.json" model '"test-7[1m]"'
+printf 'warn 10\nwindow *[1m]* 8000\nwindow *test-7* 10000\n' > "$cx/.idleflow/context.conf"
+cxin s2 UserPromptSubmit | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx2.out"
+check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log")" = 1 ]'
+# a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
+idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
+cxin s4 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxt" "$cxh/before-compact.jsonl"; printf '%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}' >> "$cxt"
+cxin s5 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
+cp "$cxh/before-compact.jsonl" "$cxt"
+check "a pin to another model leaves the window to the session's model, and nothing is logged right after a compaction" 'has "Stop 12% (1200 tokens, window 10000, claude-test-7)$" "$cx/.idleflow/context/s4.log" && [ ! -e "$cx/.idleflow/context/s5.log" ]'
+# the plugin's own windows follow the model's generation: a 5.x model of any family has 1M, a 4.x
+# Opus and a 3.x model 200K, a model no line names the small window, and a plain pin decides nothing
+cxg="$(mktemp -d)"; mkdir -p "$cxg/.idleflow"; ( cd "$cxg" && git init -q )
+cxwin() { # cxwin <model> [<pin>] -> the window the hook logged
+  local t="$cxh/gen.jsonl"
+  printf '{"type":"assistant","message":{"model":"%s","usage":{"input_tokens":100}}}\n' "$1" > "$t"
+  rm -rf "$cxg/.idleflow/context" "$cxg/.claude"; [ -z "${2:-}" ] || { mkdir -p "$cxg/.claude"; printf '{"model":"%s"}\n' "$2" > "$cxg/.claude/settings.local.json"; }
+  printf '{"transcript_path":"%s","session_id":"g","hook_event_name":"Stop"}' "$t" | (cd "$cxg" && CLAUDE_CONFIG_DIR="$cxh/none" CLAUDE_PROJECT_DIR="$cxg" bash "$HERE/context-hook.sh")
+  sed -n 's/.*window \([0-9]*\),.*/\1/p' "$cxg/.idleflow/context/g.log" 2>/dev/null
+}
+check "the window follows the model's generation: 1M from the 5 generation in every family, 200K before, small for a model no line names" '[ "$(cxwin claude-sonnet-5-5)" = 1000000 ] && [ "$(cxwin claude-haiku-5-5)" = 1000000 ] && [ "$(cxwin claude-fable-5-2)" = 1000000 ] && [ "$(cxwin claude-opus-5-5)" = 1000000 ] && [ "$(cxwin claude-opus-4-5-20251101)" = 200000 ] && [ "$(cxwin claude-3-7-sonnet-20250219)" = 200000 ] && [ "$(cxwin gpt-x-luna)" = 200000 ] && [ "$(cxwin claude-sonnet-4-5 "sonnet[1m]")" = 1000000 ] && [ "$(cxwin claude-opus-4-5 opus)" = 200000 ]'
+check "context with no session id reads the newest log and says it may be another session's" '(cd "$cx" && CLAUDE_CODE_SESSION_ID= bash "$RUN" context) | has -F "(the newest measurement in this repo: no session id, so it may be another session)"'
+# a repo where idleflow is not set up measures nothing, even with the hook command run there
+cxo="$(mktemp -d)"; ( cd "$cxo" && git init -q )
+printf '{"transcript_path":"%s","session_id":"s3","hook_event_name":"Stop"}' "$cxt" | (cd "$cxo" && CLAUDE_PROJECT_DIR="$cxo" bash "$HERE/context-hook.sh") > "$scratch/cx3.out"
+check "outside an idleflow repo the hook writes and says nothing" '[ ! -s "$scratch/cx3.out" ] && [ ! -e "$cxo/.idleflow" ]'
+cxr="$(cd "$cx" && bash "$RUN" context install repo 2>&1)"
+check "context install repo moves the hook to the shared settings, and its copy can be committed" 'echo "$cxr" | has "^installed: context hook (repo, " && [ "$(grep -c "idleflow/hooks/context.sh" "$cx/.claude/settings.json")" = 2 ] && ! has -F "idleflow/hooks/context.sh" "$cx/.claude/settings.local.json" && has -F "\"model\"" "$cx/.claude/settings.local.json" && ! git -C "$cx" check-ignore -q --no-index .idleflow/hooks/context.sh'
+# a clone that never ran install gets the hook from the shared settings; its measurements stay out of git
+( cd "$cx" && git add .claude/settings.json .idleflow/hooks/context.sh .idleflow/conventions.md .idleflow/context.conf && commit -m "context hook" )
+cxc="$(mktemp -d)/clone"; git clone -q "$cx" "$cxc"
+printf '{"version":2,"plugins":{"idleflow@idlesync":[{"scope":"user","installPath":"%s"}]}}' "$cxh/cache/idleflow/9.9.9" > "$cxh/.claude/plugins/installed_plugins.json"
+printf '{"transcript_path":"%s","session_id":"c1","hook_event_name":"Stop"}' "$cxt" | (cd "$cxc" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cxc" bash "$cxc/.idleflow/hooks/context.sh") >/dev/null
+check "a teammate's clone measures with the shared hook and its measurements stay out of git" '[ -s "$cxc/.idleflow/context/c1.log" ] && [ -z "$(git -C "$cxc" status --porcelain)" ]'
+# another hook of the human's in the same group stays when the context hook goes
+idleflow_rt set "$cx/.claude/settings.json" hooks.Stop "[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo mine\"},{\"type\":\"command\",\"command\":\"bash \\\"\$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh\\\"\"}]}]"
+printf 'context_hook: local\n' > "$cx/.idleflow/conventions.md"
+check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
+cxrm="$(cd "$cx" && bash "$RUN" context remove)"
+check "context remove unregisters it everywhere, keeps the human's own hooks, and deletes its copy" '[ "$cxrm" = "removed: context hook" ] && ! has -F "context.sh" "$cx/.claude/settings.json" && has -F "echo mine" "$cx/.claude/settings.json" && [ ! -e "$cx/.idleflow/hooks/context.sh" ] && [ "$(cd "$cx" && bash "$RUN" context remove)" = "absent: context hook" ]'
 echo "--- disk and memory: what uses them, and the cleanups offered"
 spt0="$SUITE_ROOT-tmp"  # not $d: an earlier check reassigns it; the suite's cleanup removes this folder
 sp="$spt0/space repo"; mkdir -p "$sp" && (

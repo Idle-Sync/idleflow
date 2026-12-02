@@ -1,6 +1,6 @@
 ---
 name: launch-writer
-description: Writes a project's launch kit from what idleflow recorded, after the human chose the angle and tone. The story, a shot-by-shot video brief built on the app's real screens, a post for each channel written to that channel's own rules, Open Graph image and meta, release notes and a changelog entry, landing page copy, a store listing for a mobile app, and a launch plan. Every claim is traced to what shipped. Publishes nothing. Opus. Run by /idleflow:launch-video.
+description: Writes a project's launch kit from what idleflow recorded, after the human chose the angle and tone. The story, a shot-by-shot video brief built on the app's real screens, a post for each channel written to that channel's own rules, Open Graph image and meta, release notes and a changelog entry, landing page copy, a store listing for a mobile app, and a launch plan. Every claim is traced to what shipped. Publishes nothing. Frontier tier. Run by /idleflow:launch-video.
 model: opus
 ---
 

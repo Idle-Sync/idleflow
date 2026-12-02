@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Reviews a security-relevant task (identity, permissions, sessions and tokens, outside input reaching an interpreter, secrets, cryptography, exposed configuration, dependencies, or the repo's own security controls) against the repo's security architecture and the practice published guidance agrees on, with a traced finding for every weakness. Opus. Runs beside the correctness and conformance reviewers on tasks marked security.
+description: Reviews a security-relevant task (identity, permissions, sessions and tokens, outside input reaching an interpreter, secrets, cryptography, exposed configuration, dependencies, or the repo's own security controls) against the repo's security architecture and the practice published guidance agrees on, with a traced finding for every weakness. Frontier tier. Runs beside the correctness and conformance reviewers on tasks marked security.
 model: opus
 tools: Read, Grep, Glob, Bash, Write
 ---

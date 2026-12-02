@@ -22,12 +22,18 @@
 //   outside <globs-json>                    NUL-separated paths on stdin; prints those no glob covers
 //   port-free <port>                        exit 0 when nothing on this machine listens on the TCP port, else 1
 //   routemap check <plugin-map> <project-map|->              validate the routing map in use; prints map: <path>, ok
-//   routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<model> <effort>[ pinned]"
+//   routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<tier> <effort>[ pinned]"
 //   routelearn <plugin-map> <project-map> <log> <run.json> <run-id> <date> <raise-after> <lower-after>
 //                                           append the run's evidence to the routing log, move routes, print moves
 //   routereport <plugin-map> <project-map|-> <run.json>     per-kind spawns, routes, tokens; cost and saved %
-//   routeweights <plugin-map>               "<model> <weight>" per model, weakest first
+//   routeweights <plugin-map>               "<tier> <weight> <Claude Code model>" per tier, weakest first
+//   models check|tiers|tier|provider|resolve|table <models.conf> <project models.conf|-> ...
+//                                           model tiers and what each resolves to on a harness (cmdModels)
+//   models ingest <provider> <json> <out.tsv>  a provider's model list as "<id>\t<date>" lines
+//   models candidates|probe|refused|mark ... what a tier may be, how to check one, what a refusal says, the answer
 //   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
+//   contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
+//   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -966,14 +972,483 @@ function cmdPortFree(port) {
     process.exit((await answers("127.0.0.1")) || (await answers("::1")) ? 1 : 0);
   })();
 }
+// --- model tiers -------------------------------------------------------------
+// config/models.conf names the tiers idleflow asks for, weakest first, and how each harness turns a
+// tier into a model when idleflow runs: a chain of selectors, tried in order, so a new model reaches
+// idleflow through the harness's own alias or the provider's list, not through a release of
+// idleflow. A project's .idleflow/models.conf changes single lines of it. Same in idleflow.py.
+
+const MODEL_WORD = /^[a-z][a-z0-9.-]*$/;
+// a model id starts with a letter or digit, so none can pass for an option on a command line
+const SELECTOR = /^(alias:[A-Za-z0-9][A-Za-z0-9._-]*|newest:[A-Za-z0-9*][A-Za-z0-9.*_-]*|id:[A-Za-z0-9][A-Za-z0-9._:/@-]*|inherit)$/;
+const MODELS_DEFAULT = {
+  tiers: ["fast", "standard", "frontier", "planner"],
+  older: { haiku: "fast", sonnet: "standard", opus: "frontier", fable: "planner" },
+};
+
+// Strings compare by code point, as Python sorts them (JS compares UTF-16 units).
+function codePointCompare(a, b) {
+  if (a === b) return 0;
+  const x = Array.from(a), y = Array.from(b);
+  for (let i = 0; i < x.length && i < y.length; i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+    if (d !== 0) return d < 0 ? -1 : 1;
+  }
+  return x.length < y.length ? -1 : 1;
+}
+
+// os.path.dirname and os.path.join as Python gives them, so a path in a message reads the same.
+function pythonDirname(p) {
+  // os.path.dirname: on Windows a backslash separates folders too, as in the paths path.join builds there
+  const win = process.platform === "win32";
+  const cut = win ? Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) : p.lastIndexOf("/");
+  const head = p.slice(0, cut + 1);
+  if (win) return /^[\\/]*$/.test(head) || /^[A-Za-z]:[\\/]*$/.test(head) ? head : head.replace(/[\\/]+$/, "");
+  return /^\/*$/.test(head) ? head : head.replace(/\/+$/, "");
+}
+
+// Reads one models file into conf (tiers, older, provider, select, probe, recheck); a later file
+// replaces what an earlier one set, line by line. A probe line runs a command, so only the
+// plugin's file may hold one.
+function modelsParse(p, into, errors, plugin = true) {
+  let lines;
+  try {
+    lines = routeTextLines(p);
+  } catch {
+    errors.push(`models ${p}: cannot read it`);
+    return;
+  }
+  lines.forEach((line, i) => {
+    const n = i + 1;
+    const words = routeWords(line);
+    if (!words.length) return;
+    const where = `models ${p} line ${n}: `;
+    const head = words[0];
+    if (head === "tiers") {
+      const tiers = words.slice(1);
+      const bad = tiers.filter((t) => !MODEL_WORD.test(t));
+      if (!tiers.length || bad.length || new Set(tiers).size !== tiers.length) {
+        errors.push(where + "expected tiers <tier> ..., each a distinct lower-case word");
+      } else {
+        into.tiers = tiers;
+      }
+    } else if (head === "older") {
+      if (words.length !== 3 || !MODEL_WORD.test(words[1])) errors.push(where + "expected older <name> <tier>");
+      else into.older.set(words[1], words[2]);
+    } else if (head === "provider") {
+      if (words.length !== 3) errors.push(where + "expected provider <harness> <provider|->");
+      else into.provider.set(words[1], words[2]);
+    } else if (head === "probe") {
+      if (!plugin) errors.push(where + "probe lines belong in the plugin's models file only");
+      else if (words.length < 3 || !words.slice(2).includes("{model}")) {
+        errors.push(where + "expected probe <harness> <command> ... {model} ... [{prompt}]");
+      } else into.probe.set(words[1], words.slice(2));
+    } else if (head === "refused") {
+      if (!plugin) errors.push(where + "refused lines belong in the plugin's models file only");
+      else if (words.length < 3) errors.push(where + "expected refused <harness> <pattern>");
+      // an extended regular expression run.sh matches the probe's output with (grep -Ei)
+      else into.refused.set(words[1], words.slice(2).join(" "));
+    } else if (head === "recheck") {
+      if (words.length !== 2 || !/^[1-9][0-9]*$/.test(words[1])) errors.push(where + "expected recheck <days, a whole number above 0>");
+      else into.recheck = parseInt(words[1], 10);
+    } else if (words.length === 3 && MODEL_WORD.test(head)) {
+      const chain = words[2].split("|");
+      const bad = chain.filter((s) => !SELECTOR.test(s));
+      if (bad.length) {
+        errors.push(where + `unknown selector '${bad[0]}' (alias:<name>, newest:<pattern>, inherit, id:<model>)`);
+      } else {
+        into.select.set(JSON.stringify([head, words[1]]), { harness: head, tier: words[1], chain, n, path: p });
+      }
+    } else {
+      errors.push(where + "expected tiers, older, provider or <harness> <tier> <selector>[|<selector>...]");
+    }
+  });
+}
+
+// The plugin's models file with the project's lines over it, and every error in either.
+function modelsLoad(plugin, project) {
+  const conf = { tiers: null, older: new Map(), provider: new Map(), select: new Map(), probe: new Map(), refused: new Map(), recheck: 30 };
+  const errors = [];
+  modelsParse(plugin, conf, errors);
+  if (project !== "-" && isFilePath(project)) modelsParse(project, conf, errors, false);
+  if (conf.tiers === null) {
+    errors.push(`models ${plugin}: no tiers line`);
+    conf.tiers = MODELS_DEFAULT.tiers.slice();
+  }
+  const older = Array.from(conf.older.entries()).sort((a, b) => codePointCompare(a[0], b[0]));
+  for (const [name, tier] of older) {
+    if (!conf.tiers.includes(tier)) {
+      errors.push(`models: older name ${name} means tier ${tier}, which is not a tier (${conf.tiers.join(" ")})`);
+    }
+    if (conf.tiers.includes(name)) errors.push(`models: ${name} is both a tier and an older name`);
+  }
+  const entries = Array.from(conf.select.values()).sort(
+    (a, b) => codePointCompare(a.harness, b.harness) || codePointCompare(a.tier, b.tier));
+  const harnesses = Array.from(new Set(entries.map((e) => e.harness))).sort(codePointCompare);
+  for (const e of entries) {
+    if (!conf.tiers.includes(e.tier)) {
+      errors.push(`models ${e.path} line ${e.n}: unknown tier '${e.tier}' (tiers: ${conf.tiers.join(" ")})`);
+    }
+  }
+  conf.errors = errors;
+  return conf;
+}
+
+// The models file that sits beside a routing map: config/models.conf for the plugin's,
+// .idleflow/models.conf for a project's.
+function modelsBeside(mapPath) {
+  const dir = pythonDirname(mapPath) || ".";
+  return dir.endsWith("/") ? dir + "models.conf" : dir + "/models.conf";
+}
+
+// The tier a word names (a tier, or an older name of one), or null.
+function tierOf(conf, name) {
+  if (conf.tiers.includes(name)) return name;
+  return conf.older.has(name) ? conf.older.get(name) : null;
+}
+
+function versionKey(modelId) {
+  const key = [];
+  for (const part of modelId.split(/(\d+)/)) {
+    if (!part) continue;
+    key.push(/^\d+$/.test(part) ? [0, BigInt(part), ""] : [1, 0n, part]);
+  }
+  return key;
+}
+
+function compareVersionKeys(a, b) {
+  for (let i = 0; i < a.length && i < b.length; i++) {
+    if (a[i][0] !== b[i][0]) return a[i][0] < b[i][0] ? -1 : 1;
+    if (a[i][1] !== b[i][1]) return a[i][1] < b[i][1] ? -1 : 1;
+    const c = codePointCompare(a[i][2], b[i][2]);
+    if (c !== 0) return c;
+  }
+  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+}
+
+// The newest model id the provider's cached list holds that matches the pattern (* any text):
+// the latest listed date, then the highest version in the id. null when nothing matches.
+function modelsNewest(cacheDir, provider, pattern) {
+  if (!provider || provider === "-" || !cacheDir) return null;
+  let lines;
+  try {
+    lines = routeTextLines(path.join(cacheDir, provider + ".tsv"));
+  } catch {
+    return null;
+  }
+  const rx = new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&")).join("[\\s\\S]*") + "$");
+  let best = null;
+  for (const line of lines) {
+    const parts = line.split("\t");
+    if (!parts[0] || !rx.test(parts[0])) continue;
+    const created = parts.length > 1 ? parts[1] : "";
+    const key = [created, versionKey(parts[0])];
+    if (best === null || codePointCompare(key[0], best.key[0]) > 0 ||
+        (key[0] === best.key[0] && compareVersionKeys(key[1], best.key[1]) > 0)) {
+      best = { key, id: parts[0] };
+    }
+  }
+  return best ? best.id : null;
+}
+
+// {model: [yes|no, date, source, reason]} this machine has learned for the harness: by probing
+// it (models probe) or from a spawn it refused (models mark).
+function modelsAvailability(cacheDir, harness) {
+  const found = new Map();
+  if (!cacheDir) return found;
+  let lines;
+  try {
+    lines = routeTextLines(path.join(cacheDir, harness + ".avail.tsv"));
+  } catch {
+    return found;
+  }
+  for (const line of lines) {
+    const parts = line.split("\t");
+    if (parts.length >= 4 && (parts[1] === "yes" || parts[1] === "no")) {
+      found.set(parts[0], [parts[1], parts[2], parts[3], parts.length > 4 ? parts[4] : ""]);
+    }
+  }
+  return found;
+}
+
+// Days since 0001-01-01 of a YYYY-MM-DD (or YYYYMMDD) date, as Python's date.fromisoformat reads
+// it; null when it is not a real date.
+function isoDayNumber(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!m) return null;
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+  if (year < 1) return null;
+  const d = new Date(Date.UTC(2000, month - 1, day));
+  d.setUTCFullYear(year);
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return Math.round(d.getTime() / 86400000);
+}
+
+// Today's local calendar date as that day number.
+function todayDayNumber() {
+  const now = new Date();
+  return Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+}
+
+// Whether an availability record is recent enough to trust (plans change: after recheck days
+// a model is checked again).
+function modelsFresh(record, recheck, today) {
+  const then = isoDayNumber(record[1]);
+  if (then === null) return false;
+  const days = today - then;
+  return days >= 0 && days < recheck;
+}
+
+// [[model, selector, state]] for each selector of the tier's chain that names a model, in
+// The chain a tier uses on a harness: its own line, or, for a tier the harness has no line for
+// (one added later), the line of the nearest weaker tier, else the nearest stronger one.
+function modelsEntry(conf, harness, tier) {
+  const order = conf.tiers;
+  const i = order.indexOf(tier);
+  if (i < 0) return null;
+  const tries = [order[i]];
+  for (let k = i - 1; k >= 0; k--) tries.push(order[k]);
+  for (let k = i + 1; k < order.length; k++) tries.push(order[k]);
+  for (const t of tries) {
+    const entry = conf.select.get(JSON.stringify([harness, t]));
+    if (entry !== undefined) return entry;
+  }
+  return null;
+}
+
+// order; state is yes or no (checked for this account on this harness, recently), or unchecked.
+function modelsCandidates(conf, harness, tier, cacheDir, today) {
+  const entry = modelsEntry(conf, harness, tier);
+  if (entry === null) return [];
+  const known = modelsAvailability(cacheDir, harness);
+  const out = [];
+  for (const selector of entry.chain) {
+    const colon = selector.indexOf(":");
+    const kind = colon < 0 ? selector : selector.slice(0, colon);
+    const value = colon < 0 ? "" : selector.slice(colon + 1);
+    let model;
+    if (kind === "alias" || kind === "id") {
+      model = value;
+    } else if (kind === "inherit") {
+      out.push(["inherit", selector, "yes"]);
+      continue;
+    } else {
+      model = modelsNewest(cacheDir, conf.provider.get(harness), value);
+      if (!model) continue;
+    }
+    const record = known.get(model);
+    const state = record && modelsFresh(record, conf.recheck, today) ? record[0] : "unchecked";
+    out.push([model, selector, state]);
+  }
+  return out;
+}
+
+// [model, selector, state, skipped] for the tier on the harness: the first model of its chain not
+// known to be unavailable to this account; skipped names the ones passed over. null when none is left.
+function modelsResolve(conf, harness, tier, cacheDir, today = todayDayNumber()) {
+  const skipped = [];
+  for (const [model, selector, state] of modelsCandidates(conf, harness, tier, cacheDir, today)) {
+    if (state === "no") {
+      skipped.push(model);
+      continue;
+    }
+    return [model, selector, state, skipped];
+  }
+  return null;
+}
+
+// The cache run.sh keeps the provider lists and availability records in.
+function modelsDefaultCache() {
+  // under Git Bash HOME and XDG_CACHE_HOME are /c/... paths, which node opens as \\c\\...
+  const home = winPath("HOME" in process.env ? process.env.HOME : require("os").homedir());
+  const base = process.env.XDG_CACHE_HOME ? winPath(process.env.XDG_CACHE_HOME) : path.join(home, ".cache");
+  return path.join(base, "idleflow", "models");
+}
+
+// One line of models table: the tier, its model, where it came from and whether it is known to
+// be available to this account.
+function modelsLine(conf, harness, tier, found) {
+  const chain = modelsEntry(conf, harness, tier).chain;
+  if (found === null) return `${tier}: unresolved (${chain.join("|")})`;
+  const [model, selector, state, skipped] = found;
+  let text = `${tier}: ${model} from ${selector}, ${state === "yes" ? "available" : "not checked"}`;
+  if (skipped.length) text += `, passed over ${skipped.join(" ")} (not available)`;
+  if (selector !== chain[0]) text += ` (fell back from ${chain[0]})`;
+  return text;
+}
+
+// Records whether a model is available to this account on the harness, replacing an older record.
+function modelsMark(cacheDir, harness, model, answer, source, date, reason) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]*\n?$/.test(model) || (answer !== "yes" && answer !== "no")) {
+    process.stderr.write("models: mark needs a model id and yes or no\n");
+    process.exit(2);
+  }
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const file = path.join(cacheDir, harness + ".avail.tsv");
+  let lines;
+  try {
+    lines = routeTextLines(file).filter((line) => line.split("\t")[0] !== model);
+  } catch {
+    lines = [];
+  }
+  const cleaned = Array.from(reason.replace(/[\t\r\n]+/g, " ").trim()).slice(0, 200).join("");
+  lines.push([model, answer, date, source, cleaned].join("\t"));
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, lines.sort(codePointCompare).join("\n") + "\n");
+  fs.renameSync(tmp, file);
+}
+
+function modelsRequire(plugin, project) {
+  const conf = modelsLoad(plugin, project);
+  if (conf.errors.length) {
+    for (const error of conf.errors) process.stderr.write(error + "\n");
+    process.exit(1);
+  }
+  return conf;
+}
+
+// A provider's model list (its API's JSON) as "<id>\t<date>" lines, the date sortable as text
+// (empty when the list gives none).
+function modelsIngest(provider, source, out) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(source).toString("utf8"));
+  } catch {
+    process.stderr.write(`models: ${source} is not a model list\n`);
+    process.exit(1);
+  }
+  let items = null;
+  if (isObj(data)) items = provider === "anthropic" || provider === "openai" ? data.data : data.models;
+  if (!Array.isArray(items)) {
+    process.stderr.write(`models: ${source} holds no list of models\n`);
+    process.exit(1);
+  }
+  const rows = [];
+  for (const item of items) {
+    if (!isObj(item)) continue;
+    let modelId = item.id;
+    if (provider === "google") {
+      // Python's str() of the name; only a string, a number or a boolean can pass the check below
+      const name = item.name;
+      if (typeof name === "string") modelId = name.replace("models/", "");
+      else if (typeof name === "number") modelId = name === 0 ? "" : String(name);
+      else if (typeof name === "boolean") modelId = name ? "True" : "";
+      else modelId = name === undefined || name === null ? "" : null;
+    }
+    if (typeof modelId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*\n?$/.test(modelId)) continue;
+    let created = provider === "anthropic" ? item.created_at : provider === "openai" ? item.created : "";
+    if (typeof created === "number") {
+      created = new Date(Math.trunc(created) * 1000).toISOString().slice(0, 19) + "Z";
+    } else if (typeof created !== "string") {
+      created = "";
+    }
+    rows.push(`${modelId}\t${created}\n`);
+  }
+  const tmp = `${out}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, rows.sort(codePointCompare).join(""));
+  fs.renameSync(tmp, out);
+  console.log(rows.length);
+}
+
+function cmdModels(...args) {
+  const usage = "usage: models check <plugin> <project|-> | models tiers <plugin> <project|-> | " +
+    "models tier <plugin> <project|-> <name> | models resolve <plugin> <project|-> <harness> <tier> <cache-dir> | " +
+    "models table <plugin> <project|-> <harness> <cache-dir> | models provider <plugin> <project|-> <harness> | " +
+    "models candidates <plugin> <project|-> <harness> <tier> <cache-dir> | models probe|refused <plugin> <project|-> <harness> | " +
+    "models mark <cache-dir> <harness> <model> <yes|no> <source> <date> [reason] | " +
+    "models ingest <provider> <json> <out.tsv>\n";
+  if ((args.length === 7 || args.length === 8) && args[0] === "mark") {
+    modelsMark(args[1], args[2], args[3], args[4], args[5], args[6], args.length === 8 ? args[7] : "");
+    return;
+  }
+  if (args.length === 4 && args[0] === "ingest") {
+    if (!["anthropic", "openai", "google"].includes(args[1])) {
+      process.stderr.write(`models: unknown provider '${args[1]}' (anthropic, openai, google)\n`);
+      process.exit(2);
+    }
+    modelsIngest(args[1], args[2], args[3]);
+    return;
+  }
+  if (args.length < 3) {
+    process.stderr.write(usage);
+    process.exit(2);
+  }
+  const [sub, plugin, project] = args;
+  const rest = args.slice(3);
+  const conf = modelsRequire(plugin, project);
+  const hasHarness = (harness) => Array.from(conf.select.values()).some((e) => e.harness === harness);
+  if (sub === "check" && !rest.length) {
+    console.log("ok");
+  } else if (sub === "tiers" && !rest.length) {
+    console.log(conf.tiers.join(" "));
+  } else if (sub === "tier" && rest.length === 1) {
+    const tier = tierOf(conf, rest[0]);
+    if (tier === null) {
+      process.stderr.write(`models: unknown tier '${rest[0]}' (tiers: ${conf.tiers.join(" ")})\n`);
+      process.exit(2);
+    }
+    console.log(tier);
+  } else if (sub === "provider" && rest.length === 1) {
+    console.log(conf.provider.has(rest[0]) ? conf.provider.get(rest[0]) : "-");
+  } else if (sub === "resolve" && rest.length === 3) {
+    const [harness, name, cacheDir] = rest;
+    const tier = tierOf(conf, name);
+    if (tier === null) {
+      process.stderr.write(`models: unknown tier '${name}' (tiers: ${conf.tiers.join(" ")})\n`);
+      process.exit(2);
+    }
+    if (!hasHarness(harness)) {
+      process.stderr.write(`models: no lines for harness '${harness}'\n`);
+      process.exit(2);
+    }
+    const found = modelsResolve(conf, harness, tier, cacheDir);
+    if (found === null) {
+      const chain = modelsEntry(conf, harness, tier).chain;
+      process.stderr.write(`models: nothing resolves tier ${tier} on ${harness} (${chain.join("|")}); run.sh models refresh, or add a fallback\n`);
+      process.exit(1);
+    }
+    console.log(`${found[0]} ${tier} ${found[1]} ${found[2] === "yes" ? "available" : "unchecked"}`);
+  } else if (sub === "table" && rest.length === 2) {
+    const [harness, cacheDir] = rest;
+    if (!hasHarness(harness)) {
+      process.stderr.write(`models: no lines for harness '${harness}'\n`);
+      process.exit(2);
+    }
+    for (const tier of conf.tiers) console.log(modelsLine(conf, harness, tier, modelsResolve(conf, harness, tier, cacheDir)));
+  } else if (sub === "candidates" && rest.length === 3) {
+    const [harness, name, cacheDir] = rest;
+    const tier = tierOf(conf, name);
+    if (tier === null || modelsEntry(conf, harness, tier) === null) {
+      process.stderr.write(`models: no tier '${name}' on harness '${harness}'\n`);
+      process.exit(2);
+    }
+    for (const [model, selector, state] of modelsCandidates(conf, harness, tier, cacheDir, todayDayNumber())) {
+      console.log(`${model} ${selector} ${state}`);
+    }
+  } else if (sub === "refused" && rest.length === 1) {
+    console.log(conf.refused.has(rest[0]) ? conf.refused.get(rest[0]) : "-");
+  } else if (sub === "probe" && rest.length === 1) {
+    console.log((conf.probe.get(rest[0]) || ["-"]).join("\t"));
+  } else {
+    process.stderr.write(usage);
+    process.exit(2);
+  }
+}
+
 // --- routing -----------------------------------------------------------------
-// The routing map says which model and effort each kind of work runs at. A project's map replaces
-// the plugin's whole; weights (relative prices) come from the plugin's map only. Same in idleflow.py.
+// The routing map says which model tier and effort each kind of work runs at. A project's map
+// replaces the plugin's whole; weights (relative prices) come from the plugin's map only. The tiers
+// are those of the models file beside each map (routeUseModels). Same in idleflow.py.
 
 const KINDS = ["chat", "search", "check", "mechanical", "research", "write", "build", "plan", "review"];
-const MODELS = ["haiku", "sonnet", "opus", "fable"];
+let ROUTE_MODELS = {
+  tiers: MODELS_DEFAULT.tiers.slice(),
+  older: new Map(Object.entries(MODELS_DEFAULT.older)),
+  provider: new Map(),
+  select: new Map(),
+};
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-const ROUTE_LINE = "<kind> <model>/<effort> <risk model>/<risk effort> [pinned]";
+const ROUTE_LINE = "<kind> <tier>/<effort> <risk tier>/<risk effort> [pinned]";
 const ROUTE_KIND_LINE = /^([ \t]*[^ \t#]+[ \t]+)([^ \t#]+)([ \t]+)([^ \t#]+)([\s\S]*)$/;
 const EVIDENCE_LINE = /^- ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (pass|fail) spawns=/;
 const MOVED_LINE = /^- ([^ ]+) moved ([^ ]+) /;
@@ -998,17 +1473,30 @@ function isFilePath(p) {
   }
 }
 
-// [model index, effort index], or the reason the word is not a route.
+// Loads the tiers the maps are read with, from the models files beside them; returns their errors.
+function routeUseModels(pluginMap, projectMap) {
+  const projectModels = projectMap !== "-" ? modelsBeside(projectMap) : "-";
+  ROUTE_MODELS = modelsLoad(modelsBeside(pluginMap), projectModels);
+  return ROUTE_MODELS.errors;
+}
+
+function tiers() {
+  return ROUTE_MODELS.tiers;
+}
+
+// [tier index, effort index], or the reason the word is not a route. An older model name
+// counts as the tier it means.
 function routeParseRoute(word) {
-  if (word.split("/").length !== 2) return `route '${word}' is not <model>/<effort>`;
+  if (word.split("/").length !== 2) return `route '${word}' is not <tier>/<effort>`;
   const [model, effort] = word.split("/");
-  if (!MODELS.includes(model)) return `unknown model '${model}' (models: ${MODELS.join(" ")})`;
+  const tier = tierOf(ROUTE_MODELS, model);
+  if (tier === null) return `unknown tier '${model}' (tiers: ${tiers().join(" ")})`;
   if (!EFFORTS.includes(effort)) return `unknown effort '${effort}' (efforts: ${EFFORTS.join(" ")})`;
-  return [MODELS.indexOf(model), EFFORTS.indexOf(effort)];
+  return [tiers().indexOf(tier), EFFORTS.indexOf(effort)];
 }
 
 function routeName(route) {
-  return `${MODELS[route[0]]}/${EFFORTS[route[1]]}`;
+  return `${tiers()[route[0]]}/${EFFORTS[route[1]]}`;
 }
 
 // The reason a non-blank line is wrong, or null; records a good line in kinds or weights.
@@ -1016,11 +1504,12 @@ function routeName(route) {
 function routeLineError(words, kinds, weights, part) {
   if (words[0] === "weight") {
     if (part === "map") return "weight lines belong in the plugin's map only";
-    if (words.length !== 3) return "expected weight <model> <whole number above 0>";
-    if (!MODELS.includes(words[1])) return `unknown model '${words[1]}' (models: ${MODELS.join(" ")})`;
+    if (words.length !== 3) return "expected weight <tier> <whole number above 0>";
+    const tier = tierOf(ROUTE_MODELS, words[1]);
+    if (tier === null) return `unknown tier '${words[1]}' (tiers: ${tiers().join(" ")})`;
     if (!/^[1-9][0-9]*$/.test(words[2])) return `weight '${words[2]}' is not a whole number above 0`;
-    if (words[1] in weights) return `weight for ${words[1]} set twice`;
-    weights[words[1]] = parseInt(words[2], 10);
+    if (tier in weights) return `weight for ${tier} set twice`;
+    weights[tier] = parseInt(words[2], 10);
     return null;
   }
   if (part === "weights") return null;
@@ -1059,6 +1548,7 @@ function routeParse(p, part) {
 // The map in use (the project's when it exists, else the plugin's), its weights from the
 // plugin's map, and every error found in either.
 function routeLoad(plugin, project) {
+  const modelErrors = routeUseModels(plugin, project);
   const p = project !== "-" && isFilePath(project) ? project : plugin;
   let lines, kinds, weights, errors, pluginReadable, weightErrors;
   if (p === plugin) {
@@ -1077,10 +1567,26 @@ function routeLoad(plugin, project) {
     for (const kind of KINDS) if (!named.has(kind)) errors.push(`routing map ${p}: missing kind ${kind}`);
   }
   errors.push(...weightErrors);
-  if (pluginReadable) {
-    for (const model of MODELS) if (!(model in weights)) errors.push(`routing map ${plugin}: missing weight for ${model}`);
-  }
+  if (pluginReadable) routeFillWeights(weights, plugin, errors);
+  errors = modelErrors.concat(errors);
   return { path: p, lines, kinds, weights, errors };
+}
+
+// Gives a tier the map sets no weight for (one added later) the weight of the nearest weaker tier
+// that has one, else of the nearest stronger one.
+function routeFillWeights(weights, plugin, errors) {
+  const order = tiers();
+  if (!order.some((t) => t in weights)) {
+    errors.push(`routing map ${plugin}: no weight for any tier (${order.join(" ")})`);
+    return;
+  }
+  for (let i = 0; i < order.length; i++) {
+    if (order[i] in weights) continue;
+    let near = null;
+    for (let k = i - 1; k >= 0 && near === null; k--) if (order[k] in weights) near = order[k];
+    for (let k = i + 1; k < order.length && near === null; k++) if (order[k] in weights) near = order[k];
+    weights[order[i]] = weights[near];
+  }
 }
 
 function routeRequire(plugin, project) {
@@ -1099,6 +1605,17 @@ function cmdRoutemap(...args) {
     console.log("ok");
     return;
   }
+  if (args.length === 3 && args[0] === "tiers") {
+    // the tiers the map in use routes to, weakest first
+    const rmap = routeRequire(args[1], args[2]);
+    const used = new Set();
+    for (const entry of Object.values(rmap.kinds)) {
+      used.add(entry.route[0]);
+      used.add(entry.risk[0]);
+    }
+    console.log([...used].sort((a, b) => a - b).map((i) => tiers()[i]).join(" "));
+    return;
+  }
   if (args.length !== 5 || args[0] !== "get") {
     process.stderr.write("usage: routemap check <plugin-map> <project-map|-> | " +
       "routemap get <plugin-map> <project-map|-> <kind> <low|high>\n");
@@ -1115,14 +1632,23 @@ function cmdRoutemap(...args) {
   }
   const entry = routeRequire(plugin, project).kinds[kind];
   const route = risk === "high" ? entry.risk : entry.route;
-  console.log(`${MODELS[route[0]]} ${EFFORTS[route[1]]}${entry.pinned ? " pinned" : ""}`);
+  console.log(`${tiers()[route[0]]} ${EFFORTS[route[1]]}${entry.pinned ? " pinned" : ""}`);
 }
 
-// Index of the model family a model name belongs to, or null.
-function routeTier(model) {
+// Index of the tier a recorded spawn ran at: its tier, or the tier its model's older name
+// means (a spawn recorded before tiers, or a model id holding a family name); null when unknown.
+function routeTier(spawn) {
+  const tier = typeof spawn.tier === "string" ? spawn.tier : null;
+  if (tier !== null && tiers().includes(tier)) return tiers().indexOf(tier);
+  const model = spawn.model;
   if (typeof model !== "string") return null;
   const name = model.toLowerCase();
-  for (let i = 0; i < MODELS.length; i++) if (name.includes(MODELS[i])) return i;
+  const named = tierOf(ROUTE_MODELS, name);
+  if (named !== null) return tiers().indexOf(named);
+  const older = Array.from(ROUTE_MODELS.older.entries()).sort((a, b) => codePointCompare(a[0], b[0]));
+  for (const [word, meant] of older) {
+    if (name.includes(word) && tiers().includes(meant)) return tiers().indexOf(meant);
+  }
   return null;
 }
 
@@ -1163,7 +1689,8 @@ function routeSpawnsByKind(runPath, plainKinds = null) {
       process.exit(1);
     }
     if (plainKinds !== null && (spawn.risk === "high" ||
-        `${spawn.model}/${spawn.effort}` !== routeName(plainKinds[kind].route))) continue;
+        routeTier(spawn) !== plainKinds[kind].route[0] ||
+        spawn.effort !== EFFORTS[plainKinds[kind].route[1]])) continue;
     if (!(kind in byKind)) byKind[kind] = { count: 0, tokens: 0, unknown: 0, failed: false, reasons: [], spawns: [] };
     const group = byKind[kind];
     group.count += 1;
@@ -1177,16 +1704,17 @@ function routeSpawnsByKind(runPath, plainKinds = null) {
         if (reason) group.reasons.push(reason);
       }
     }
-    const model = typeof spawn.model === "string" ? spawn.model : "unknown";
+    const tier = routeTier(spawn);
+    const name = tier !== null ? tiers()[tier] : (typeof spawn.model === "string" ? spawn.model : "unknown");
     const effort = typeof spawn.effort === "string" ? spawn.effort : "unknown";
-    group.spawns.push([model, effort, tokens]);
+    group.spawns.push([name, effort, tokens, tier]);
   }
   return byKind;
 }
 
 function routeRaise([model, effort]) {
   if (effort < EFFORTS.indexOf("high")) return [model, effort + 1];
-  if (model < MODELS.length - 1) return [model + 1, effort];
+  if (model < tiers().length - 1) return [model + 1, effort];
   if (effort < EFFORTS.length - 1) return [model, effort + 1];
   return null;
 }
@@ -1322,28 +1850,27 @@ function cmdRoutelearn(plugin, project, log, runPath, runId, date, raiseAfter, l
   for (const [, , , text] of moves) console.log(text);
 }
 
-function cmdRoutereport(plugin, project, runPath) {
+function cmdRoutereport(plugin, project, runPath, harness = "claude") {
   const rmap = routeRequire(plugin, project);
   const byKind = routeSpawnsByKind(runPath);
   if (!Object.keys(byKind).length) {
     console.log("no routed spawns");
     return;
   }
-  // measured against the strongest model there is, so the number does not shift with the map
-  const strongest = MODELS[MODELS.length - 1];
+  // measured against the strongest tier there is, so the number does not shift with the map
+  const strongest = tiers()[tiers().length - 1];
   const topWeight = rmap.weights[strongest];
   let units = 0, baseline = 0, counted = 0;
   for (const kind of KINDS) {
     if (!(kind in byKind)) continue;
     const group = byKind[kind];
     const routes = [];
-    for (const [model, effort, tokens] of group.spawns) {
+    for (const [model, effort, tokens, tier] of group.spawns) {
       const name = `${model}/${effort}`;
       if (!routes.includes(name)) routes.push(name);
-      const tier = routeTier(model);
       if (tokens === null || tier === null) continue;
       counted += 1;
-      units += tokens * rmap.weights[MODELS[tier]];
+      units += tokens * rmap.weights[tiers()[tier]];
       baseline += tokens * topWeight;
     }
     let tokens;
@@ -1356,6 +1883,11 @@ function cmdRoutereport(plugin, project, runPath) {
     console.log("saved: unknown (no token counts)");
     return;
   }
+  if (harness !== "claude") {
+    // the weights are Claude Code's prices: on another harness a tier's model and price differ
+    console.log(`saved: unknown on ${harness} (the weights are Claude Code prices)`);
+    return;
+  }
   console.log(`cost: ${units} units against ${baseline} at ${strongest}`);
   if (baseline === 0) {
     console.log("saved: 0%");
@@ -1365,16 +1897,21 @@ function cmdRoutereport(plugin, project, runPath) {
   console.log(`saved: ${Math.floor((200 * (baseline - units) + baseline) / (2 * baseline))}%`);
 }
 
-function cmdRouteweights(plugin) {
-  const [lines, , weights, errors] = routeParse(plugin, "weights");
-  if (lines !== null) {
-    for (const model of MODELS) if (!(model in weights)) errors.push(`routing map ${plugin}: missing weight for ${model}`);
-  }
+// "<tier> <weight> <Claude Code model>" per tier, weakest first, for the mod that routes the
+// human's own messages, which runs in Claude Code only.
+function cmdRouteweights(plugin, project = "-") {
+  let errors = routeUseModels(plugin, project);
+  const [lines, , weights, more] = routeParse(plugin, "weights");
+  errors = errors.concat(more);
+  if (lines !== null) routeFillWeights(weights, plugin, errors);
   if (errors.length) {
     for (const error of errors) process.stderr.write(error + "\n");
     process.exit(1);
   }
-  for (const model of MODELS) console.log(`${model} ${weights[model]}`);
+  for (const tier of tiers()) {
+    const found = modelsResolve(ROUTE_MODELS, "claude", tier, modelsDefaultCache());
+    console.log(`${tier} ${weights[tier]} ${found ? found[0] : "-"}`);
+  }
 }
 
 // --- route hint (UserPromptSubmit hook) ---------------------------------------
@@ -1535,7 +2072,14 @@ function hintRoute(payload, pluginRoot) {
   const [kind, risk] = found;
   const entry = rmap.kinds[kind];
   const route = risk ? entry.risk : entry.route;
-  return { kind, risk: risk ? "high" : "low", class: risk || "", model: MODELS[route[0]], effort: EFFORTS[route[1]], pinned: entry.pinned };
+  return { kind, risk: risk ? "high" : "low", class: risk || "", tier: tiers()[route[0]], model: hintModel(route[0]),
+    effort: EFFORTS[route[1]], pinned: entry.pinned };
+}
+
+// The Claude Code model a tier resolves to (the mod runs in Claude Code only).
+function hintModel(tierIndex) {
+  const found = modelsResolve(ROUTE_MODELS, "claude", tiers()[tierIndex], modelsDefaultCache());
+  return found ? found[0] : tiers()[tierIndex];
 }
 
 function cmdRoutehint(pluginRoot) {
@@ -1547,7 +2091,311 @@ function cmdRoutehint(pluginRoot) {
     process.stdout.write(JSON.stringify(route) + "\n");
   } catch {}
 }
-const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree, routemap: cmdRoutemap, routelearn: cmdRoutelearn, routereport: cmdRoutereport, routeweights: cmdRouteweights, routehint: cmdRoutehint };
+// --- context use ------------------------------------------------------------------------------
+// The context hook (UserPromptSubmit and Stop) measures how full the session's context window is
+// from its own transcript: the latest assistant turn's input, cache-read and cache-written tokens,
+// against the window of the model the session runs. One line per firing goes to
+// <repo>/.idleflow/context/<session id>.log; from the warn share up it tells the session to hand off.
+
+// Python's str.splitlines(), str.split() and str.isdigit() on ASCII digits, so both runtimes read a
+// file the same way.
+const PY_LINES = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+const PY_SPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+function pyLines(text) {
+  const lines = text.split(PY_LINES);
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+function pyWords(text) {
+  return text.split(PY_SPACE).filter((w) => w !== "");
+}
+function pyDigits(s) {
+  return /^[0-9]+$/.test(s);
+}
+// A JSON number written with a fraction or exponent, which Python reads as a float, not an int.
+class PyFloat {
+  constructor(v) {
+    this.v = v;
+  }
+}
+function pyJson(text) {
+  return JSON.parse(text, (k, v, c) => (typeof v === "number" && c && typeof c.source === "string" && /[.eE]/.test(c.source) ? new PyFloat(v) : v));
+}
+function pyTruthy(v) {
+  if (v instanceof PyFloat) return v.v !== 0;
+  if (Array.isArray(v)) return v.length > 0;
+  if (isObj(v)) return Object.keys(v).length > 0;
+  return !!v;
+}
+// str() of a JSON value that is known to be truthy
+function pyStr(v) {
+  if (typeof v === "string") return v;
+  if (v === true) return "True";
+  if (v instanceof PyFloat) return String(v.v);
+  return String(v);
+}
+
+function ctxGlob(pattern, text) {
+  // only * is special, so a pattern can name a [1m] suffix as it is written
+  // escapes only what is special outside a class: under the u flag any other escape is an error
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp("^" + pattern.toLowerCase().split("*").map(esc).join("[^\\n]*") + "\\n?$", "u");
+  return rx.test(text.toLowerCase());
+}
+
+// warn share and window lines: a later file's warn replaces, its window lines go first.
+function ctxConf(paths) {
+  let warn = 70, windows = [];
+  for (const p of paths) {
+    let lines;
+    try {
+      lines = pyLines(attrRead(p));
+    } catch {
+      continue;
+    }
+    const mine = [];
+    for (const line of lines) {
+      const f = pyWords(line);
+      if (!f.length || f[0].startsWith("#")) continue;
+      if (f[0] === "warn" && f.length === 2 && pyDigits(f[1])) warn = parseInt(f[1], 10);
+      else if (f[0] === "window" && f.length === 3 && pyDigits(f[2])) mine.push([f[1], parseInt(f[2], 10)]);
+    }
+    windows = mine.concat(windows);
+  }
+  return [warn, windows];
+}
+
+// the model the session's settings pin, project settings before the user's.
+function ctxPinned(project) {
+  const user = process.env.CLAUDE_CONFIG_DIR || path.join(require("os").homedir(), ".claude");
+  for (const p of [path.join(project, ".claude", "settings.local.json"), path.join(project, ".claude", "settings.json"),
+    path.join(winPath(user), "settings.json")]) {
+    let m;
+    try {
+      const o = load(p);
+      if (!isObj(o)) continue;
+      m = o.model;
+    } catch {
+      continue;
+    }
+    if (typeof m === "string" && m) return m;
+  }
+  return "";
+}
+
+// [tokens, model] of the latest assistant turn that carries usage, read from the file's end.
+function ctxLastTurn(transcript) {
+  let data;
+  try {
+    const fd = fs.openSync(transcript, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      const start = Math.max(0, size - 4 * 1024 * 1024);
+      const buf = Buffer.alloc(size - start);
+      let got = 0;
+      while (got < buf.length) {
+        const n = fs.readSync(fd, buf, got, buf.length - got, start + got);
+        if (n <= 0) break;
+        got += n;
+      }
+      data = buf.subarray(0, got).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const lines = pyLines(data);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    // compacted after the latest turn: its size no longer holds
+    if (line.includes('"compact_boundary"')) {
+      try {
+        const b = pyJson(line);
+        if (isObj(b) && b.subtype === "compact_boundary") return null;
+      } catch {}
+    }
+    if (!line.includes('"assistant"') || !line.includes('"usage"')) continue;
+    let row;
+    try {
+      row = pyJson(line);
+    } catch {
+      continue;
+    }
+    const msg = isObj(row) && row.type === "assistant" ? row.message : null;
+    const use = isObj(msg) ? msg.usage : null;
+    // a turn Claude Code wrote itself (an error or an interrupt) carries no usage
+    if (!isObj(use) || (pyTruthy(msg.model) ? pyStr(msg.model) : "") === "<synthetic>") continue;
+    let n = 0;
+    for (const k of ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
+      const v = use[k];
+      if (typeof v === "boolean") n += v ? 1 : 0;
+      else if (typeof v === "number") n += v;
+    }
+    if (n <= 0) continue;
+    return [n, pyTruthy(msg.model) ? pyStr(msg.model) : ""];
+  }
+  return null;
+}
+
+function cmdContexthook(pluginConf) {
+  try {
+    const payload = JSON.parse(fs.readFileSync(0).toString("utf8"));
+    if (!isObj(payload)) return;
+    let project = process.env.CLAUDE_PROJECT_DIR || repoRoot(winPath(pyTruthy(payload.cwd) ? payload.cwd : process.cwd()));
+    if (!project) return;
+    project = winPath(project);
+    // only where idleflow is set up; the hook is registered nowhere else
+    let isDir = false;
+    try {
+      isDir = fs.statSync(path.join(project, ".idleflow")).isDirectory();
+    } catch {}
+    if (!isDir) return;
+    const tp = payload.transcript_path;
+    const turn = typeof tp === "string" && tp ? ctxLastTurn(winPath(tp)) : null;
+    if (turn === null) return;
+    const [used, model] = turn;
+    const [warn, windows] = ctxConf([pluginConf, path.join(project, ".idleflow", "context.conf")]);
+    let window = 0;
+    const env = process.env.CLAUDE_CONTEXT_WINDOW || "";
+    if (pyDigits(env) && parseInt(env, 10) > 0) {
+      window = parseInt(env, 10);
+    } else {
+      // the settings' pin first, so a long-context form is seen, but only when it names the model the
+      // session runs: a /model or --model choice since then wins
+      let pin = ctxPinned(project);
+      const base = pin.replace(/\[[^\]]*\]$/u, "").trim().toLowerCase();
+      if (base === pin.trim().toLowerCase() || !base || (model && !model.toLowerCase().includes(base))) pin = "";
+      for (const cand of [pin, model].filter((m) => m)) {
+        const found = windows.find(([p]) => ctxGlob(p, cand));
+        const hit = found ? found[1] : 0;
+        if (hit) {
+          window = hit;
+          break;
+        }
+      }
+    }
+    if (window <= 0) return;
+    // integer floor division, as Python's //
+    const a = used * 100;
+    let pct = Math.floor(a / window);
+    if (pct * window > a) pct--;
+    else if ((pct + 1) * window <= a) pct++;
+    const event = pyTruthy(payload.hook_event_name) ? pyStr(payload.hook_event_name) : "?";
+    const sid = (pyTruthy(payload.session_id) ? pyStr(payload.session_id) : "unknown").replace(/[^A-Za-z0-9_.-]/gu, "_");
+    const logdir = path.join(project, ".idleflow", "context");
+    fs.mkdirSync(logdir, { recursive: true });
+    // the folder keeps itself out of git in every clone, the ones that never ran install too
+    const ign = path.join(logdir, ".gitignore");
+    if (!fs.existsSync(ign)) fs.writeFileSync(ign, "*\n");
+    const d = new Date();
+    const two = (x) => String(x).padStart(2, "0");
+    const stamp = `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+    fs.appendFileSync(path.join(logdir, sid + ".log"), `${stamp} ${event} ${pct}% (${used} tokens, window ${window}, ${model || "unknown-model"})\n`);
+    // a week after its last line, a session's log goes
+    const old = Date.now() / 1000 - 7 * 86400;
+    for (const name of fs.readdirSync(logdir)) {
+      const p = path.join(logdir, name);
+      try {
+        if (name.endsWith(".log") && fs.statSync(p).mtimeMs / 1000 < old) fs.unlinkSync(p);
+      } catch {}
+    }
+    if (pct < warn) return;
+    const msg = `Context at ${pct}% (${used} of ${window} tokens). Finish the step you are on, write the handoff ` +
+      "(/idleflow:endsession), and go on in a fresh session.";
+    const out = { systemMessage: msg };
+    if (event === "UserPromptSubmit") out.hookSpecificOutput = { hookEventName: "UserPromptSubmit", additionalContext: msg };
+    process.stdout.write(JSON.stringify(out) + "\n");
+  } catch {}
+}
+
+// repr() of a str, as Python writes it in a message
+function pyRepr(s) {
+  const q = s.includes("'") && !s.includes('"') ? '"' : "'";
+  let out = q;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === q || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (c < 0x20 || (c >= 0x7f && c < 0xa0)) out += "\\x" + c.toString(16).padStart(2, "0");
+    else out += ch;
+  }
+  return out + q;
+}
+// what Python's `for x in (v or [])` walks for a JSON value; a number or true is not iterable
+function pyIter(v) {
+  if (!pyTruthy(v)) return [];
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string") return Array.from(v);
+  if (isObj(v) && !(v instanceof PyFloat)) return Object.keys(v);
+  throw new TypeError("not iterable");
+}
+
+// add (exit 0, prints added|present), remove (prints removed|absent) or has (exit 0 or 1) the
+// command as a hook on UserPromptSubmit and Stop in a Claude Code settings file.
+function cmdSettingshook(p, action, command) {
+  let obj;
+  try {
+    obj = fs.existsSync(p) && fs.statSync(p).size > 0 ? load(p) : {};
+  } catch {
+    process.stderr.write(`settings: ${p} is not valid JSON\n`);
+    process.exit(2);
+  }
+  if (!isObj(obj)) {
+    process.stderr.write(`settings: ${p} is not a JSON object\n`);
+    process.exit(2);
+  }
+  const hooks = isObj(obj.hooks) ? obj.hooks : {};
+  const holds = (group) => isObj(group) && pyIter(group.hooks).some((h) => isObj(h) && h.command === command);
+  const events = ["UserPromptSubmit", "Stop"];
+  const present = events.filter((e) => pyIter(hooks[e]).filter(() => Array.isArray(hooks[e])).some(holds));
+  if (action === "has") process.exit(present.length === events.length ? 0 : 1);
+  if (action === "add") {
+    if (present.length === events.length) {
+      console.log("present");
+      return;
+    }
+    for (const e of events) {
+      if (present.includes(e)) continue;
+      const groups = Array.isArray(hooks[e]) ? hooks[e] : [];
+      groups.push({ hooks: [{ type: "command", command, timeout: 10 }] });
+      hooks[e] = groups;
+    }
+    obj.hooks = hooks;
+    console.log("added");
+  } else if (action === "remove") {
+    if (!present.length) {
+      console.log("absent");
+      return;
+    }
+    // only this command goes: other hooks in the same group stay, and a group or an event is dropped
+    // only when nothing is left in it
+    for (const e of events) {
+      const groups = [];
+      for (let g of pyIter(hooks[e])) {
+        if (holds(g)) {
+          g = Object.assign({}, g);
+          g.hooks = pyIter(g.hooks).filter((h) => !(isObj(h) && h.command === command));
+          if (!g.hooks.length) continue;
+        }
+        groups.push(g);
+      }
+      if (groups.length) hooks[e] = groups;
+      else delete hooks[e];
+    }
+    if (Object.keys(hooks).length) obj.hooks = hooks;
+    else delete obj.hooks;
+    console.log("removed");
+  } else {
+    process.stderr.write(`settings: unknown action ${pyRepr(String(action))}\n`);
+    process.exit(2);
+  }
+  fs.mkdirSync(path.dirname(path.resolve(p)), { recursive: true });
+  save(p, obj);
+}
+const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree, routemap: cmdRoutemap, routelearn: cmdRoutelearn, routereport: cmdRoutereport, routeweights: cmdRouteweights, routehint: cmdRoutehint, contexthook: cmdContexthook, settingshook: cmdSettingshook, models: cmdModels };
 const [cmd, ...args] = process.argv.slice(2);
 if (!cmd || !(cmd in table)) {
   process.stderr.write(`idleflow.js: unknown subcommand ${JSON.stringify(cmd)}\n`);

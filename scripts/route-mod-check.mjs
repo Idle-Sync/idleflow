@@ -31,7 +31,7 @@ const $ = {
     run: async (argv) => {
       processes++;
       if (String(argv[1]).endsWith('route-classify.sh')) return { exitCode: 0, stdout: route ? JSON.stringify(route) : '{}' };
-      return { exitCode: 0, stdout: 'haiku 1\nsonnet 20\nopus 40\nfable 80\n' };
+      return { exitCode: 0, stdout: 'fast 1 haiku\nstandard 20 sonnet\nfrontier 40 opus\nplanner 80 fable\n' };
     },
   },
   session: {
