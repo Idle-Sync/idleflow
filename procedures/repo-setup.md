@@ -8,9 +8,9 @@ Every answer a section takes for a human who is not present, a default included,
 
 Pushback applies throughout: when the human's answer conflicts with something you can cite, say so once before acting, with the evidence and a better option with its cost; then do what they decide and record the decision and its reason. Nothing without evidence.
 
-## R1. Readability mode, ignore file and commit subjects — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:` or `commit_format:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
+## R1. Readability mode, ignore file, commit subjects and records — when `.idleflow/conventions.md` is missing, or its `mode:`, `ignore_in:`, `commit_format:`, `history_in:` or `run_records:` is `unset` or absent, or `commit_format:` is the retired `idleflow`
 
-Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section). Ask the unanswered questions in one AskUserQuestion call.
+Ensure `.idleflow/conventions.md` exists (copy `templates/conventions.md` if not; if it has no `ignore_in:` line, add the template's "Ignore rules" section; if it has no `history_in:` or `run_records:` line, add it under "Records" as `unset`). Ask the unanswered questions in one AskUserQuestion call, and the two records questions in a second when more than four are unanswered.
 
 **Readability mode.** When the repo already has code (`bash "$RUN" loc` is above 0), offer this first:
 
@@ -37,6 +37,20 @@ Write `exclude` or `gitignore` into the `ignore_in:` line, then run `bash "$RUN"
 - **Plain sentences** — what changed, capitalised, no prefix; merges read `Merge <task title>`. Pros: matches a history written as sentences. Cons: nothing a changelog or CI check can parse.
 
 Either way the task and run ids go in the commit body (`Task:`, `Run:`), never the subject. Write `conventional` or `plain` into the `commit_format:` line (replacing a retired `idleflow`). If the human is not present, write what `commit-style` printed and say so.
+
+**Work history.** Where the record of every run and task (`.idleflow/idleflow-work-history.md`) is kept, so what a run or task id did can be looked up after its worktree, branch and run folder are gone:
+
+- **On this machine only (Recommended)** — kept in this clone, listed in `.git/info/exclude`. Pros: nothing about idleflow reaches the repo. Cons: teammates and other clones do not see it.
+- **In the repo** — committed when each run finishes or is parked. Pros: every clone and teammate can look up past work. Cons: the repo carries idleflow's record of each run.
+
+Write `local` or `repo` into the `history_in:` line. If the human is not present, write `local` and say so.
+
+**Finished runs.** What happens to a finished run's folder (its plan, reviews, gate results, decisions and reports):
+
+- **Keep it as the run's archive (Recommended)** — it stays under `.idleflow/runs/`, and the work history names it with the commit the run ran up to. Pros: everything a run decided can be read again. Cons: the folders add up on disk.
+- **Remove it** — deleted when the next run starts after the session that ran it was handed off (`/idleflow:endsession` reads each run's findings first); the work history's lines stay, and git keeps the code. A run that stopped before it finished is kept, so it can be resumed. Pros: nothing piles up. Cons: a run's plan and reviews cannot be read again, and the retro loses the earlier runs it compares against, so it stops suggesting settings changes and lessons that need the same signal in two runs.
+
+Write `keep` or `remove` into the `run_records:` line. If the human is not present, write `keep` and say so.
 
 ## R2. Project docs
 
