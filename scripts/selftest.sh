@@ -84,11 +84,20 @@ readonly d
 # would on every runner. Only the folders the user trusts (safe.directory, which a container job sets)
 # are carried over. The system config stays: Git for Windows keeps core.autocrlf there, the setting
 # the suite's line-ending cases exist for.
-git config --file "$d.gitconfig" user.useConfigOnly true
-git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r sd; do git config --file "$d.gitconfig" --add safe.directory "$sd"; done
-export GIT_CONFIG_GLOBAL="$d.gitconfig"
+# The file is made by mktemp, private to this OS user, never at a name another user could guess
+# and create first; the suite stops if it cannot be written.
+gc="$(mktemp)" || gc=""
+if [ -z "$gc" ] || [ ! -f "$gc" ] || [ -L "$gc" ] || [ ! -O "$gc" ]; then echo "selftest: cannot make a private git config" >&2; exit 1; fi
+readonly SUITE_GITCONFIG="$gc"
+git config --file "$SUITE_GITCONFIG" user.useConfigOnly true || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+# --get-all exits 1 when there is no entry, so the list is read first
+sds="$(git config --global --get-all safe.directory 2>/dev/null || true)"
+while IFS= read -r sd; do
+  [ -z "$sd" ] || git config --file "$SUITE_GITCONFIG" --add safe.directory "$sd" || { echo "selftest: cannot write $SUITE_GITCONFIG" >&2; exit 1; }
+done <<< "$sds"
+export GIT_CONFIG_GLOBAL="$SUITE_GITCONFIG"
 can_symlink=""; ln -s "$d" "$d.probe" 2>/dev/null && [ -L "$d.probe" ] && can_symlink=1; rm -f "$d.probe"
-cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" "$r.gitconfig" 2>/dev/null || true; }
+cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" "$SUITE_GITCONFIG" 2>/dev/null || true; }
 trap cleanup EXIT
 # the suite's own root for task temp folders and port claims, so a suite running beside it never meets it
 export IDLEFLOW_TMP_ROOT="$d-tmp"; mkdir -p "$IDLEFLOW_TMP_ROOT"; utmp="$IDLEFLOW_TMP_ROOT/idleflow-$(id -u)"
@@ -2479,7 +2488,7 @@ check "every rule ui-rules-scan reports has its severity in the design review" '
 check "the design review checks a chosen style family, motion, the rules a screenshot cannot show, library components and the console" 'rd="$HERE/../agents/review-design.md"; has -F "When the design system'"'"'s Direction names a \`Style:\` other than \`none\`" "$rd" && has "^6\. \*\*Motion\.\*\*" "$rd" && has -F "design knowledge base §5.3 to §5.7" "$rd" && has -F "reference/animation.md" "$rd" && has "^7\. \*\*Rules a screenshot cannot show\.\*\*" "$rd" && has -F "scripts/ui-rules-scan.sh" "$rd" && has "^8\. \*\*Library components\.\*\*" "$rd" && has -F "read the browser console and the network requests" "$rd" && { n=0; for item in Controls Inputs Media Numbers Typography Locale Touch "Browser and theme" Focus Zoom; do has -F -e "- **$item.**" "$HERE/../procedures/design-data.md" && n=$((n+1)); done; [ "$n" = 10 ]; }'
 check "feedback, continuity and placement are specified per screen, tokenised, built and checked frame by frame" 'hb="$HERE/../procedures/design.md"; has -F "**Feedback at the element.**" "$hb" && has -F "**Continuity between screens.**" "$hb" && has -F "**Placement near the trigger.**" "$hb" && has -F "the feedback for every state change and the transition for every way in and out" "$hb" && has -F "| feedback | 150 to 200 ms |" "$HERE/../procedures/design-data.md" && has -F "| transition | 250 to 400 ms |" "$HERE/../procedures/design-data.md" && has -F "the feedback and transition tokens" "$HERE/../templates/design-system.md" && has -F "the feedback for every state change and the transition for every way in and out of the screen" "$HERE/../agents/designer.md" && has -F "with the feedback, transitions and opening places their specs list" "$HERE/../agents/implementer.md" && has -F "capture several frames across each one" "$HERE/../agents/review-design.md"'
 git init -q "$d/gc-probe"
-check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_ROOT.gitconfig" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
+check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_GITCONFIG" ] && [ -O "$SUITE_GITCONFIG" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
 check "a check cannot move the suite's folder: d is read-only" '! (d=/elsewhere) 2>/dev/null && [ "$d" = "$SUITE_ROOT" ]'
 check "the handbook keeps structure quiet, depth single, padding and radius consistent and neutrals off the pure values, citing its primary sources" 'hb="$HERE/../procedures/design.md"; has -F "Structure is low-contrast and content high-contrast" "$hb" && has -F "never the pure values" "$hb" && has -F "One depth technique per theme" "$hb" && has -F "outer padding is at least its inner padding" "$hb" && has -F "the outer radius minus the gap" "$hb" && has -x "## Primary sources" "$HERE/../procedures/design-data.md" && [ "$(sed -n "/^## Primary sources/,/^## Breakpoints/p" "$HERE/../procedures/design-data.md" | grep -c "https://")" -ge 3 ]'
 check "the explorer records the component library, and implementers install from it and look at their screens" 'has -F "a component library'"'"'s config file at the repo root" "$HERE/../agents/explorer.md" && has "^- UI components: library config" "$HERE/../templates/context.md" && { miss=0; for a in implementer implementer-hard; do has -F "**The component library.**" "$HERE/../agents/$a.md" && has -F "\`Component installer: <command>\`, with the component" "$HERE/../agents/$a.md" && has -F "**Look at what you built.**" "$HERE/../agents/$a.md" && has -F "screens: not opened (<which was missing>)" "$HERE/../agents/$a.md" || miss=1; done; [ "$miss" = 0 ]; } && [ "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer.md")" = "$(sed -n "/^## Interface tasks/,/^## Shared files/p" "$HERE/../agents/implementer-hard.md")" ]'
