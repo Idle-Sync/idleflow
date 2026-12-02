@@ -2968,6 +2968,62 @@ printf 'context_hook: local\n' > "$cx/.idleflow/conventions.md"
 check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
 cxrm="$(cd "$cx" && bash "$RUN" context remove)"
 check "context remove unregisters it everywhere, keeps the human's own hooks, and deletes its copy" '[ "$cxrm" = "removed: context hook" ] && ! has -F "context.sh" "$cx/.claude/settings.json" && has -F "echo mine" "$cx/.claude/settings.json" && [ ! -e "$cx/.idleflow/hooks/context.sh" ] && [ "$(cd "$cx" && bash "$RUN" context remove)" = "absent: context hook" ]'
+echo "--- disk and memory: what uses them, and the cleanups offered"
+spt0="$SUITE_ROOT-tmp"  # not $d: an earlier check reassigns it; the suite's cleanup removes this folder
+sp="$spt0/space repo"; mkdir -p "$sp" && (
+  cd "$sp" && git init -q && printf 'target/\nnode_modules/\ndata/\n.env\nout*/\nstray/\nnested/\n' > .gitignore && printf '[package]\n' > Cargo.toml && mkdir -p src && echo x > src/a.rs &&
+  git add -A && commit -q -m base
+  mkdir -p target node_modules .venv data cache-not-ignored
+  printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > target/CACHEDIR.TAG; head -c 53000000 /dev/zero > target/blob
+  head -c 53000000 /dev/zero > data/blob; printf 'home = /usr\n' > .venv/pyvenv.cfg; printf '{}\n' > node_modules/.package-lock.json
+  printf 'SECRET=1\n' > .env; printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > cache-not-ignored/CACHEDIR.TAG
+  printf '*\n' > .venv/.gitignore; head -c 53000000 /dev/zero > .venv/blob
+  mkdir -p 'out*' out-data stray nested && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > 'out*/CACHEDIR.TAG' && echo keep > out-data/keep
+  : > stray/CACHEDIR.TAG; printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > nested/CACHEDIR.TAG; git init -q nested/inner
+)
+mkdir -p "$spt0/cargo-home/registry"
+spo="$(cd "$sp" && CARGO_HOME="$spt0/cargo-home" bash "$RUN" space 2>&1)"; sprc=$?
+check "space reports each checkout with the share git ignores, the drive and memory" '[ "$sprc" = 0 ] && echo "$spo" | has "^ok space checkout: .*space repo (main): .* on disk, [0-9.]* MB of it files git ignores$" && echo "$spo" | has " space drive: .* free of .* on the drive that holds the repo$" && { [ ! -r /proc/meminfo ] && ! command -v vm_stat >/dev/null 2>&1 || echo "$spo" | has "^ok space memory: .* free now of .*, [0-9]* CPUs; MAX_IMPLEMENTERS=[0-9]* parallel tasks get at most .* each$"; }'
+check "space offers to delete a big folder a tool marks as rebuilt, and only reports an unmarked one" 'echo "$spo" | has "^suggest space drop: .*target: [0-9]* MB, a build cache (it carries CACHEDIR.TAG); deleting it frees that, .* | fix: run.sh space drop .*target$" && echo "$spo" | has "^ok space folder: .*data: [0-9]* MB$" && ! echo "$spo" | has "space drop: .*data"'
+ck_total="$(echo "$spo" | sed -n "s/^ok space checkout: .*space repo (main): \([0-9]*\) MB on disk, \([0-9]*\) MB of it.*/\1 \2/p")"
+check "a folder that ignores its own contents is counted once, never more than the checkout holds" '[ -n "$ck_total" ] && [ "${ck_total#* }" -le "${ck_total% *}" ] && ! echo "$spo" | has "space folder: .*\.venv/blob"'
+check "a CACHEDIR.TAG without its signature marks nothing" '! (cd "$sp" && bash "$RUN" space drop stray >/dev/null 2>&1) && [ -d "$sp/stray" ]'
+check "space drop takes a folder name literally, so a glob character in it deletes nothing else" '(cd "$sp" && bash "$RUN" space drop "out*" >/dev/null 2>&1) && [ ! -e "$sp/out*" ] && [ -f "$sp/out-data/keep" ]'
+nso="$(cd "$sp" && bash "$RUN" space drop nested 2>&1)"; nsr=$?
+check "space drop says what git clean left, never that it removed it all" '[ "$nsr" = 1 ] && echo "$nso" | has "is left at .*nested that git clean does not remove"'
+tq="$spt0/tool ask"; mkdir -p "$tq/bin" "$tq/repo" "$tq/home/.npm" "$tq/env-cache" "$tq/gp/pkg/mod" && printf '#!/bin/sh\n: > "%s/npm.ran"\n' "$tq" > "$tq/bin/npm" && cp "$tq/bin/npm" "$tq/bin/go" && cp "$tq/bin/npm" "$tq/bin/yarn" && chmod +x "$tq/bin/npm" "$tq/bin/go" "$tq/bin/yarn"
+printf '{}\n' > "$tq/package.json"; printf 'cache=%s/planted\n' "$tq" > "$tq/.npmrc"; mkdir -p "$tq/planted"
+(cd "$tq/repo" && git init -q && echo '{}' > package-lock.json && : > go.sum && git add -A)
+# LOCALAPPDATA empty: under Git Bash the Windows defaults would name the runner's own folders
+mkdir -p "$tq/yg/cache" "$tq/y1"; : > "$tq/repo/yarn.lock"; (cd "$tq/repo" && git add -A)
+tqo="$(cd "$tq/repo" && PATH="$tq/bin:$PATH" HOME="$tq/home" LOCALAPPDATA="" GOMODCACHE="" GOPATH="$tq/gp" npm_config_cache="" NPM_CONFIG_CACHE="" YARN_GLOBAL_FOLDER="$tq/yg" YARN_CACHE_FOLDER="$tq/y1" bash "$RUN" space 2>&1)"
+tqe="$(cd "$tq/repo" && PATH="$tq/bin:$PATH" HOME="$tq/home" LOCALAPPDATA="" GOMODCACHE="" GOPATH="" npm_config_cache="$tq/env-cache" bash "$RUN" space 2>&1)"
+check "the cache folders come from the environment and each tool's default, never by running the tool, so no planted setting above any folder is read" '[ ! -e "$tq/npm.ran" ] && echo "$tqo" | has "^ok space cache: npm cache, .*tool ask/home/\.npm:" && echo "$tqo" | has "^ok space cache: go modules, .*tool ask/gp/pkg/mod:" && echo "$tqo" | has "^ok space cache: yarn cache (Yarn 2 and later), .*tool ask/yg/cache:" && echo "$tqo" | has "^ok space cache: yarn cache, .*tool ask/y1:" && ! echo "$tqo" | has "planted" && echo "$tqe" | has "^ok space cache: npm cache, .*tool ask/env-cache:"'
+check "space names the shared caches the repo's tools use" 'echo "$spo" | has "^ok space cache: cargo downloads, .*cargo-home/registry: .*, shared by every checkout$"'
+dro="$(cd "$sp" && bash "$RUN" space drop target 2>&1)"; drrc=$?
+check "space drop removes a marked folder with git, and says what it freed" '[ "$drrc" = 0 ] && [ ! -e "$sp/target" ] && echo "$dro" | has "^space drop: removed a build cache (it carries CACHEDIR.TAG) at .*target, [0-9]* MB freed$" && [ -f "$sp/.env" ] && [ -f "$sp/src/a.rs" ]'
+check "space drop removes a Python environment and installed packages" '(cd "$sp" && bash "$RUN" space drop .venv >/dev/null 2>&1 && bash "$RUN" space drop node_modules >/dev/null 2>&1) && [ ! -e "$sp/.venv" ] && [ ! -e "$sp/node_modules" ]'
+dr1="$(cd "$sp" && bash "$RUN" space drop data 2>&1)"; r1=$?
+dr2="$(cd "$sp" && bash "$RUN" space drop src 2>&1)"; r2=$?
+dr3="$(cd "$sp" && bash "$RUN" space drop cache-not-ignored 2>&1)"; r3=$?
+dr4="$(cd "$sp" && bash "$RUN" space drop "$spt0/cargo-home" 2>&1)"; r4=$?
+check "space drop refuses an unmarked folder, a tracked one, one git does not ignore, and one outside the repo" '[ "$r1" = 1 ] && echo "$dr1" | has "nothing marks data as something a tool builds again" && [ -d "$sp/data" ] && [ "$r2" = 1 ] && echo "$dr2" | has "git does not ignore src" && [ "$r3" = 1 ] && [ -d "$sp/cache-not-ignored" ] && [ "$r4" = 1 ] && echo "$dr4" | has "is not a folder inside a checkout of this repo"'
+mkdir -p "$sp/target" && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$sp/target/CACHEDIR.TAG" && head -c 53000000 /dev/zero > "$sp/target/blob"
+(cd "$sp" && bash "$RUN" new busy >/dev/null 2>&1)
+spa="$(cd "$sp" && bash "$RUN" space 2>&1)"; dra="$(cd "$sp" && bash "$RUN" space drop target 2>&1)"; ra=$?
+check "while a run is active its checkouts are reported, never offered or dropped" '! echo "$spa" | has "^suggest space drop" && echo "$spa" | has "^ok space folder: .*target: [0-9]* MB, a build cache (it carries CACHEDIR.TAG) (in use by run " && [ "$ra" = 1 ] && echo "$dra" | has "is active and uses" && [ -d "$sp/target" ]'
+(cd "$sp" && bash "$RUN" finish "done" >/dev/null 2>&1)
+(cd "$sp" && git worktree add -q "$spt0/space linked" -b linked >/dev/null 2>&1 && cd "$spt0/space linked" && mkdir -p target && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > target/CACHEDIR.TAG && head -c 53000000 /dev/zero > target/blob && bash "$RUN" new elsewhere >/dev/null 2>&1)
+spl="$(cd "$sp" && bash "$RUN" space 2>&1)"; drl="$(cd "$sp" && bash "$RUN" space drop "$spt0/space linked/target" 2>&1)"; rl=$?
+check "a run active in a linked worktree protects that checkout too" '! echo "$spl" | has "^suggest space drop: .*space linked/target" && [ "$rl" = 1 ] && echo "$drl" | has "is active and uses" && [ -d "$spt0/space linked/target" ]'
+(cd "$sp" && git worktree add -q --detach "$spt0/space task" >/dev/null 2>&1 && cd "$spt0/space task" && mkdir -p target && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > target/CACHEDIR.TAG && head -c 53000000 /dev/zero > target/blob)
+git -C "$sp" config --local "idleflow.worktree.$(git -C "$spt0/space task" rev-parse --show-toplevel).checkout" "$(git -C "$spt0/space linked" rev-parse --show-toplevel)"
+spt="$(cd "$sp" && bash "$RUN" space 2>&1)"; drt="$(cd "$sp" && bash "$RUN" space drop "$spt0/space task/target" 2>&1)"; rt=$?
+check "a task worktree of that run on a detached HEAD is protected too" '! echo "$spt" | has "^suggest space drop: .*space task/target" && [ "$rt" = 1 ] && echo "$drt" | has "is active and uses" && [ -d "$spt0/space task/target" ]'
+spw="$(cd "$spt0/space linked" && bash "$RUN" space 2>&1)"
+check "space from a linked worktree still lists the main checkout" 'echo "$spw" | has "^ok space checkout: .*space repo (main):" && echo "$spw" | has "^ok space checkout: .*space linked (this):"'
+(cd "$spt0/space linked" && bash "$RUN" finish "done" >/dev/null 2>&1)
+check "doctor and endsession run the space report and offer only its suggest lines" 'has -F "Then \`bash \"\$RUN\" space\`" "$HERE/../commands/doctor.md" && has -F "\`suggest space drop\` and \`suggest space parallel\` lines are cleanups" "$HERE/../commands/doctor.md" && has -F "Then \`bash \"\$RUN\" space\` (Bash timeout 600 seconds)" "$HERE/../commands/endsession.md" && has "^| Disk fills up with build output" "$HERE/../README.md"'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
