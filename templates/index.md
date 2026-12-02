@@ -1,9 +1,8 @@
 # Index
 
-A map of this repository for a reader who has never opened it. The blocks between
-`idleflow:generated` and `idleflow:end` markers are written by `run.sh docs` from the repo itself
-and checked by `/idleflow:doctor`; edit only the one-line descriptions after the dashes, and
-everything outside the markers.
+A map of this repository for a first-time reader. `run.sh docs` writes the blocks between
+`idleflow:generated` and `idleflow:end` markers and `/idleflow:doctor` checks them; edit only the
+one-line descriptions after the dashes, and everything outside the markers.
 
 ## Start here
 - [prd.md](prd.md) — what this project is and is not

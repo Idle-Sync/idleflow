@@ -1,6 +1,18 @@
 # idleflow
 
-A Claude Code plugin that turns "fix this" or "build this" into a bounded pipeline:
+A Claude Code plugin for the whole life of a project, from an empty folder to a launch: it starts the project, builds each change through a bounded pipeline of planning, debate, parallel worktrees and review, designs and checks what end users see, hunts the bugs that only show over time, keeps the docs and records true to the code, and keeps what agents read small.
+
+| Stage | Commands |
+|---|---|
+| Start | `/idleflow:init` (empty folder: brainstorm, market and stack research, PRD), `/idleflow:setup` (a project with code) |
+| Build | `/idleflow:feature`, `/idleflow:fix` (the pipeline below), `/idleflow:quick` (preview, spike or a light build) |
+| Design and UX | `/idleflow:design`, `/idleflow:ux`, `/idleflow:unslopify`, `/idleflow:ux-craft` |
+| Quality | `/idleflow:lifecycle` (bugs over time), `/idleflow:api-docs`, `/idleflow:reuse`, `/idleflow:vocab` |
+| Ship | `/idleflow:release`, `/idleflow:launch-video`, `/idleflow:blueprint` |
+| Keep it healthy | `/idleflow:doctor`, `/idleflow:progress`, `/idleflow:endsession`, `/idleflow:session-start`, `/idleflow:trim`, `/idleflow:customize`, `/idleflow:style`, `/idleflow:lessons` |
+| Report back | `/idleflow:plugin-feedback`, `/idleflow:skills-feedback` |
+
+### The pipeline: `/idleflow:feature` and `/idleflow:fix`
 
 ```
 issue ─► explore (standard) ─► classify size, risk, new dependency (fast) ─► plan (planner)
@@ -140,6 +152,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
 | Status lives in people's heads | Milestones as checkboxes in `progress.md`, `/idleflow:progress`, session handoffs, docs grounded against the code |
 | Disk fills up with build output and caches; parallel builds run out of memory | `/idleflow:doctor` and `/idleflow:endsession` report each checkout's size and how much of it git ignores, its largest ignored folders, free disk space, the package and build caches the repo's tools share, and memory per parallel task (`run.sh space`). They offer to delete only folders a tool marks as rebuilt (a cache with `CACHEDIR.TAG`, a Python environment, an installed `node_modules`), each with what it frees and what the next build costs, and to lower `MAX_IMPLEMENTERS` when the machine's memory gives each task under 1 GB; nothing is deleted without a yes |
+| Prompts, `CLAUDE.md` and records grow until agents read more than they use | `run.sh trim measure` weighs what agents read; doctor shows the growth since the last trim; `/idleflow:trim` proposes cuts with evidence, applies the ones picked and proves nothing changed |
 | Settings differ from human to human | `/idleflow:customize` per repo, shared through git; `/idleflow:doctor` checks setup and updates |
 | Every request runs at one model and effort | With `ROUTING=on`, each agent and each of your messages runs at the model and effort its kind of work and its risk need, from a committed map that learns from the project's own evidence (Claude Code 2.1.332 or later for your messages) |
 
@@ -324,6 +337,7 @@ commands/endsession.md          end a working session: handoff note with ordered
 commands/setup.md               set idleflow up in a project that already has code; fills only the gaps on one already set up
 commands/progress.md            where the project stands: milestones ticked and open, who landed what, what is next, what waits on a human
 commands/customize.md           per-project settings, step toggles, agent models, extra instructions, agent replacement; reports each change
+commands/trim.md                measure what agents read and trim it: growth, duplicates, unused and stale text, cuts picked by the human
 commands/doctor.md              check the repo's idleflow setup and for a newer release; offers the safe fixes
 commands/lifecycle.md           hunt the bugs that appear over time; each comes back with a failing test, fixed on a yes
 commands/launch-video.md        prepare the launch of what shipped: video, channel posts, OG image, notes, plan; publishes nothing

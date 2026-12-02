@@ -5732,6 +5732,60 @@ Task: $tid")
       sign="$(release_sign)"
       if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
     fi
+
+    # what the project's always-read text weighed at the last two `trim record`s
+    if [ -f "$IDLE/trim.tsv" ]; then
+      trend="$(awk -F'\t' 'NR > 1 && $1 != "" { p = c; c = $0 } END { if (c != "") print p "\n" c }' "$IDLE/trim.tsv")"
+      was="$(printf '%s\n' "$trend" | sed -n 1p)"; now="$(printf '%s\n' "$trend" | sed -n 2p)"
+      if [ -n "$now" ]; then
+        nd="$(printf '%s' "$now" | cut -f1)"; nw="$(printf '%s' "$now" | cut -f3)"
+        if [ -n "$was" ]; then
+          wd="$(printf '%s' "$was" | cut -f1)"; ww="$(printf '%s' "$was" | cut -f3)"
+          line="the project's docs agents read: $nw words on $nd, $ww on $wd"
+          # a quarter more since the last record: worth a look, never a limit
+          if [ "${ww:-0}" -gt 0 ] && [ $(( nw * 4 )) -ge $(( ww * 5 )) ]; then check_line suggest trim "$line" "/idleflow:trim"; else check_line ok trim "$line"; fi
+        else
+          check_line ok trim "the project's docs agents read: $nw words on $nd"
+        fi
+      fi
+    fi
+    ;;
+  trim)
+    # What agents read, measured: the plugin's prompts by area and by agent, the project's docs that
+    # agents read (CLAUDE.md, AGENTS.md, .idleflow/*.md) and its tracked code by top folder. Tokens are
+    # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
+    # which doctor compares with the line before.
+    sub="${1:-measure}"
+    case "$sub" in measure|record) ;; *) echo "usage: run.sh trim [measure | record]" >&2; exit 2;; esac
+    P="$(cd "$HERE/.." && pwd)"
+    tok() { echo $(( ($1 * 4 + 2) / 3 )); }
+    pw=0
+    for area in commands agents procedures skills templates; do
+      [ -d "$P/$area" ] || continue
+      w="$(find "$P/$area" -type f -name '*.md' -exec cat {} + 2>/dev/null | wc -w | tr -d ' ')"
+      pw=$(( pw + w ))
+      echo "prompts $area: $w words, ~$(tok "$w") tokens"
+    done
+    echo "prompts total: $pw words, ~$(tok "$pw") tokens"
+    (cd "$P/agents" && wc -w -- *.md 2>/dev/null) | awk '$2 != "total" { sub(/\.md$/, "", $2); print $1 "\t" $2 }' | sort -rn \
+      | while IFS=$'\t' read -r w a; do echo "agent $a: $w words, ~$(tok "$w") tokens"; done
+    dw=0
+    while IFS= read -r f; do
+      [ -f "$REPO/$f" ] || continue
+      w="$(wc -w < "$REPO/$f" | tr -d ' ')"; dw=$(( dw + w ))
+      echo "docs $f: $w words, ~$(tok "$w") tokens"
+    done < <({ git -C "$REPO" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md'; (cd "$REPO" && ls .idleflow/*.md 2>/dev/null); } | sort -u)
+    echo "docs total: $dw words, ~$(tok "$dw") tokens"
+    code="$({ git -C "$REPO" grep -I -c -e '' -- . 2>/dev/null || true; } | awk -F: '{ n = $NF; p = substr($0, 1, length($0) - length(n) - 1); d = p; if (index(p, "/")) d = substr(p, 1, index(p, "/") - 1) "/"; s[d] += n; t += n } END { for (d in s) print s[d] "\t" d; print t + 0 "\ttotal" }' | sort -rn)"
+    cl="$(printf '%s\n' "$code" | awk -F'\t' '$2 == "total" { print $1 }')"
+    printf '%s\n' "$code" | awk -F'\t' '$2 != "total" && $1 != "" { print "code " $2 ": " $1 " lines" }'
+    echo "code total: ${cl:-0} lines"
+    if [ "$sub" = record ]; then
+      mkdir -p "$IDLE"
+      [ -s "$IDLE/trim.tsv" ] || printf 'date\tprompt_words\tdocs_words\tcode_lines\n' > "$IDLE/trim.tsv"
+      printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%d)" "$pw" "$dw" "${cl:-0}" >> "$IDLE/trim.tsv"
+      echo "recorded in $(native_path "$IDLE/trim.tsv")"
+    fi
     ;;
   conf)
     for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
