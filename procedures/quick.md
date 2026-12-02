@@ -73,3 +73,11 @@ Prototyping is for getting the feel of something before building it or putting p
 - In UI and UX work the artifact is the default result, and building it in the code is offered second.
 - The step-up check still applies.
 - Outside prototyping mode the light skills are there to call directly, and the full commands stay the default.
+
+## MVP mode
+
+Under `care: mvp`, a `/idleflow:feature` or `/idleflow:fix` run whose classifier found `risk: low`, `new_dependency: false` and size S or M builds the light way of `/idleflow:quick` too, as `procedures/modes.md` **MVP** says; it is not prototyping mode, so **Build it** stays the recommendation at the first question. Two rules hold it to a higher bar than a prototype:
+- **Tests for the main flows.** The build adds tests for each feature's main flows: the happy path and the obvious failure. A flow with no test the build can add is an untested path on the debt list.
+- **The review is required.** The correctness check runs on every MVP build, and each of its blocking findings is fixed before the change is done. A blocking finding the fix cannot clear steps the change up to the full command, as **Step up** says, with no **Keep it quick**; it never goes to the debt file. A change to a screen also gets the design review, run the same way.
+
+Everything else an MVP build skips goes to the debt file, as in prototyping mode.

@@ -113,8 +113,8 @@ history_in: unset
 run_records: unset
 
 - `prd_file`, `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`,
-  `debt_file`, `learning_log`: relative paths inside the repo. The debt file holds what a quick or `care: blitz`
-  run skipped or let through, one `## ` entry per item, committed so every later run knows of it; the
+  `debt_file`, `learning_log`: relative paths inside the repo. The debt file holds what a quick, `care: blitz` or
+  `care: mvp` run skipped or let through, one `## ` entry per item, committed so every later run knows of it; the
   run that fixes an entry removes it in the same commit. `learning_log` is written only under `learning: teach`.
   The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
 - `layout`: `new` (the default) keeps the docs people read in `idleflow-docs/` and idleflow's
@@ -197,7 +197,7 @@ services_start: unset
 shared_resources: unset
 while_waiting: work
 rereview: touched
-care: normal
+care: mvp
 code_map: none
 code_map_query: unset
 code_map_status: unset
@@ -274,13 +274,21 @@ api_docs: unset
   is larger than `REREVIEW_ALL_LINES` or changed files no finding named; an approval that stands is
   recorded with the commit it saw. `all` re-runs every reviewer of the task. A missing line means
   `touched`.
-- `care`: how careful a run is. `blitz` is prototyping mode: runs go the light way of
-  `/idleflow:quick`, which previews first or builds in one pass with no plan or worktrees and one
-  correctness check, for prototypes and small tools where bugs are acceptable; what it skipped goes
-  to the debt file. `normal` is the pipeline as it stands. `strict` writes every task's tests
-  first and records them failing, tests every rule, sweeps mutations, requires coverage of the changed
-  lines, runs both reviewers at every size and halves the diff limit. A missing line means `normal`;
-  a run can be given another mode for itself alone. The steps are in `procedures/modes.md`.
+- `care`: how careful a run is, one of four modes from the lightest up. `blitz` is prototyping mode:
+  runs go the light way of `/idleflow:quick`, which previews first or builds in one pass with no plan
+  or worktrees and one correctness check, for prototypes and small tools where bugs are acceptable;
+  what it skipped goes to the debt file. `mvp` builds something to put in front of the first real
+  end users: a low-risk task of size S or M with no new dependency goes the light way with tests for
+  each feature's main flows, a correctness review whose blocking findings are fixed, and the design
+  review on screens; any other task goes through the whole pipeline; what it skipped goes to the debt
+  file. `normal` is the pipeline as it stands. `strict` writes every task's tests first and records
+  them failing, tests every rule, sweeps mutations, requires coverage of the changed lines, runs both
+  reviewers at every size and halves the diff limit. A missing line or `unset` means `mvp` (before
+  this default it meant `normal`, so `modes` and the doctor say so while the line is missing); a value
+  that is none of the four means `normal`, with a warning. `/idleflow:init` and `/idleflow:setup` ask for it once; a
+  run can be given another mode for itself alone. Moving down is a change of this line, and only new
+  work goes lighter; moving up is a promotion run, `/idleflow:feature promote <mode>`. The steps are
+  in `procedures/modes.md`.
 - `while_waiting`: what a run does while a slow step's result is still to come. `work` goes on with
   whatever needs nothing that result decides and touches no file the slow step uses; `wait` waits for
   each result before going on, and a missing line means `wait`.

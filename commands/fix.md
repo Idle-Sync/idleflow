@@ -12,6 +12,6 @@ Run the full procedure in `${CLAUDE_PLUGIN_ROOT}/commands/feature.md` (read it n
 
 3. **Plan must include a regression test.** When you read plan.md after step 3, check that at least one acceptance criterion is a test that reproduces the reported failure end to end (the path the end user took, not only the function that changed) and fails on the current code, and, when §2 lists a `sibling:` other than `none` and a task's `cause:` is `source`, that another criterion tests at least one sibling the same fix covers. If either is missing, send the plan back to the planner once with the missing instruction before proceeding.
 
-Everything else — worktrees, gate, review, retry limits, merge, retro — is identical. A fix that turns out to be an L is still allowed; the pipeline handles it.
+Everything else — worktrees, gate, review, retry limits, merge, retro — is identical. A fix that turns out to be an L is still allowed; the pipeline handles it. Under `care: mvp` the classifier's `risk` decides the way, as `procedures/modes.md` **MVP** says: a fix with `risk: high`, `new_dependency: true` or size L runs the whole pipeline with these three differences, and any other fix goes the light way, its regression test the first commit.
 
 Bug: $ARGUMENTS

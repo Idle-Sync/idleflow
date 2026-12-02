@@ -1729,8 +1729,14 @@ echo "--- asking and care modes, blitz and the debt file"
 bash "$RUN" new modes >/dev/null 2>&1
 cp .idleflow/conventions.md "$d-conv-md.bak"
 grep -v -E '^(asking|care):' "$d-conv-md.bak" > .idleflow/conventions.md
-out="$(bash "$RUN" modes)"
-check "with no asking: or care: line both modes are normal, and the run records them" '[ "$out" = "$(printf "asking: normal\ncare: normal")" ] && [ "$(bash "$RUN" get asking)" = normal ] && [ "$(bash "$RUN" get care)" = normal ]'
+out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
+check "with no asking: or care: line asking is normal and care is mvp, and the run records them" 'has -F "no care: line in the conventions, so this run uses mvp" "$scratch/modes.err" && [ "$out" = "$(printf "asking: normal\ncare: mvp")" ] && [ "$(bash "$RUN" get asking)" = normal ] && [ "$(bash "$RUN" get care)" = mvp ]'
+out="$(bash "$RUN" modes --care mvp 2>"$scratch/modes.err")"
+check "a run takes care: mvp for itself, and records it" 'echo "$out" | has -x "care: mvp" && [ "$(bash "$RUN" get care)" = mvp ] && [ ! -s "$scratch/modes.err" ]'
+bash "$RUN" set learning '"shadow"'; out="$(bash "$RUN" modes --care mvp 2>"$scratch/modes.err")"; bash "$RUN" set learning null
+check "mvp under learning: shadow runs as normal, as blitz does" 'echo "$out" | has -x "care: normal" && [ "$(bash "$RUN" get care)" = normal ] && has -F "care: mvp builds the light way" "$scratch/modes.err"'
+out="$(bash "$RUN" modes --care fast 2>"$scratch/modes.err")"
+check "a care not on the ladder is normal, with a warning that names the ladder" 'echo "$out" | has -x "care: normal" && has -F "is not blitz, mvp, normal or strict; using normal" "$scratch/modes.err"'
 printf 'asking: sideways\ncare: strict\n' >> .idleflow/conventions.md
 out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
 check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
@@ -1753,7 +1759,7 @@ br="$(bash "$RUN" blitz)"
 check "blitz builds on a branch of its own, and says so again when already on it" '[ "$br" = "idleflow/$(bash "$RUN" get id)/blitz" ] && [ "$(git symbolic-ref --short HEAD)" = "$br" ] && [ "$(bash "$RUN" blitz)" = "$br" ] && [ "$(bash "$RUN" get blitz_branch)" = "$br" ]'
 printf 'q1\nq2\n' >> src/keep.py && git add src/keep.py && commit -m "small"
 qc1="$(bash "$RUN" quick-check)"; qrc1=$?
-seq 1 60 > src/long.txt && git add src/long.txt && commit -m "long"
+seq 1 160 > src/long.txt && git add src/long.txt && commit -m "long"
 bash "$RUN" quick-check > "$scratch/qc2" 2>&1; qrc2=$?
 git rm -q src/long.txt && printf '{}\n' > package.json && git add package.json && commit -m "dep"
 bash "$RUN" quick-check > "$scratch/qc3" 2>&1; qrc3=$?
@@ -1770,10 +1776,10 @@ check "quick-check counts a rename as no line and a binary as one, and reads a n
 bash "$RUN" blitz --leave > "$scratch/leave" 2>&1; lrc=$?
 check "a light run steps up back onto the branch it left, its commits kept on their own branch" '[ "$lrc" = 0 ] && [ "$(git symbolic-ref --short HEAD)" = "$from" ] && [ "$(bash "$RUN" get blitz_kept)" = "$br" ] && [ "$(bash "$RUN" get care)" = normal ] && [ "$(bash "$RUN" get blitz_branch)" = null ] && git show-ref -q --verify "refs/heads/$br" && has -F "bash \"\$RUN\" blitz --leave" "$HERE/../procedures/quick.md"'
 check "quick-check finds a migration or schema in its common places" '[ "$qrc4" = 1 ] && has "^quick-check: migration or schema changed: .*db/migrate/001_add.rb.*prisma/schema.prisma" "$scratch/qc4"'
-check "quick-check passes a small change, and stops a light run that grew or touched a dependency manifest" '[ "$qrc1" = 0 ] && echo "$qc1" | has -x "quick: 2 lines in 1 files" && [ "$qrc2" = 1 ] && has "^quick-check: 62 changed lines, more than QUICK_MAX_LINES" "$scratch/qc2" && [ "$qrc3" = 1 ] && has "^quick-check: dependency manifest or lockfile changed: package.json" "$scratch/qc3" && has -F "**A small ask**, under \`care: normal\`" "$HERE/../commands/feature.md" && has -F "After each commit, \`bash \"\$RUN\" quick-check\`" "$HERE/../skills/quick/SKILL.md"'
+check "quick-check passes a small change, and stops a light run that grew or touched a dependency manifest" '[ "$qrc1" = 0 ] && echo "$qc1" | has -x "quick: 2 lines in 1 files" && [ "$qrc2" = 1 ] && has "^quick-check: 1[5-9][0-9] changed lines, more than QUICK_MAX_LINES (150)$" "$scratch/qc2" && [ "$qrc3" = 1 ] && has "^quick-check: dependency manifest or lockfile changed: package.json" "$scratch/qc3" && has -F "**A small ask**, under \`care: normal\`" "$HERE/../commands/feature.md" && has -F "After each commit, \`bash \"\$RUN\" quick-check\`" "$HERE/../skills/quick/SKILL.md"'
 git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
-bash "$RUN" modes >/dev/null
-check "blitz refuses a run that is not a blitz run" '! bash "$RUN" blitz 2>/dev/null'
+bash "$RUN" modes --care normal >/dev/null
+check "blitz refuses a run whose care is not below normal" '! bash "$RUN" blitz 2>"$scratch/blitz.err" && has -F "is not a light run" "$scratch/blitz.err"'
 check "with no debt file nothing is open" '[ "$(bash "$RUN" debt)" = 0 ] && bash "$RUN" doctor | has -x "ok debt: no open entries"'
 cp "$HERE/../templates/debt.md" debt.md
 check "the template's example is no entry" '[ "$(bash "$RUN" debt)" = 0 ]'
@@ -1783,7 +1789,7 @@ printf '\n```\n## inside a fence\n```\n' >> debt.md
 check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
 rm -f debt.md
 bash "$RUN" finish "done" >/dev/null
-check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a run that goes the light way (a \`care: blitz\` run or a small ask)" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: normal" "$HERE/../templates/conventions.md" && has -x "debt_file: .idleflow/debt.md" "$HERE/../templates/conventions.md"'
+check "the run reads the modes, and blitz is the one run the orchestrator builds itself" 'has -F "procedures/modes.md\`; read it now" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" modes" "$HERE/../commands/feature.md" && has -F "The one exception is a run that goes the light way (a \`care: blitz\` run, a low-risk \`care: mvp\` run or a small ask)" "$HERE/../commands/feature.md" && has -x "asking: normal" "$HERE/../templates/conventions.md" && has -x "care: mvp" "$HERE/../templates/conventions.md" && has -x "debt_file: .idleflow/debt.md" "$HERE/../templates/conventions.md"'
 check "every agent a strict run changes reads Care: strict" 'missing_care=""; for a in planner implementer implementer-hard review-correct review-conform; do has -F "Care: strict" "$HERE/../agents/$a.md" || missing_care="$missing_care $a"; done; [ -z "$missing_care" ]'
 check "a test designer writes each task's cases before any code, the planner puts them in the acceptance, and coverage and mutation tools measure their strength" 'td="$HERE/../agents/test-designer.md"; miss_ts=""; for a in implementer implementer-hard; do { has -F "coverage: <not measured (Coverage: none)" "$HERE/../agents/$a.md" && has -F "**Test strength.** With \`Coverage: <command>\`" "$HERE/../agents/$a.md"; } || miss_ts="$miss_ts $a"; done; [ -z "$miss_ts" ] && grep -qx "name: test-designer" "$td" && has -F "docs/research/failures-<class>.md" "$td" && has -F "**Test design**, after this first planner call" "$HERE/../commands/feature.md" && has -F "**Test strength**, everywhere in this run" "$HERE/../commands/feature.md" && has -F "5c. **Test design**" "$HERE/../agents/planner.md" && has -F "15. **Coverage**, when your prompt gives \`Coverage: <command>\`" "$HERE/../agents/review-correct.md" && has -F "\`gate\`, \`coverage\`, \`mutations\`" "$HERE/../agents/review-conform.md" && has -x "coverage: unset" "$HERE/../templates/conventions.md" && has -x "mutation: unset" "$HERE/../templates/conventions.md" && has -x "STEP_TEST_DESIGN=auto" "$HERE/../config/idleflow.conf"'
 check "conformance lets a debt fix remove its own entry, and checks a split sub-task's tests-first order after its bring-over" 'has -F "a task whose notes in the plan say \`fixes debt: \"<heading>\"\` may remove that entry" "$HERE/../agents/review-conform.md" && has -F "its first commit is the one \`wt add\` made to bring over the split task" "$HERE/../agents/review-conform.md"'
@@ -1792,6 +1798,57 @@ check "the light skills ask preview, spike or build first, and keep an artifact 
 check "a blitz run goes the light way of /idleflow:quick, and /idleflow:ux offers ux-quick in prototyping mode" 'has -F "skills/quick/SKILL.md" "$HERE/../procedures/modes.md" && has -F "decide as **Blitz** in \`procedures/modes.md\` says" "$HERE/../commands/feature.md" && has -F "skills/ux-quick/SKILL.md" "$HERE/../commands/ux.md" && has -F "bash \"\$RUN\" blitz" "$HERE/../skills/quick/SKILL.md" && has -F "Quick check: <the main checkout" "$HERE/../skills/quick/SKILL.md" && has -F "**Quick mode**, when your prompt gives \`Quick check:" "$HERE/../agents/review-correct.md"'
 check "a quick build checks a screen in the browser, reads and steps up before a kept preview is built, keeps a strict project's care, and finishes every light run" 'q="$HERE/../skills/quick/SKILL.md"; has -F "5. **Seen in the browser**" "$q" && has -F "once the run has started, go through step 2, then to **Build**" "$q" && ! has -F "modes --care normal\` (with" "$q" && has -F "without \`new\` and \`modes\`" "$q" && has -F "**Plugin gaps** question" "$q" && has -F "**Spawning an agent** says, in quick mode" "$q" && has -F "**Stopping early.**" "$HERE/../skills/ux-quick/SKILL.md" && has -F "finishes its run (\`finish done\`)" "$HERE/../procedures/quick.md" && has -F "goes on with step 1 as \`normal\`" "$HERE/../procedures/modes.md"'
 check "unslopify-quick works with no idleflow setup, shows current against proposed before any change, and lands only on the human's pick" 'u="$HERE/../skills/unslopify-quick/SKILL.md"; grep -qx "name: unslopify-quick" "$u" && has -F "https://raw.githubusercontent.com/Idle-Sync/idleflow/main/procedures/slop.md" "$u" && has -F "Never run or evaluate a script downloaded" "$u" && has -F "**Keep it as an artifact** / **Apply all** / **Pick which** / **Apply none**" "$u" && has -F "Never commit to the current branch, and never push." "$u" && has -F "skills/unslopify-quick/SKILL.md" "$HERE/../commands/unslopify.md" && has -F "**The light way (Recommended)**" "$HERE/../commands/unslopify.md" && has -F "**A reviewed fix run**" "$HERE/../commands/unslopify.md" && has -F ".idleflow/slop-declined.md" "$u" && ! has -F "git worktree" "$u" && has -F "/idleflow:unslopify-quick\`." "$HERE/../procedures/quick.md"'
+
+echo "--- the care ladder: the record of each run's care, and promotion runs"
+cr="$d-care"; mkdir -p "$cr"
+(
+  cd "$cr" && git init -q && git config user.name t && git config user.email t@t && commit --allow-empty -m init
+  mkdir -p .idleflow/runs && grep -v '^care:' "$HERE/../templates/conventions.md" > .idleflow/conventions.md
+  git switch -q -c idleflow/r1/blitz && echo a > a.txt && git add a.txt && commit -m a && git switch -q - && git merge -q --no-ff -m "Merge branch 'idleflow/r1/blitz'" idleflow/r1/blitz
+  git switch -q -c idleflow/r2/T1 && echo b > b.txt && git add b.txt && commit -m b && git switch -q - && git merge -q --no-ff -m "chore: merge b" -m "Run: r2
+Task: T1" idleflow/r2/T1
+  r4base="$(git rev-parse HEAD)"
+  git switch -q -c idleflow/r4/blitz && echo d > d.txt && git add d.txt && commit -m d && git switch -q - && git merge -q --ff-only idleflow/r4/blitz
+  printf '%s\n' '{"id":"r0","status":"done"}' '{"id":"r1","by":"x \"care\":\"strict\"","status":"done","tasks":{},"care":"blitz"}' '{"id":"r2","status":"done","tasks":{"T1":{"status":"approved"}},"care":"normal"}' '{"id":"r3","status":"needs-human","care":"mvp"}' "{\"id\":\"r4\",\"status\":\"done\",\"care\":\"blitz\",\"blitz_base\":\"$r4base\",\"blitz_branch\":\"idleflow/r4/blitz\"}" > .idleflow/runs/log.jsonl
+  printf '# Debt\n\n<!--\n## an example\n-->\n## No test for the export\n- kind: untested path\n- where: a.txt\n' > debt.md
+) >/dev/null 2>&1
+rec="$(cd "$cr" && bash "$RUN" care-record)"
+check "care-record lists each run with its care, its status and the files its merges changed, a fast-forwarded light branch too" '[ "$rec" = "$(printf "r0 - done -\nr1 blitz done a.txt\nr2 normal done b.txt\nr3 mvp needs-human -\nr4 blitz done d.txt")" ]'
+doc="$(cd "$cr" && bash "$RUN" doctor 2>/dev/null)"
+(cd "$cr" && bash "$RUN" new care-notice >/dev/null 2>&1 && bash "$RUN" modes >/dev/null 2>"$scratch/care-notice.err"; bash "$RUN" finish stopped >/dev/null 2>&1)
+check "with no care: line the doctor and modes say runs use mvp, where they used normal before" 'echo "$doc" | has -x "suggest care: no care: line, so runs use mvp (before this version: normal) | fix: set care: in .idleflow/conventions.md or run /idleflow:setup" && has -F "no care: line in the conventions, so this run uses mvp (before this version: normal)" "$scratch/care-notice.err"'
+check "the doctor suggests a promotion to the care in force while runs built under a lower care remain" 'echo "$doc" | has -x "suggest care: mvp, and 2 runs were built under a lower care (runs: 2 blitz, 1 mvp, 1 normal) | fix: /idleflow:feature promote mvp"'
+fixmode="$(echo "$doc" | sed -n "s/^suggest care: .* | fix: \/idleflow:feature promote \([a-z]*\)\$/\1/p")"
+(cd "$cr" && bash "$RUN" new "promote-$fixmode" >/dev/null 2>&1)
+(cd "$cr" && bash "$RUN" promote "$fixmode" >/dev/null 2>"$scratch/fix-promote.err"); fix_rc=$?
+check "the promotion the doctor suggests runs: promote takes the care in force while runs built under a lower care remain" '[ "$fixmode" = mvp ] && [ "$fix_rc" = 0 ] && has -F "main user flows" "$cr/.idleflow/runs/active/issue.md" && has -x -- "- run r1 (care blitz, done): a.txt" "$cr/.idleflow/runs/active/issue.md"'
+prm_low="$(cd "$cr" && bash "$RUN" promote blitz 2>&1)"; prm_low_rc=$?
+check "promote refuses a care below the conventions' care, and one not on the ladder" '[ "$prm_low_rc" = 1 ] && echo "$prm_low" | has -F "blitz is below it" && ! (cd "$cr" && bash "$RUN" promote fast 2>/dev/null)'
+iss="$(cd "$cr" && bash "$RUN" promote normal)"
+pif="$cr/.idleflow/runs/active/issue.md"; cp "$pif" "$scratch/promote-issue.md" 2>/dev/null; pf0=$fails
+check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(native "$pif")" ] && has -x "# Promote this project to care: normal" "$pif"'
+check "the promotion issue lists the runs below the target with their files, and no run at or above it" 'has -x -- "- run r1 (care blitz, done): a.txt" "$pif" && has -x -- "- run r3 (care mvp, needs-human): files git cannot tell" "$pif" && has -x -- "- run r4 (care blitz, done): d.txt" "$pif" && ! has -F "run r2 " "$pif" && ! has -F "run r0 " "$pif"'
+check "the promotion issue names the open debt and leaves out a fenced or commented heading" 'has -x -- "- No test for the export — where: a.txt" "$pif" && ! has -F "an example" "$pif"'
+check "the promotion issue holds the bar from the lowest care built under up to the target, and no higher" 'has -F "main user flows" "$pif" && has -F "Edge-case tests" "$pif" && ! has -F "A test for every rule" "$pif"'
+check "the promotion issue ends with the care as no task of the plan" 'tail -n 1 "$pif" | has -F "Not a task of the plan: once every task has merged, the run itself sets \`care: normal\` in \`.idleflow/conventions.md\`."'
+check "promote records its target in run.json" '[ "$(cd "$cr" && bash "$RUN" get promote)" = normal ]'
+# a failure above shows the issue as written, every byte visible, so a platform difference names itself
+[ "$fails" = "$pf0" ] || { echo "        the promotion issue:"; cat -vet "$scratch/promote-issue.md" | head -40 | sed "s/^/          /"; }
+(cd "$cr" && bash "$RUN" modes --care normal >/dev/null 2>&1 && bash "$RUN" finish "done" >/dev/null 2>&1)
+doc="$(cd "$cr" && bash "$RUN" doctor 2>/dev/null)"
+(cd "$cr" && bash "$RUN" new again >/dev/null 2>&1)
+prm_same="$(cd "$cr" && bash "$RUN" promote mvp 2>&1)"; prm_same_rc=$?
+(cd "$cr" && bash "$RUN" finish stopped >/dev/null 2>&1)
+check "a finished promotion run brings the runs before it up, and promote then refuses the care in force with nothing left to bring up" 'echo "$doc" | has -x "ok care: mvp (runs: 2 blitz, 2 mvp, 2 normal)" && [ "$prm_same_rc" = 1 ] && echo "$prm_same" | has -F "no run was built under a lower care"'
+(
+  cd "$cr" && printf 'care: normal\n' >> .idleflow/conventions.md
+  printf '%s\n' '{"id":"r5","status":"done","care":"blitz"}' '{"id":"x-promote-normal","status":"done","care":"blitz"}' '{"id":"r6","status":"done","care":"mvp","promote":"normal"}' >> .idleflow/runs/log.jsonl
+) >/dev/null 2>&1
+doc="$(cd "$cr" && bash "$RUN" doctor 2>/dev/null)"
+(cd "$cr" && bash "$RUN" new promote-strict >/dev/null 2>&1 && bash "$RUN" promote strict >/dev/null 2>&1; bash "$RUN" finish stopped >/dev/null 2>&1)
+for sf in "$cr"/.idleflow/runs/*-promote-strict; do :; done; sf="$sf/issue.md"
+check "a promotion counts only by its promote key and a care at its floor, and the bar starts at the lowest care the runs were built under" 'echo "$doc" | has -x "suggest care: normal, and 3 runs were built under a lower care (runs: 4 blitz, 3 mvp, 2 normal) | fix: /idleflow:feature promote normal" && has -x -- "- run x-promote-normal (care blitz, done): files git cannot tell" "$sf" && has -x -- "- run r6 (care mvp, done): files git cannot tell" "$sf" && has -F "main user flows" "$sf" && has -F "The debt file paid back" "$sf" && has -F "A test for every rule" "$sf"'
+check "init and setup ask the four care modes, and the procedures carry MVP, promotion and the record" 'for f in init setup; do for o in "**Prototype** (\`blitz\`)" "**MVP (Recommended)** (\`mvp\`)" "**Methodical** (\`normal\`)" "**Strict** (\`strict\`)"; do has -F "$o" "$HERE/../commands/$f.md" || echo "missing in $f: $o"; done; done > "$scratch/care-opts"; [ ! -s "$scratch/care-opts" ] && has -F "bash \"\$RUN\" loc" "$HERE/../commands/setup.md" && has -x "## MVP" "$HERE/../procedures/modes.md" && has -x "## Moving between modes" "$HERE/../procedures/modes.md" && has -x "## MVP mode" "$HERE/../procedures/quick.md" && has -F "When \`\$ARGUMENTS\` is \`promote <mode>\`" "$HERE/../commands/feature.md" && has -F "bash \"\$RUN\" promote <mode>" "$HERE/../commands/feature.md" && has -F "decide now as **MVP** in \`procedures/modes.md\` says" "$HERE/../commands/feature.md" && has -F "**Keep this mode (Recommended)** / **Move up to" "$HERE/../commands/feature.md" && has -F "Under \`care: mvp\` this check is required" "$HERE/../skills/quick/SKILL.md" && has -F "\`idleflow:review-design\` in quick mode" "$HERE/../skills/quick/SKILL.md" && has -F "**Quick mode**, when your prompt gives \`Quick check:" "$HERE/../agents/review-design.md" && has -F "Any other \`suggest care\` line" "$HERE/../commands/doctor.md" && has -F "A \`suggest care: no care: line\` line" "$HERE/../commands/doctor.md" && has -F "never start a promotion for it" "$HERE/../commands/doctor.md" && has -F "care-record" "$HERE/../commands/progress.md" && has -F "run.sh promote" "$HERE/../README.md" && has -F "run.sh care-record" "$HERE/../README.md" && has -F "in a run that is not a promotion" "$HERE/../commands/feature.md" && has -F "with \`risk: high\`, \`new_dependency: true\` or size L it runs" "$HERE/../commands/feature.md" && has -F "**\`risk: high\`, \`new_dependency: true\` or size L**" "$HERE/../procedures/modes.md"'
 
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"

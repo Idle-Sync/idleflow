@@ -59,9 +59,18 @@
 #   run.sh stop <task-id> <job>           -> ends a job and every process it started
 #   run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
 #   run.sh modes [--asking <m>] [--care <m>] -> prints the run's asking mode (pair, normal, autopilot) and care mode
-#                                            (blitz, normal, strict): conventions, or the options for this run; records them
-#   run.sh blitz                          -> a blitz run's branch idleflow/<run>/blitz, created from the checkout and switched to
+#                                            (blitz, mvp, normal, strict; unset means mvp): conventions, or the options
+#                                            for this run; records them
+#   run.sh blitz                          -> a light run's branch idleflow/<run>/blitz (a care below normal), created from
+#                                            the checkout and switched to
 #   run.sh debt                           -> the number of open entries in the debt file
+#   run.sh promote <mvp|normal|strict>    -> after `new promote-<care>`: refuses a care below the conventions' care, or
+#                                            the same care when no run was built under a lower one; records promote;
+#                                            writes the run's issue.md, what brings the code up to that care's bar: the
+#                                            runs built under a lower care with the files their merges changed, and the
+#                                            open debt entries; its last line sets care: as the run's final task
+#   run.sh care-record                    -> one line per run in the runs log: `<run id> <care> <status> <files its
+#                                            merges changed, or ->`
 #   run.sh set <key> <json>               -> sets a value in run.json (dotted keys ok); never a task's approval
 #   run.sh approved <task-id>             -> marks the task approved at its branch's current commit, the one merge takes
 #   run.sh inc <key> [n]                  -> adds n (default 1) to a counter in run.json
@@ -71,7 +80,8 @@
 #                                            protected file, and every file a split task changed is owned by exactly
 #                                            one of its sub-tasks; prints one line per problem and exits 1, or exits 0
 #   run.sh blitz --leave                 -> a light run steps up: back to the branch it left, its commits kept on
-#                                            idleflow/<id>/blitz, which `blitz_kept` names; care back to normal
+#                                            idleflow/<id>/blitz, which `blitz_kept` names; care back to the
+#                                            conventions' care, at least normal
 #   run.sh quick-check                   -> a light run's change so far, from where its branch began: `quick: <n> lines in <n>
 #                                            files`; exit 1, with one `quick-check: <why>` line each, when it grew past
 #                                            QUICK_MAX_LINES or QUICK_MAX_FILES, or changed a dependency manifest,
@@ -392,7 +402,7 @@ index_rel() { layout_path index; }
 vocabulary_rel() { layout_path vocabulary; }
 sessions_rel() { layout_path sessions; }
 time_log_rel() { record_path time_log .idleflow/time-log.md; }
-# What a blitz run skipped or let through, one entry per item, until the run that fixes it removes it.
+# What a light run (blitz, or a low-risk mvp task) skipped or let through, one entry per item, until the run that fixes it removes it.
 debt_rel() { layout_path debt; }
 learning_log_rel() { layout_path learning; }
 market_research_rel() { layout_path market-research; }
@@ -457,6 +467,109 @@ set_conventions_value() {
   KEY="$1" VAL="$2" awk 'index($0, ENVIRON["KEY"] ":") == 1 && !done { print ENVIRON["KEY"] ": " ENVIRON["VAL"]; done = 1; next } { print } END { if (!done) print ENVIRON["KEY"] ": " ENVIRON["VAL"] }' "$CONVENTIONS" > "$CONVENTIONS.$$.tmp" && mv "$CONVENTIONS.$$.tmp" "$CONVENTIONS"
 }
 check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
+# The care ladder, weakest first. Every check of a care value goes through it, so a new mode is one
+# word here. An unset or missing care: means CARE_DEFAULT.
+CARE_LADDER="blitz mvp normal strict"
+CARE_DEFAULT=mvp
+care_rank() { # care_rank <care>: its place on the ladder from 0; exit 1 for a value not on it
+  local i=0 m
+  for m in $CARE_LADDER; do
+    if [ "$m" = "$1" ]; then echo "$i"; return 0; fi
+    i=$((i + 1))
+  done
+  return 1
+}
+care_words() { # the ladder as one phrase, for messages: "blitz, mvp, normal or strict"
+  echo "$CARE_LADDER" | awk '{ for (i = 1; i <= NF; i++) printf "%s%s", $i, (i < NF - 1 ? ", " : (i == NF - 1 ? " or " : "\n")) }'
+}
+care_below() { # care_below <a> <b>: true when care a is weaker than care b; false when either is not on the ladder
+  local a b
+  a="$(care_rank "$1")" || return 1
+  b="$(care_rank "$2")" || return 1
+  [ "$a" -lt "$b" ]
+}
+care_conventions() { # the conventions' care:: the default when empty or unset, normal (with a warning) when not on the ladder
+  local c
+  c="$(conventions_value care)"
+  case "$c" in ""|unset) echo "$CARE_DEFAULT"; return 0;; esac
+  if care_rank "$c" >/dev/null; then echo "$c"; return 0; fi
+  echo "[idleflow] care: '$c' is not $(care_words); using normal" >&2
+  echo normal
+}
+# One row per run in the runs log, tab-separated, `-` for an empty field:
+#   <run id> <care> <status> <promote> <files its merges changed, space-separated>
+# A run that recorded no care (one from before care was recorded, or one that builds nothing) has `-`.
+# The log is read in one pass. The files come from the merge commits that name the run (a `Run:`
+# trailer, or its branch or id in the subject), read in one git log, and for a light run from its
+# branch when that branch is merged here, fast-forward or not.
+care_rows() {
+  local log="$RUNS/log.jsonl" ml tab rid rcare rstatus rpromote rbase rbranch rfiles more
+  [ -f "$log" ] || return 0
+  tab="$(printf '\t')"
+  ml="$(mktemp "${TMPDIR:-/tmp}/idleflow-merges.XXXXXX")"
+  { "${G[@]}" log --merges -m --first-parent --name-only \
+      --format='%x01%H%x09%(trailers:key=Run,valueonly,separator=)%x09%s' 2>/dev/null || true; } > "$ml"
+  awk -v ml="$ml" '
+    function val(line, key) {
+      if (match(line, "\"" key "\":\"[^\"]*\"")) return substr(line, RSTART + length(key) + 4, RLENGTH - length(key) - 5)
+      return ""
+    }
+    function d(v) { return v == "" ? "-" : v }
+    BEGIN {
+      while ((getline x < ml) > 0) {
+        if (substr(x, 1, 1) == "\001") {
+          split(substr(x, 2), h, "\t"); cur = h[2]; subj = h[3]
+          if (cur == "") {
+            if (match(subj, /idleflow\/[^\/]+\//)) cur = substr(subj, RSTART + 9, RLENGTH - 10)
+            else if (match(subj, /\([^()]*\)$/)) cur = substr(subj, RSTART + 1, RLENGTH - 2)
+          }
+          continue
+        }
+        if (x != "" && cur != "" && !seen[cur, x]++) files[cur] = files[cur] (files[cur] == "" ? "" : " ") x
+      }
+    }
+    { id = val($0, "id"); if (id == "") next
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", id, d(val($0, "care")), d(val($0, "status")), d(val($0, "promote")),
+        d(val($0, "blitz_base")), d(val($0, "blitz_branch")), d(files[id]) }' "$log" |
+  while IFS="$tab" read -r rid rcare rstatus rpromote rbase rbranch rfiles; do
+    set -f  # the file lists are split on spaces below, never globbed
+    if [ "$rbase" != - ] && [ "$rbranch" != - ] && "${G[@]}" show-ref -q --verify "refs/heads/$rbranch" &&
+      "${G[@]}" merge-base --is-ancestor "$rbranch" HEAD 2>/dev/null; then
+      more="$({ "${G[@]}" diff --name-only "$rbase" "$rbranch" -- 2>/dev/null || true; } | tr '\n' ' ')"
+      [ "$rfiles" != - ] || rfiles=""
+      # shellcheck disable=SC2086 # split on purpose, with globbing off
+      rfiles="$(printf '%s\n' $rfiles $more | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ *$//')"
+      [ -n "$rfiles" ] || rfiles=-
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$rid" "$rcare" "$rstatus" "$rpromote" "$rfiles"
+  done
+  rm -f "$ml"
+}
+# One line per run: `<run id> <care> <status> <files its merges changed, or ->`.
+care_record() { care_rows | awk -F'\t' '{ print $1, $2, $3, $5 }'; }
+# From care_rows on stdin, the runs whose care is below <care>, as care_record prints them. A run that
+# finished done as a promotion (its log line names `promote`) under a care at least that promotion's
+# floor (normal for a promotion to mvp or normal, strict for one to strict) brought every run before
+# it up to the care it promoted to.
+care_lower_rows() {
+  awk -F'\t' -v ladder="$CARE_LADDER" -v t="$1" '
+    BEGIN { n = split(ladder, l, " "); for (i = 1; i <= n; i++) r[l[i]] = i }
+    NF >= 5 { k0++; id[k0] = $1; c[k0] = $2; s[k0] = $3; p[k0] = $4; line[k0] = $1 " " $2 " " $3 " " $5 }
+    END {
+      floor = 0
+      for (i = k0; i >= 1; i--) {
+        if (s[i] == "done" && (p[i] in r) && (c[i] in r)) {
+          need = r[p[i]]; if (need < r["normal"]) need = r["normal"]
+          if (r[c[i]] >= need && r[p[i]] > floor) floor = r[p[i]]
+        }
+        if (!(c[i] in r)) continue
+        e = r[c[i]]; if (floor > e) e = floor
+        if (e < r[t]) out[++k] = line[i]
+      }
+      for (j = k; j >= 1; j--) print out[j]
+    }'
+}
+care_lower() { care_rows | care_lower_rows "$1"; }
 # A task's reviews, gate result and (with `report`) report, moved aside as <name>.<n>.md, when the
 # build they judged is gone or its commits were rewritten
 task_records_aside() {
@@ -2692,18 +2805,23 @@ JSON
     while [ $# -gt 0 ]; do
       case "$1" in
         --asking) asking="${2:?--asking needs pair, normal or autopilot}"; shift 2;;
-        --care) care="${2:?--care needs blitz, normal or strict}"; shift 2;;
+        --care) [ $# -ge 2 ] || { echo "modes: --care needs $(care_words)" >&2; exit 1; }; care="$2"; shift 2;;
         *) echo "modes: unknown option $1" >&2; exit 1;;
       esac
     done
     case "$asking" in ""|unset) asking=normal;; pair|normal|autopilot) ;;
       *) echo "[idleflow] asking: '$asking' is not pair, normal or autopilot; using normal" >&2; asking=normal;; esac
-    case "$care" in ""|unset) care=normal;; blitz|normal|strict) ;;
-      *) echo "[idleflow] care: '$care' is not blitz, normal or strict; using normal" >&2; care=normal;; esac
-    # shadow has the human build each task of a plan, one at a time; a blitz run has no plan and no task.
-    # An audit run builds nothing, so its care stays as it is.
-    if [ "$care" = blitz ] && [ "$(run_learning)" = shadow ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ]; then
-      echo "[idleflow] care: blitz has no tasks for learning: shadow to hand the human, so this run uses normal" >&2; care=normal
+    case "$care" in
+      ""|unset) care="$CARE_DEFAULT"
+        echo "[idleflow] no care: line in the conventions, so this run uses $CARE_DEFAULT (before this version: normal); set care: in .idleflow/conventions.md or run /idleflow:setup" >&2;;
+    esac
+    if ! care_rank "$care" >/dev/null; then
+      echo "[idleflow] care: '$care' is not $(care_words); using normal" >&2; care=normal
+    fi
+    # shadow has the human build each task of a plan, one at a time; a care below normal builds the light
+    # way, with no plan and no task. An audit run builds nothing, so its care stays as it is.
+    if care_below "$care" normal && [ "$(run_learning)" = shadow ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ]; then
+      echo "[idleflow] care: $care builds the light way, with no tasks for learning: shadow to hand the human, so this run uses normal" >&2; care=normal
     fi
     if [ -f "$ACTIVE/run.json" ]; then
       idleflow_rt set "$ACTIVE/run.json" asking "\"$asking\""
@@ -2728,14 +2846,15 @@ JSON
       fi
       if "${G[@]}" show-ref -q --verify "refs/heads/$br"; then idleflow_rt set "$ACTIVE/run.json" blitz_kept "$(json_str "$br")"; fi
       idleflow_rt set "$ACTIVE/run.json" blitz_branch null
-      # the care the conventions set, since the full run goes on as the repo asks (blitz is the light way itself)
-      care="$(conventions_value care)"; case "$care" in strict) ;; *) care=normal;; esac
+      # the care the conventions set, at least normal, since the full run goes on as the repo asks and a
+      # care below normal is the light way itself
+      care="$(care_conventions 2>/dev/null)"; if care_below "$care" normal; then care=normal; fi
       idleflow_rt set "$ACTIVE/run.json" care "\"$care\""
       echo "on $from; the light commits stay on $br; care: $care"
       exit 0
     fi
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
-    [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" = blitz ] || { echo "blitz: run $id is not a blitz run (run.sh modes --care blitz first)" >&2; exit 1; }
+    care_below "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" normal || { echo "blitz: run $id is not a light run: its care is not below normal (run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
     [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
     blitz_base="$("${G[@]}" rev-parse HEAD)"
@@ -2775,6 +2894,77 @@ JSON
            !fence && /<!--/ { comment = 1 } comment { if (/-->/) comment = 0; next }
            !fence && /^## / { n++ } END { print n + 0 }' "$f"
     else echo 0; fi
+    ;;
+  care-record)
+    care_record
+    ;;
+  promote)
+    # A move up the care ladder is a run of its own: its issue lists what brings the code built under a
+    # lower care up to the new care's bar. Moving down needs no run: only new work goes lighter.
+    target="${1:-}"; id="$(active_id)"
+    care_rank "$target" >/dev/null || { echo "promote: '$target' is not $(care_words)" >&2; exit 1; }
+    cur="$(care_conventions)"
+    low="$(care_lower "$target")"
+    # a care below the conventions' is a move down, a change of the care: line; the same care is a
+    # promotion only while runs built under a lower care are left to bring up to it
+    if care_below "$target" "$cur"; then
+      echo "promote: the conventions' care is $cur, and $target is below it; moving down is a change of the care: line, and only new work goes lighter" >&2; exit 1
+    fi
+    if [ "$target" = "$cur" ] && [ -z "$low" ]; then
+      echo "promote: the conventions' care is $cur already, and no run was built under a lower care" >&2; exit 1
+    fi
+    # the bar starts at the lowest care the code was built under: the conventions' care, or a run's below it
+    start="$cur"
+    for rc in $(printf '%s\n' "$low" | awk 'NF { print $2 }'); do
+      if care_below "$rc" "$start"; then start="$rc"; fi
+    done
+    # what each care's bar adds over the one below it; a promotion owes every step from where the bar starts up
+    bar() {
+      case "$1" in
+        mvp) echo "- Tests for each feature's main user flows: the happy path and the obvious failure."
+             echo "- The full pipeline over the risky areas: code that moves money, guards security, can lose data, holds other people's data, or does what cannot be undone.";;
+        normal) echo "- The debt file paid back: every open entry below fixed, and removed in the same commit as its fix."
+                echo "- Edge-case tests for each feature, as the test design gives them."
+                echo "- The conformance, design and UX reviews over the existing code, and their findings fixed.";;
+        strict) echo "- A test for every rule the code holds."
+                echo "- A mutation sweep over the code, and the surviving mutants killed."
+                echo "- Coverage of every line, measured by the repo's coverage command.";;
+      esac
+    }
+    {
+      echo "# Promote this project to care: $target"
+      echo
+      echo "The code below was built under a lower care than $target. Bring it up to the bar of \`care: $target\` (procedures/modes.md, **Moving between modes**) before new work goes on under it."
+      echo
+      echo "## What to bring up"
+      for m in $CARE_LADDER; do
+        if care_below "$start" "$m" && ! care_below "$target" "$m"; then bar "$m"; fi
+      done
+      echo
+      echo "## Runs built under a lower care"
+      if [ -z "$low" ]; then echo "- none recorded in this clone's runs log"
+      else printf '%s\n' "$low" | while read -r rid rcare rstatus rfiles; do
+        if [ "$rfiles" = - ]; then rfiles="files git cannot tell"; fi
+        echo "- run $rid (care $rcare, $rstatus): $rfiles"
+      done; fi
+      echo
+      echo "## Open debt entries"
+      f="$REPO/$(debt_rel)"
+      ent=""
+      if [ -f "$f" ]; then
+        ent="$(awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+             !fence && /<!--/ { comment = 1 } comment { if (/-->/) comment = 0; next }
+             fence { next }
+             /^## / { if (h != "") print "- " h (w != "" ? " — where: " w : ""); h = substr($0, 4); w = ""; next }
+             h != "" && /^- where:/ { w = $0; sub(/^- where: */, "", w) }
+             END { if (h != "") print "- " h (w != "" ? " — where: " w : "") }' "$f")"
+      fi
+      if [ -z "$ent" ]; then echo "- none"; else printf '%s\n' "$ent"; fi
+      echo
+      echo "Not a task of the plan: once every task has merged, the run itself sets \`care: $target\` in \`.idleflow/conventions.md\`."
+    } > "$ACTIVE/issue.md"
+    idleflow_rt set "$ACTIVE/run.json" promote "\"$target\""
+    native_path "$ACTIVE/issue.md"
     ;;
   set)
     key="${1:?key}"; val="${2:?json value}"; active_id >/dev/null
@@ -3101,8 +3291,8 @@ JSON
     nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 1 : $1 + $2) } END { print n + 0 }')"
     echo "quick: $nl lines in $nf files"
     out=0
-    [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
-    [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
+    [ "$nl" -le "${QUICK_MAX_LINES:-150}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-150})"; out=1; }
+    [ "$nf" -le "${QUICK_MAX_FILES:-8}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-8})"; out=1; }
     deps="$(printf '%s\n' "$touched" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
     [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
     migs="$(printf '%s\n' "$touched" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
@@ -4483,9 +4673,9 @@ Task: $tid")
     where="$(conventions_value preview_in)"; case "$where" in ""|unset) where=worktree;; esac
     if [ "$act" = start ]; then
       if [ "$where" = main ] && [ "$tid" != main ]; then echo "preview: this repo serves its app only from the main checkout (preview_in: main); preview main after the merge" >&2; exit 1; fi
-      # an audit run builds nothing, and a blitz run builds in the main checkout, so both serve it
+      # an audit run builds nothing, and a light run (a care below normal) builds in the main checkout, so both serve it
       if [ "$where" != main ] && [ "$tid" = main ] && [ "$(idleflow_rt get "$ACTIVE/run.json" kind 2>/dev/null || true)" != audit ] &&
-        [ "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" != blitz ]; then echo "preview main: this repo previews each task's worktree (preview_in: $where)" >&2; exit 1; fi
+        ! care_below "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" normal; then echo "preview main: this repo previews each task's worktree (preview_in: $where)" >&2; exit 1; fi
     fi
     pidf="$ACTIVE/tasks/$tid/preview.pid"
     if [ "$act" = stop ]; then
@@ -5099,8 +5289,21 @@ Task: $tid")
     fi
 
     debt_open="$(bash "$0" debt)"
-    if [ "$debt_open" -gt 0 ]; then check_line warn debt "$debt_open open entries in $(debt_rel), left by blitz runs" "a run that touches their code fixes them, or /idleflow:fix one"
+    if [ "$debt_open" -gt 0 ]; then check_line warn debt "$debt_open open entries in $(debt_rel), left by light runs" "a run that touches their code fixes them, or /idleflow:fix one"
     else check_line ok debt "no open entries"; fi
+
+    # the care in force, the runs recorded under each care, and a promotion owed by the runs built below it
+    care_now="$(care_conventions 2>/dev/null)"
+    case "$(conventions_value care)" in ""|unset)
+      check_line suggest care "no care: line, so runs use $CARE_DEFAULT (before this version: normal)" "set care: in .idleflow/conventions.md or run /idleflow:setup";;
+    esac
+    care_rows_now="$(care_rows)"
+    care_counts="$(printf '%s\n' "$care_rows_now" | awk -F'\t' -v ladder="$CARE_LADDER" 'NF { n[$2]++ } END { k = split(ladder, l, " "); for (i = 1; i <= k; i++) if (n[l[i]]) { printf "%s%d %s", sep, n[l[i]], l[i]; sep = ", " } }')"
+    care_low="$(printf '%s\n' "$care_rows_now" | care_lower_rows "$care_now" | awk 'END { print NR }')"
+    if [ "$care_low" -gt 0 ]; then
+      if [ "$care_low" = 1 ]; then care_were="1 run was"; else care_were="$care_low runs were"; fi
+      check_line suggest care "$care_now, and $care_were built under a lower care (runs: $care_counts)" "/idleflow:feature promote $care_now"
+    else check_line ok care "$care_now (runs: ${care_counts:-none recorded})"; fi
 
     for f in .idleflow/conventions.md "$lessons_rel"; do
       [ -f "$REPO/$f" ] || continue

@@ -10,6 +10,8 @@ Read `procedures/design.md` from the plugin (path in your prompt) first.
 
 Inputs in your prompt: worktree path, the task's base sha, the task's plan extract (pasted), the run's `design.md` path, the design-system path, the procedure path, the output path, and, when the repo has an approved preview, the commands that start and stop it, or `Screenshots: after the merge`. In merged mode (below), the repo root and a commit range take the place of the worktree and base sha, with the extracts of every task the check covers.
 
+**Quick mode**, when your prompt gives `Quick check: <checkout> <base sha>` (from `/idleflow:quick` under `care: mvp`): there is no task, plan, run `design.md` or worktree. The spec is the ask in the `issue.md` path your prompt gives, and the preview beside it when your prompt names one: what the preview shows is how each changed screen must look; with neither, check 1 judges each changed screen against the design system and `procedures/design.md` alone. Work from `<checkout>` on `git diff <base sha> HEAD`, run the scans there directly, take screenshots only through the preview commands your prompt gives, and use `quick` as the task id in your file and reply. Everything else below holds.
+
 ## Check, in order
 
 1. **Spec.** Each screen the diff touches matches its spec in `design.md`: layout on phone and desktop, hierarchy, the one primary action, and every state the spec lists. A missing state is a finding.
