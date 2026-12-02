@@ -2368,6 +2368,27 @@ grep -o 'hit("[a-z-]*"' "$HERE/slop-scan.sh" | cut -d'"' -f2 | sort -u > "$scrat
 grep -o "flag('[a-z-]*'" "$HERE/slop-page.js" | cut -d"'" -f2 | sort -u > "$scratch/slop-page-ids"
 check "every pattern the scan or the page measure reports is in the catalogue, and every static or rendered row has its check" 'cut -f1 "$scratch/slop-cat.tsv" | sort -u > "$scratch/slop-cat-ids" && [ -z "$(cat "$scratch/slop-scan-ids" "$scratch/slop-page-ids" | sort -u | comm -23 - "$scratch/slop-cat-ids")" ] && [ -z "$(grep "static" "$scratch/slop-cat.tsv" | cut -f1 | sort -u | comm -23 - "$scratch/slop-scan-ids")" ] && [ -z "$(grep "rendered" "$scratch/slop-cat.tsv" | grep -v "static" | cut -f1 | sort -u | comm -23 - "$scratch/slop-page-ids")" ] && [ -s "$scratch/slop-cat-ids" ]'
 if command -v node >/dev/null 2>&1; then check "slop-page.js parses as the one expression a browser tool evaluates" 'node --check "$HERE/slop-page.js"'; fi
+check "preview screens are marked for the slop measures, and the auditor scopes a page that marks none" 'has -F "data-slop-scope" "$HERE/../agents/designer.md" && has -F "data-slop-scope" "$HERE/../agents/slop-auditor.md" && has -F "data-slop-scope" "$HERE/slop-page.js"'
+slop_chrome=""
+for b in google-chrome chromium chromium-browser; do command -v "$b" >/dev/null 2>&1 && { slop_chrome="$b"; break; }; done
+if [ -n "$slop_chrome" ] && command -v timeout >/dev/null 2>&1; then
+  slop_html() { { printf '<!doctype html><html><body style="margin:0">%s<script>\nconst r = ' "$1"; cat "$HERE/slop-page.js"; printf ';\ndocument.body.textContent = JSON.stringify(r.flags);\n</script></body></html>\n'; } > "$2"; }
+  slop_run() { timeout 60 "$slop_chrome" --headless=new --disable-gpu --no-sandbox --user-data-dir="$1.profile" --dump-dom "file://$1" 2>/dev/null | tr -d '\n'; }
+  slop_html '<div style="position:relative;background:#fff;width:200px;height:100px"><div style="position:absolute;inset:0;background:#2556C8"></div><span style="position:relative;color:#fff">7</span></div>' "$scratch/sp-layer.html"
+  slop_html '<div style="position:relative;background:#fff;width:200px;height:100px"><span style="color:#fff">7</span><div style="position:absolute;inset:0;background:#2556C8;z-index:-1"></div></div>' "$scratch/sp-sunk.html"
+  slop_html '<style>html,body{height:100%;background:#111;color:#eee}</style><div style="height:2000px"></div><p>far below</p><div style="max-height:0;overflow:hidden"><div style="background:#eee;height:200px"></div></div><p>after a closed panel</p>' "$scratch/sp-canvas.html"
+  slop_words="$(i=0; while [ $i -lt 200 ]; do printf 'word '; i=$((i + 1)); done)"
+  slop_html "<table><tr><td>$slop_words</td></tr></table><div data-slop-scope><h1 style=\"font-size:40px\">Frame</h1><p>short copy</p></div>" "$scratch/sp-scope.html"
+  slop_html "<table><tr><td>$slop_words</td></tr></table>" "$scratch/sp-noscope.html"
+  slop_run "$scratch/sp-layer.html" > "$scratch/sp-layer.out"
+fi
+# a browser that is installed but cannot start headless here skips these checks rather than failing them
+if [ -n "$slop_chrome" ] && has -F "[" "$scratch/sp-layer.out" 2>/dev/null; then
+  slop_run "$scratch/sp-sunk.html" > "$scratch/sp-sunk.out"; slop_run "$scratch/sp-canvas.html" > "$scratch/sp-canvas.out"
+  slop_run "$scratch/sp-scope.html" > "$scratch/sp-scope.out"; slop_run "$scratch/sp-noscope.html" > "$scratch/sp-noscope.out"
+  check "slop-page.js measures text against the layer painted under it, not its ancestor, and against the page's canvas where nothing shows under it" '! has -F "low-contrast" "$scratch/sp-layer.out" && has -F "low-contrast" "$scratch/sp-sunk.out" && has -F "[" "$scratch/sp-canvas.out" && ! has -F "low-contrast" "$scratch/sp-canvas.out"'
+  check "slop-page.js measures only the parts marked data-slop-scope when a page marks any" 'has -F "text-wall" "$scratch/sp-noscope.out" && has -F "<body" "$scratch/sp-scope.out" && ! has -F "text-wall" "$scratch/sp-scope.out"'
+fi
 # lessons: scoped lines and the lookup that returns only those that apply
 lx="$scratch/lessonsfx"; mkdir -p "$lx/.idleflow" "$lx/src/api" "$lx/src/ui" "$lx/src/[slug]"
 printf 'x\n' > "$lx/src/api/users.py"; printf 'x\n' > "$lx/src/ui/form.tsx"; printf 'x\n' > "$lx/src/[slug]/page.tsx"
@@ -2425,6 +2446,7 @@ check "/idleflow:api-docs writes the reference from the code and records each so
 check "the designer and design reviewer use the one slop catalogue unslopify checks" 'dm="$HERE/../procedures/design.md"; has -F "The signs are the catalogue in \`procedures/slop.md\`" "$dm" && ! has -F "a gradient chosen without a reason" "$dm" && has -F "against the catalogue in \`procedures/slop.md\`" "$HERE/../agents/designer.md" && has -F "against the catalogue in \`procedures/slop.md\`" "$HERE/../agents/review-design.md" && has -F "scripts/slop-scan.sh" "$HERE/../agents/review-design.md" && has -F "scripts/slop-page.js" "$HERE/../agents/review-design.md" && { n=0; for id in template-sequence gradient-surface pill-everything stock-shadow stock-display-face stock-icons icon-for-words fake-proof idle-decoration; do grep -q "^| $id |" "$HERE/../procedures/slop.md" && n=$((n+1)); done; [ "$n" = 9 ]; } && has -F "running checks 1 and 5, and of check 4 only its rendered and judged part" "$HERE/../agents/review-design.md"'
 check "the designer starts from the product category's whole system, and the direction decides" 'dd="$HERE/../procedures/design-data.md"; has -x "## From product category to a starting system" "$dd" && has -F "| Kind of product | End users and their moment | Style to start from | Palette | Pairing | Scale | Space and shape | Motion | What this kind avoids |" "$dd" && [ "$(sed -n "/^## From product category/,/^## Type pairings/p" "$dd" | grep -c "^| [A-Z]")" -ge 8 ] && has -F "**Let the direction decide.**" "$dd" && has -F "**Start from the category, decide by the direction.**" "$HERE/../procedures/design.md" && has -F "**Category first.**" "$HERE/../agents/designer.md"'
 check "palettes and pairings are grouped by kind of product, and every palette keeps its measured contrast" 'dd="$HERE/../procedures/design-data.md"; has -F "| Kind | Feel | Display | Text | Suits |" "$dd" && has -F "| Kind | Feel | Neutrals | Accent | Measured contrast | Notes |" "$dd" && np="$(sed -n "/^## Colour recipes/,/^Contrast ratio, WCAG/p" "$dd" | grep -c "^| [A-Z][a-z].* | .* | hue ")"; [ "$np" -ge 7 ] && [ "$(sed -n "/^## Colour recipes/,/^Contrast ratio, WCAG/p" "$dd" | grep "^| [A-Z][a-z].* | .* | hue " | grep -c "| text [0-9][0-9.]*, muted [0-9][0-9.]*, ")" = "$np" ]'
+check "directions can start from design traditions, each with a sourced real example, a type direction and its costume" 'dd="$HERE/../procedures/design-data.md"; has -x "## Design traditions" "$dd" && has -F "| Tradition | What disciplines it | Real example | Suits | Type direction | What turns it into a costume |" "$dd" && trows="$(sed -n "/^## Design traditions/,/^## /p" "$dd" | grep "^|[^-]" | grep -v "^| *Tradition *|")" && all="$(printf "%s\n" "$trows" | grep -c .)" && rows="$(printf "%s\n" "$trows" | grep -c "^| [^|]*[^ |][^|]* | [^|]*[^ |][^|]* | [^|]*(https://[^)]*)[^|]* | [^|]*[^ |][^|]* | [^|]*[^ |][^|]* | [^|]*[^ |][^|]* |$")" && [ "$all" -ge 14 ] && [ "$rows" = "$all" ] && has -F "(written for this project)" "$dd" && has -F "start from a tradition in \`procedures/design-data.md\` \"Design traditions\"" "$HERE/../agents/designer.md"'
 check "the design data gives units, type, motion and components for native and cross-platform UI, picked by the stack" 'dd="$HERE/../procedures/design-data.md"; has -x "## Platforms other than the web" "$dd" && has -F "**Native mobile UI**" "$dd" && has -F "**Native desktop UI**" "$dd" && has -F "**Cross-platform UI frameworks**" "$dd" && [ "$(sed -n "/^## Platforms other than the web/,/^## Checklists/p" "$dd" | grep -c -E "^- \*\*(Units|Type|Motion|Components)\.\*\*")" -ge 10 ] && has -F "Pick the class of platform from the stack \`context.md\` reports" "$dd" && has -F "\"Platforms other than the web\" says, and use the section that matches" "$HERE/../agents/designer.md"'
 check "a chosen style family keeps its rule set in the design system, from the ux-craft styles file when it exists" 'has -x "### Style family" "$HERE/../templates/design-system.md" && [ "$(sed -n "/^### Style family/,/^## /p" "$HERE/../templates/design-system.md" | grep -c -E "^- \*\*(Type|Colour use|Space|Shape|Depth|Motion):\*\*")" = 6 ] && has -F "**A chosen style stays chosen.**" "$HERE/../procedures/design.md" && has -F "skills/ux-craft/reference/styles.md" "$HERE/../procedures/design.md" && has -F "skills/ux-craft/reference/styles.md" "$HERE/../agents/designer.md"'
 check "the designer shows versions of an open component side by side, and the pick goes into the design system" 'has -x "## Variants mode" "$HERE/../agents/designer.md" && has -F "design variants: <slug> — <n> versions" "$HERE/../agents/designer.md" && has -F "Variant chosen: <slug> <n>" "$HERE/../agents/designer.md" && has -F "\`variants: <slug> — <what is open>\`" "$HERE/../agents/designer.md" && has -F "\`design-variants\` (one run" "$HERE/../procedures/design.md" && has -F "**Showing something visual** says" "$HERE/../procedures/design.md" && has -F "chose from side-by-side variants" "$HERE/../templates/design-system.md"'
@@ -2591,6 +2613,44 @@ if [ -L "$scratch/linklog.md" ]; then
   check "route learn refuses to write through a log or map that is a link" '[ "$slc" = 1 ] && [ ! -e "$scratch/outside.md" ]'
 else skip "route learn refuses to write through a link" "no symlinks here"; fi
 
+echo "--- worktrees of any branch: audit and clean"
+wa="$(mktemp -d)"
+( cd "$wa" && git init -q --bare remote.git && git init -q repo && cd repo && git checkout -q -b main && git remote add origin ../remote.git &&
+  echo a > a.txt && git add . && commit -m init && git push -q -u origin main 2>/dev/null &&
+  for b in merged squash dirty unpushed open fresh ign localm ren hid reb rebo hist lk; do git worktree add -q -b "$b" "../wt $b" main 2>/dev/null; done &&
+  (cd "../wt reb" && echo r > r.txt && git add . && commit -m r) &&
+  (cd "../wt rebo" && echo ro > ro.txt && git add . && commit -m ro && git push -q origin rebo 2>/dev/null) &&
+  (cd "../wt merged" && echo m > m.txt && git add . && commit -m m) && git merge -q --ff-only merged &&
+  (cd "../wt ign" && echo i > i.txt && git add . && commit -m i) && git -c user.name=t -c user.email=t@t merge -q --no-edit ign &&
+  (cd "../wt squash" && echo s > s.txt && git add . && commit -m s && git push -q origin squash 2>/dev/null) &&
+  git -c user.name=t -c user.email=t@t merge -q --squash squash >/dev/null && commit -m sq &&
+  (cd "../wt ren" && git mv a.txt b.txt && commit -m ren && git push -q origin ren 2>/dev/null) &&
+  cp a.txt b.txt && git add b.txt && commit -m "b too" && git push -q origin main 2>/dev/null &&
+  (cd "../wt reb" && git -c user.name=t -c user.email=t@t rebase -q main && git push -q origin reb 2>/dev/null) && git merge -q --ff-only reb && git push -q origin main 2>/dev/null &&
+  (cd "../wt rebo" && git -c user.name=t -c user.email=t@t rebase -q main && git push -q --force-with-lease origin rebo 2>/dev/null) &&
+  (cd "../wt localm" && echo l > l.txt && git add . && commit -m l) && git -c user.name=t -c user.email=t@t merge -q --no-edit localm &&
+  (cd "../wt dirty" && echo d >> a.txt) &&
+  (cd "../wt hid" && git update-index --assume-unchanged a.txt && echo h >> a.txt) &&
+  (cd "../wt hist" && echo x > x.txt && git add . && commit -m x && git reset -q --hard main) &&
+  (cd "../wt lk" && echo k >> a.txt) && git worktree lock "../wt lk" &&
+  (cd "../wt unpushed" && echo u > u.txt && git add . && commit -m u) &&
+  (cd "../wt open" && echo o > o.txt && git add . && commit -m o && git push -q origin open 2>/dev/null) &&
+  echo secret.env >> "$(git rev-parse --git-common-dir)/info/exclude" && echo k > "../wt ign/secret.env" &&
+  git worktree add -q --detach ../gone main 2>/dev/null && (cd ../gone && echo g > g.txt && git add . && commit -m g) && mv ../gone ../gone-moved ) > "$scratch/wa-setup" 2>&1 || { echo "  the worktree audit setup stopped; its output:"; sed "s/^/        /" "$scratch/wa-setup"; }
+wa_states="$(cd "$wa/repo" && bash "$RUN" wt audit | awk '{ print $2 "=" $1 }' | sort | tr '\n' ' ')"
+check "wt audit gives every worktree but the main checkout its state: a squash merge is merged, a rename main did not take is not, an unpushed local merge is unpushed, an edit hidden from status is dirty, a commit only its history holds is history, a rebased branch is merged once merged and open before, a locked one holding work is dirty, a moved folder is moved" '[ "$wa_states" = "detached@$(git -C "$wa/gone-moved" rev-parse HEAD | cut -c1-12)=moved dirty=dirty fresh=new hid=dirty hist=history ign=ignored lk=dirty localm=unpushed merged=merged open=open reb=merged rebo=open ren=open squash=merged unpushed=unpushed " ]'
+(cd "$wa/repo" && bash "$RUN" doctor) > "$scratch/wa-doctor" 2>&1
+check "doctor offers to clean the merged worktrees, asks apart for those holding ignored files, and names the ones that hold work with no fix" 'has "^warn worktrees-merged: .*wt merged.*| fix: run.sh wt clean$" "$scratch/wa-doctor" && has "^warn worktrees-ignored: .*wt ign (secret.env) | fix: run.sh wt clean --with-ignored$" "$scratch/wa-doctor" && has "^warn worktrees-held: .*dirty dirty .*wt dirty; .*unpushed unpushed .*wt unpushed$" "$scratch/wa-doctor" && has "^warn worktrees-moved: .*: moved detached@.*/gone;" "$scratch/wa-doctor" && has "^ok worktrees-other: .*new fresh .*wt fresh.*open open .*wt open" "$scratch/wa-doctor" && ! has "none besides the main checkout" "$scratch/wa-doctor"'
+(cd "$wa/repo" && bash "$RUN" wt clean) > "$scratch/wa-clean" 2>&1
+check "wt clean removes only merged, clean worktrees with nothing ignored, keeps their branches, and keeps every other with its reason" '[ ! -d "$wa/wt merged" ] && [ ! -d "$wa/wt squash" ] && [ -f "$wa/wt ign/secret.env" ] && [ -d "$wa/wt dirty" ] && [ -d "$wa/wt unpushed" ] && [ -d "$wa/wt open" ] && [ -d "$wa/wt fresh" ] && [ -d "$wa/wt ren" ] && [ -d "$wa/wt localm" ] && git -C "$wa/repo" show-ref -q --verify refs/heads/merged && has "^kept .*wt dirty (dirty): uncommitted changes" "$scratch/wa-clean" && has "^kept .*wt ign (ign): holds ignored files removal would delete: secret.env$" "$scratch/wa-clean" && [ -d "$wa/wt hid" ] && git -C "$wa/gone-moved" cat-file -e HEAD:g.txt 2>/dev/null && git -C "$wa/repo" worktree repair "$wa/gone-moved" 2>/dev/null && [ -d "$wa/wt hist" ] && [ ! -d "$wa/wt reb" ] && [ -d "$wa/wt rebo" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 13 ]'
+(cd "$wa/repo" && bash "$RUN" wt clean --with-ignored) > "$scratch/wa-clean2" 2>&1
+check "wt clean --with-ignored removes a merged worktree holding ignored files, and nothing else" '[ ! -d "$wa/wt ign" ] && [ "$(git -C "$wa/repo" worktree list | wc -l | tr -d " ")" = 12 ]'
+# a worktree folder replaced by another repository is not inspected, so its config runs nothing
+( cd "$wa/repo" && git worktree add -q -b swap "../wt swap" main 2>/dev/null && mv "../wt swap" "../wt swap-was" &&
+  git init -q "../wt swap" && git -C "../wt swap" config core.fsmonitor "touch $wa/fsmonitor-ran" ) > /dev/null 2>&1
+wa_swap="$(cd "$wa/repo" && bash "$RUN" wt audit | grep " swap ")"
+check "a worktree folder now holding another repository counts as moved, and its config runs nothing" '[ "${wa_swap%% *}" = moved ] && [ ! -e "$wa/fsmonitor-ran" ]'
+check "endsession offers wt clean for merged worktrees and lists the ones holding work as next steps" 'has -F "bash \"\$RUN\" wt audit" "$HERE/../commands/endsession.md" && has -F "(\`bash \"\$RUN\" wt clean\`" "$HERE/../commands/endsession.md" && has -F "wt clean --with-ignored" "$HERE/../commands/endsession.md"'
 echo "--- the work history, shared with the team, outlives the run folders it was told to remove"
 wh="$(mktemp -d)"
 ( cd "$wh" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init &&
