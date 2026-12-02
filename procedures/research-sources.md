@@ -1,6 +1,6 @@
 # Reaching research sources
 
-Read by `idleflow:market-researcher`, `idleflow:stack-researcher`, `idleflow:library-scout` and `idleflow:test-designer`. Many
+Read by `idleflow:market-researcher`, `idleflow:stack-researcher`, `idleflow:library-scout`, `idleflow:test-designer` and `idleflow:edge-researcher`. Many
 sites refuse a plain page fetch (GitHub, review sites, Reddit, some news sites answer 403), so reach a
 source through its machine endpoint first, with Bash and `curl -s` or `gh`, and fall back to the
 page only after that. Cite the page a human can open for that fact and add `via <endpoint>` when the fact came from the endpoint.

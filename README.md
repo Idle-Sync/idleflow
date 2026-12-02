@@ -5,6 +5,7 @@ A Claude Code plugin that turns "fix this" or "build this" into a bounded pipeli
 ```
 issue ─► explore (standard) ─► classify size, risk, new dependency (fast) ─► plan (planner)
       ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (frontier ×2) ─► plan revised (planner)
+      ─► the plan explained in plain English; the human says build it, change it or stop (plan_review)
       ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (standard / frontier)
       ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (standard)
       ─► review: correctness (frontier) + conformance (standard), per task
@@ -75,6 +76,17 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
   `~/.idleflow/blueprints/` for any project, and in `idleflow-docs/blueprints/` on a yes. `/idleflow:feature <blueprint>`
   builds it in another project, its test cases as the acceptance. The retro and `/idleflow:endsession` suggest
   one when a run or a session built something worth keeping.
+- **`/idleflow:refine [area]`** walks a written PRD's edge cases with the human, one topic at a time, before the first
+  feature run. **`idleflow:edge-researcher`** researches the product's real-world edge cases across several sources
+  with a URL on every claim, grouped by area and ranked by how likely they are to hurt end users or the business,
+  each marked `[planned]` when the PRD covers it or `[new]`, into `docs/research/edge-cases.md` (`run.sh path research`).
+  For each topic the human hears what can and cannot be done, the options and a recommendation, and answers one
+  question per decision; a request the research contradicts gets one pushback with the evidence. Each decision becomes
+  a "Must do" or "Will not do" item in the PRD with the human's reason, a box under its milestone in the progress file,
+  the index counts and the case's mark, committed alone. A side-track the human raises is researched and walked as a
+  topic of its own, then the walk returns to the topic it left. The queue and the current topic live in
+  `.idleflow/refine.md`, kept local, so a later `/idleflow:refine` resumes there. Under `asking: autopilot` it only
+  researches and saves the queue.
 - **`/idleflow:launch-video`** prepares the launch of what shipped, from what idleflow recorded (**`idleflow:launch-writer`**,
   `procedures/launch.md`): the human picks the angle and the tone, the app's real screens are captured through the preview,
   and the kit holds a short launch video (rendered by the `brag` skill when installed, else with ffmpeg), a post for each
@@ -139,6 +151,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Model tiers | idleflow asks for a tier (`fast`, `standard`, `frontier`, `planner`), never a model; each harness resolves it when idleflow runs, through its own alias for its newest model, the newest model its provider lists that matches a pattern, or the session's model, with a fixed id only as a last fallback; the older names haiku, sonnet, opus and fable still mean their tiers | `config/models.conf`, `.idleflow/models.conf`, `run.sh models` |
 | Routing | Off; when on, each kind of work runs at its route, raised for risky work, moved one step at a time by evidence, pinned kinds never | `ROUTING` and `ROUTE_*` in `config/idleflow.conf`, the map in `config/routing.conf` or `.idleflow/routing.conf`, each run's evidence and every move in `.idleflow/routing-log.md` |
 | Debate | asymmetric roles, hard cap 2 rounds; the human picks which cuts and contested points to accept, the planner adjudicates the rest | `agents/red-team.md`, `agents/cost-critic.md`, `DEBATE_ROUNDS` |
+| Plan review | once the plan is locked, before any worktree, the human reads the planner's plain-English brief: what will change, what is not being done, what was decided for them, risks, size and time, and what happens next. `ask` offers Build it, Change something (up to two revisions, the brief shown again after each) or Stop; `auto` shows it and builds, as every run with no human present or under `autopilot` does; under `pair` it is the plan's checkpoint | `plan_review:` in conventions, "Brief for the human" in `templates/plan.md`, step 4 of `commands/feature.md` |
 | Sizing | The fast tier reports size, risk and new dependency; size sets implementers and reviewers, risk (or size L) the debate, a new dependency the stack and library research; an S overrun adds the conformance reviewer | `agents/classifier.md`, `SIZE_*` in conf |
 | Fan-out | ≤4 implementers, partitioned by file globs, standard tier by default / frontier when the plan says | `MAX_IMPLEMENTERS`, `model:` per task in plan |
 | Diff gate | 1500 code lines per task (+300 slack); `.md`, `.txt`, lockfiles, generated excluded | `DIFF_LIMIT`, `DIFF_SLACK`, `DIFF_EXCLUDE` |
@@ -172,13 +185,14 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Large repo | ≥ 100 000 hand-written code lines → code-map proposal | `LARGE_REPO_LOC`, `run.sh loc` |
 | Attribution, releases, meta commentary | asked by `/idleflow:init`, recorded in `CLAUDE.md` | `templates/CLAUDE.md`, `agents/review-conform.md` §7 |
 | Market research | `/idleflow:init` only; verdict viable / viable-if / crowded / weak | `agents/market-researcher.md` |
+| Edge cases | `/idleflow:refine` on a written PRD; researched with a URL on every claim, ranked, walked one topic at a time with one question per decision; never decided for the human | `commands/refine.md`, `agents/edge-researcher.md` |
 | Tooling | skills from Idle-Sync/skills, marketplace plugins, workflows; installed only when accepted by name | `agents/tooling-advisor.md`, "Tooling" in conventions.md |
 | Pushback | once, with evidence, then the human's call stands | `templates/CLAUDE.md`, planner, both orchestrators |
 | Release | `unreleased`: no compatibility work for end users or callers who do not exist yet, a change replaces the old thing outright; `live` (and unset): every rule that protects them applies; the doctor suggests `live` once a release tag appears | `release:` and `kept_data:` in conventions.md, planner, red team, conformance reviewer, `procedures/api-design.md` |
 | Asking | `pair` stops after the plan, each task's gate and review, and the verification for the human to steer; `normal` asks at the big decisions; `autopilot` takes its own recommendation and asks only before a risky or irreversible step, then lists its choices. Every decision made for a human who is not there, in any mode, is one entry tagged `[AUTOMATED DECISIONS TAKEN BY AGENT]` with its reason and the options it turned down (`run.sh decided`), shown in the final message, `/idleflow:endsession` and `/idleflow:progress` | `asking:` in conventions, `procedures/modes.md` |
-| Care | `blitz`: prototyping mode; runs go the light way of `/idleflow:quick` (offered first when the conventions set it), which builds in one pass on a branch of its own with no plan or worktrees, one correctness check, and what it skipped in the debt file; `normal` is the pipeline; `strict`: tests committed first and seen failing, a test per rule, mutation sweeps, coverage of the changed lines, both reviewers at every size, half the diff limit | `care:` in conventions, `procedures/modes.md` |
+| Care | one ladder, lightest first. `blitz`: prototyping mode; runs go the light way of `/idleflow:quick` (offered first when the conventions set it), which builds in one pass on a branch of its own with no plan or worktrees, one correctness check, and what it skipped in the debt file; `mvp` (the default, also for a missing `care:` line): after the classifier, low-risk work of size S or M with no new dependency goes the light way with tests for each feature's main flows, a required correctness review whose blocking findings are fixed or step the change up, and the design review on screens, while the rest runs the whole `normal` pipeline; `normal` is the pipeline; `strict`: tests committed first and seen failing, a test per rule, mutation sweeps, coverage of the changed lines, both reviewers at every size, half the diff limit. `/idleflow:init` asks for it once the PRD is approved and `/idleflow:setup` on a repo with code, each option with its pros, cons and a time estimate. Moving down changes the line for new work; moving up is a promotion run (`/idleflow:feature promote <mode>`) that brings the code built under a lower care up to the new bar first. `run.sh care-record` lists each run's care and the files its merges changed; progress counts runs per care and the doctor suggests a promotion while lower-care runs remain | `care:` in conventions, `procedures/modes.md`, `run.sh promote`, `run.sh care-record` |
 | Test design | after the first plan (size M and L, or high risk), an agent designs each task's test cases from the acceptance, the lessons, earlier runs' findings and researched failures of the same class of feature, cited in `idleflow-docs/research/failures-*.md`; the planner writes them into the acceptance; with the repo's `coverage:` and `mutation:` commands, implementers measure the strength of their tests and the correctness reviewer checks it | `agents/test-designer.md`, `STEP_TEST_DESIGN`, `coverage:` and `mutation:` in conventions |
-| Debt | what a quick or blitz run skipped, one entry per item in `.idleflow/debt.md`; read by the explorer and the planner, removed by the run that fixes it, shown by progress, endsession and the doctor | `debt_file:` in conventions, `run.sh debt` |
+| Debt | what a quick, blitz or MVP run skipped, one entry per item in `.idleflow/debt.md`; read by the explorer and the planner, removed by the run that fixes it, shown by progress, endsession and the doctor | `debt_file:` in conventions, `run.sh debt` |
 | While waiting | `work`: while CI, the gate, a long job or an agent runs, the run goes on with what does not depend on its result; `wait`: it waits; a missing line waits | `while_waiting:` in conventions.md, `commands/feature.md` |
 | Report and learning | `report: builder` reports tasks, files, tests and commands; `manager` reports what changed for end users, what is left, risk, time and cost, with the commands in a closing section. `learning: teach` explains as `novice` and adds a learning note per run to the learning log; `shadow` has idleflow plan, explain and review while the human writes the code | `report:`, `learning:` and `learning_log:` in conventions, `procedures/talking.md`, `procedures/learning.md` |
 | Re-review | `touched`: after a fix round that changed code, the reviewers that rejected and those whose area the fix changed look again, unless the fix is large (`REREVIEW_ALL_LINES`) or reaches files no finding named; an approval that stands is recorded with the commit it saw. `all`: every reviewer again | `rereview:` in conventions, `run.sh rereview`, `/idleflow:feature` step 7 |
@@ -314,6 +328,7 @@ commands/doctor.md              check the repo's idleflow setup and for a newer 
 commands/lifecycle.md           hunt the bugs that appear over time; each comes back with a failing test, fixed on a yes
 commands/launch-video.md        prepare the launch of what shipped: video, channel posts, OG image, notes, plan; publishes nothing
 commands/blueprint.md           save a reusable part as a code-free blueprint, to build again later in any project
+commands/refine.md              walk a written PRD's researched edge cases one topic at a time; each decision lands in the PRD and milestones
 commands/unslopify.md           audit a UI for what reads as AI-generated, then fix it at the level the human picks
 commands/ux.md                  use the app as its end users would, report where they get stuck, fix on a yes and walk again
 commands/design.md              design passes on built screens: critique, polish, type, colour, motion, live; kept or applied through a run
@@ -333,7 +348,8 @@ hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attr
 hooks/route.mjs                 the routing mod: under ROUTING=on, sends each of your turns at its route (Claude Code 2.1.332+)
 scripts/run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / history / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
-                                reword / findings / session-name / behind / team-install / context / custom / agent / route / models / vocab / ui / layout (`bash scripts/run.sh` lists them)
+                                reword / findings / session-name / behind / team-install / context / custom / agent / route / models / vocab / ui / layout / modes / blitz /
+                                debt / promote / care-record (`bash scripts/run.sh` lists them)
 scripts/diff-gate.sh            counts hand-written code lines vs base, emits JSON verdict
 scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit, tag, release or pull request that credits an assistant
@@ -396,6 +412,8 @@ idleflow-docs/vocabulary.md          when docs are on; one term per concept, kep
 idleflow-docs/design-system.md       a repo with a UI only (.idleflow/design-system.md without docs); the designer keeps it
 idleflow-docs/market-research.md     from /idleflow:init: competitors, complaints, a viability verdict
 idleflow-docs/research/<capability>.md   library and stack research with sources
+idleflow-docs/research/edge-cases.md     the product's researched edge cases, each marked new, planned or declined
+.idleflow/refine.md                  ignored; the edge-case topic queue and the current topic of /idleflow:refine
 idleflow-docs/sessions/s_<time>-<author>.md   one note per run or session, named so teammates never collide
 idleflow-docs/learning.md            the learning notes, under learning: teach
 README.md  CLAUDE.md                 the only files idleflow writes at the repo root; CLAUDE.md holds the idleflow block
