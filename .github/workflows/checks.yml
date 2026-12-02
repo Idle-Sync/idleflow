@@ -42,7 +42,10 @@ jobs:
     # (python.exe, node.exe) are not Git Bash processes
     name: selftest (windows, ${{ matrix.runtime }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    # Starting a process costs tens of milliseconds under Git Bash, so the suite runs about six times
+    # slower here than on Linux (42 minutes against 7 on main at 14262ec). 90 leaves room while #382
+    # splits the suite and cuts process starts; a job cancelled at 90 is a hang, not a slow runner.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
