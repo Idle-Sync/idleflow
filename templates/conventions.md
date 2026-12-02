@@ -302,6 +302,17 @@ local to this clone, so nothing about idleflow appears in a committed file. `git
 Until it is answered, rules go to `.git/info/exclude`. A stack's own entries (`node_modules/`,
 `.venv/`, `dist/`, `.env`) always go in `.gitignore`, because every clone needs them.
 
+## Context hook
+
+context_hook: unset
+
+Whether a hook measures how full a session's context window is, in this repo only (`run.sh context`,
+`/idleflow:context-check`). `local` registers it in `.claude/settings.local.json` and keeps its copy
+in `.idleflow/hooks/` out of git; `repo` registers it in the committed `.claude/settings.json` so every
+teammate's session measures it; `off` installs nothing. Unset means `local`. The window each model
+has and the share from which the hook says to hand off are in `config/context.conf`; a project's
+`.idleflow/context.conf` changes them.
+
 ## Pushback
 
 Agents question a decision when the evidence says it is wrong: the conflict in one sentence,

@@ -32,6 +32,8 @@
 //   models ingest <provider> <json> <out.tsv>  a provider's model list as "<id>\t<date>" lines
 //   models candidates|probe|refused|mark ... what a tier may be, how to check one, what a refusal says, the answer
 //   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
+//   contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
+//   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -2089,7 +2091,311 @@ function cmdRoutehint(pluginRoot) {
     process.stdout.write(JSON.stringify(route) + "\n");
   } catch {}
 }
-const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree, routemap: cmdRoutemap, routelearn: cmdRoutelearn, routereport: cmdRoutereport, routeweights: cmdRouteweights, routehint: cmdRoutehint, models: cmdModels };
+// --- context use ------------------------------------------------------------------------------
+// The context hook (UserPromptSubmit and Stop) measures how full the session's context window is
+// from its own transcript: the latest assistant turn's input, cache-read and cache-written tokens,
+// against the window of the model the session runs. One line per firing goes to
+// <repo>/.idleflow/context/<session id>.log; from the warn share up it tells the session to hand off.
+
+// Python's str.splitlines(), str.split() and str.isdigit() on ASCII digits, so both runtimes read a
+// file the same way.
+const PY_LINES = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+const PY_SPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+function pyLines(text) {
+  const lines = text.split(PY_LINES);
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+function pyWords(text) {
+  return text.split(PY_SPACE).filter((w) => w !== "");
+}
+function pyDigits(s) {
+  return /^[0-9]+$/.test(s);
+}
+// A JSON number written with a fraction or exponent, which Python reads as a float, not an int.
+class PyFloat {
+  constructor(v) {
+    this.v = v;
+  }
+}
+function pyJson(text) {
+  return JSON.parse(text, (k, v, c) => (typeof v === "number" && c && typeof c.source === "string" && /[.eE]/.test(c.source) ? new PyFloat(v) : v));
+}
+function pyTruthy(v) {
+  if (v instanceof PyFloat) return v.v !== 0;
+  if (Array.isArray(v)) return v.length > 0;
+  if (isObj(v)) return Object.keys(v).length > 0;
+  return !!v;
+}
+// str() of a JSON value that is known to be truthy
+function pyStr(v) {
+  if (typeof v === "string") return v;
+  if (v === true) return "True";
+  if (v instanceof PyFloat) return String(v.v);
+  return String(v);
+}
+
+function ctxGlob(pattern, text) {
+  // only * is special, so a pattern can name a [1m] suffix as it is written
+  // escapes only what is special outside a class: under the u flag any other escape is an error
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp("^" + pattern.toLowerCase().split("*").map(esc).join("[^\\n]*") + "\\n?$", "u");
+  return rx.test(text.toLowerCase());
+}
+
+// warn share and window lines: a later file's warn replaces, its window lines go first.
+function ctxConf(paths) {
+  let warn = 70, windows = [];
+  for (const p of paths) {
+    let lines;
+    try {
+      lines = pyLines(attrRead(p));
+    } catch {
+      continue;
+    }
+    const mine = [];
+    for (const line of lines) {
+      const f = pyWords(line);
+      if (!f.length || f[0].startsWith("#")) continue;
+      if (f[0] === "warn" && f.length === 2 && pyDigits(f[1])) warn = parseInt(f[1], 10);
+      else if (f[0] === "window" && f.length === 3 && pyDigits(f[2])) mine.push([f[1], parseInt(f[2], 10)]);
+    }
+    windows = mine.concat(windows);
+  }
+  return [warn, windows];
+}
+
+// the model the session's settings pin, project settings before the user's.
+function ctxPinned(project) {
+  const user = process.env.CLAUDE_CONFIG_DIR || path.join(require("os").homedir(), ".claude");
+  for (const p of [path.join(project, ".claude", "settings.local.json"), path.join(project, ".claude", "settings.json"),
+    path.join(winPath(user), "settings.json")]) {
+    let m;
+    try {
+      const o = load(p);
+      if (!isObj(o)) continue;
+      m = o.model;
+    } catch {
+      continue;
+    }
+    if (typeof m === "string" && m) return m;
+  }
+  return "";
+}
+
+// [tokens, model] of the latest assistant turn that carries usage, read from the file's end.
+function ctxLastTurn(transcript) {
+  let data;
+  try {
+    const fd = fs.openSync(transcript, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      const start = Math.max(0, size - 4 * 1024 * 1024);
+      const buf = Buffer.alloc(size - start);
+      let got = 0;
+      while (got < buf.length) {
+        const n = fs.readSync(fd, buf, got, buf.length - got, start + got);
+        if (n <= 0) break;
+        got += n;
+      }
+      data = buf.subarray(0, got).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const lines = pyLines(data);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    // compacted after the latest turn: its size no longer holds
+    if (line.includes('"compact_boundary"')) {
+      try {
+        const b = pyJson(line);
+        if (isObj(b) && b.subtype === "compact_boundary") return null;
+      } catch {}
+    }
+    if (!line.includes('"assistant"') || !line.includes('"usage"')) continue;
+    let row;
+    try {
+      row = pyJson(line);
+    } catch {
+      continue;
+    }
+    const msg = isObj(row) && row.type === "assistant" ? row.message : null;
+    const use = isObj(msg) ? msg.usage : null;
+    // a turn Claude Code wrote itself (an error or an interrupt) carries no usage
+    if (!isObj(use) || (pyTruthy(msg.model) ? pyStr(msg.model) : "") === "<synthetic>") continue;
+    let n = 0;
+    for (const k of ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
+      const v = use[k];
+      if (typeof v === "boolean") n += v ? 1 : 0;
+      else if (typeof v === "number") n += v;
+    }
+    if (n <= 0) continue;
+    return [n, pyTruthy(msg.model) ? pyStr(msg.model) : ""];
+  }
+  return null;
+}
+
+function cmdContexthook(pluginConf) {
+  try {
+    const payload = JSON.parse(fs.readFileSync(0).toString("utf8"));
+    if (!isObj(payload)) return;
+    let project = process.env.CLAUDE_PROJECT_DIR || repoRoot(winPath(pyTruthy(payload.cwd) ? payload.cwd : process.cwd()));
+    if (!project) return;
+    project = winPath(project);
+    // only where idleflow is set up; the hook is registered nowhere else
+    let isDir = false;
+    try {
+      isDir = fs.statSync(path.join(project, ".idleflow")).isDirectory();
+    } catch {}
+    if (!isDir) return;
+    const tp = payload.transcript_path;
+    const turn = typeof tp === "string" && tp ? ctxLastTurn(winPath(tp)) : null;
+    if (turn === null) return;
+    const [used, model] = turn;
+    const [warn, windows] = ctxConf([pluginConf, path.join(project, ".idleflow", "context.conf")]);
+    let window = 0;
+    const env = process.env.CLAUDE_CONTEXT_WINDOW || "";
+    if (pyDigits(env) && parseInt(env, 10) > 0) {
+      window = parseInt(env, 10);
+    } else {
+      // the settings' pin first, so a long-context form is seen, but only when it names the model the
+      // session runs: a /model or --model choice since then wins
+      let pin = ctxPinned(project);
+      const base = pin.replace(/\[[^\]]*\]$/u, "").trim().toLowerCase();
+      if (base === pin.trim().toLowerCase() || !base || (model && !model.toLowerCase().includes(base))) pin = "";
+      for (const cand of [pin, model].filter((m) => m)) {
+        const found = windows.find(([p]) => ctxGlob(p, cand));
+        const hit = found ? found[1] : 0;
+        if (hit) {
+          window = hit;
+          break;
+        }
+      }
+    }
+    if (window <= 0) return;
+    // integer floor division, as Python's //
+    const a = used * 100;
+    let pct = Math.floor(a / window);
+    if (pct * window > a) pct--;
+    else if ((pct + 1) * window <= a) pct++;
+    const event = pyTruthy(payload.hook_event_name) ? pyStr(payload.hook_event_name) : "?";
+    const sid = (pyTruthy(payload.session_id) ? pyStr(payload.session_id) : "unknown").replace(/[^A-Za-z0-9_.-]/gu, "_");
+    const logdir = path.join(project, ".idleflow", "context");
+    fs.mkdirSync(logdir, { recursive: true });
+    // the folder keeps itself out of git in every clone, the ones that never ran install too
+    const ign = path.join(logdir, ".gitignore");
+    if (!fs.existsSync(ign)) fs.writeFileSync(ign, "*\n");
+    const d = new Date();
+    const two = (x) => String(x).padStart(2, "0");
+    const stamp = `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+    fs.appendFileSync(path.join(logdir, sid + ".log"), `${stamp} ${event} ${pct}% (${used} tokens, window ${window}, ${model || "unknown-model"})\n`);
+    // a week after its last line, a session's log goes
+    const old = Date.now() / 1000 - 7 * 86400;
+    for (const name of fs.readdirSync(logdir)) {
+      const p = path.join(logdir, name);
+      try {
+        if (name.endsWith(".log") && fs.statSync(p).mtimeMs / 1000 < old) fs.unlinkSync(p);
+      } catch {}
+    }
+    if (pct < warn) return;
+    const msg = `Context at ${pct}% (${used} of ${window} tokens). Finish the step you are on, write the handoff ` +
+      "(/idleflow:endsession), and go on in a fresh session.";
+    const out = { systemMessage: msg };
+    if (event === "UserPromptSubmit") out.hookSpecificOutput = { hookEventName: "UserPromptSubmit", additionalContext: msg };
+    process.stdout.write(JSON.stringify(out) + "\n");
+  } catch {}
+}
+
+// repr() of a str, as Python writes it in a message
+function pyRepr(s) {
+  const q = s.includes("'") && !s.includes('"') ? '"' : "'";
+  let out = q;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === q || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (c < 0x20 || (c >= 0x7f && c < 0xa0)) out += "\\x" + c.toString(16).padStart(2, "0");
+    else out += ch;
+  }
+  return out + q;
+}
+// what Python's `for x in (v or [])` walks for a JSON value; a number or true is not iterable
+function pyIter(v) {
+  if (!pyTruthy(v)) return [];
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string") return Array.from(v);
+  if (isObj(v) && !(v instanceof PyFloat)) return Object.keys(v);
+  throw new TypeError("not iterable");
+}
+
+// add (exit 0, prints added|present), remove (prints removed|absent) or has (exit 0 or 1) the
+// command as a hook on UserPromptSubmit and Stop in a Claude Code settings file.
+function cmdSettingshook(p, action, command) {
+  let obj;
+  try {
+    obj = fs.existsSync(p) && fs.statSync(p).size > 0 ? load(p) : {};
+  } catch {
+    process.stderr.write(`settings: ${p} is not valid JSON\n`);
+    process.exit(2);
+  }
+  if (!isObj(obj)) {
+    process.stderr.write(`settings: ${p} is not a JSON object\n`);
+    process.exit(2);
+  }
+  const hooks = isObj(obj.hooks) ? obj.hooks : {};
+  const holds = (group) => isObj(group) && pyIter(group.hooks).some((h) => isObj(h) && h.command === command);
+  const events = ["UserPromptSubmit", "Stop"];
+  const present = events.filter((e) => pyIter(hooks[e]).filter(() => Array.isArray(hooks[e])).some(holds));
+  if (action === "has") process.exit(present.length === events.length ? 0 : 1);
+  if (action === "add") {
+    if (present.length === events.length) {
+      console.log("present");
+      return;
+    }
+    for (const e of events) {
+      if (present.includes(e)) continue;
+      const groups = Array.isArray(hooks[e]) ? hooks[e] : [];
+      groups.push({ hooks: [{ type: "command", command, timeout: 10 }] });
+      hooks[e] = groups;
+    }
+    obj.hooks = hooks;
+    console.log("added");
+  } else if (action === "remove") {
+    if (!present.length) {
+      console.log("absent");
+      return;
+    }
+    // only this command goes: other hooks in the same group stay, and a group or an event is dropped
+    // only when nothing is left in it
+    for (const e of events) {
+      const groups = [];
+      for (let g of pyIter(hooks[e])) {
+        if (holds(g)) {
+          g = Object.assign({}, g);
+          g.hooks = pyIter(g.hooks).filter((h) => !(isObj(h) && h.command === command));
+          if (!g.hooks.length) continue;
+        }
+        groups.push(g);
+      }
+      if (groups.length) hooks[e] = groups;
+      else delete hooks[e];
+    }
+    if (Object.keys(hooks).length) obj.hooks = hooks;
+    else delete obj.hooks;
+    console.log("removed");
+  } else {
+    process.stderr.write(`settings: unknown action ${pyRepr(String(action))}\n`);
+    process.exit(2);
+  }
+  fs.mkdirSync(path.dirname(path.resolve(p)), { recursive: true });
+  save(p, obj);
+}
+const table = { get: cmdGet, set: cmdSet, inc: cmdInc, finish: cmdFinish, own: cmdOwn, gate: cmdGate, guard: cmdGuard, killguard: cmdKillguard, attribution: cmdAttribution, detach: cmdDetach, entries: cmdEntries, unowned: cmdUnowned, outside: cmdOutside, clip: cmdClip, "port-free": cmdPortFree, routemap: cmdRoutemap, routelearn: cmdRoutelearn, routereport: cmdRoutereport, routeweights: cmdRouteweights, routehint: cmdRoutehint, contexthook: cmdContexthook, settingshook: cmdSettingshook, models: cmdModels };
 const [cmd, ...args] = process.argv.slice(2);
 if (!cmd || !(cmd in table)) {
   process.stderr.write(`idleflow.js: unknown subcommand ${JSON.stringify(cmd)}\n`);
