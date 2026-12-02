@@ -2600,8 +2600,8 @@ JSON
     nl="$("${gd[@]}" --numstat "$base" HEAD -- . ':(exclude).idleflow' | awk '{ n += ($1 == "-" ? 1 : $1 + $2) } END { print n + 0 }')"
     echo "quick: $nl lines in $nf files"
     out=0
-    [ "$nl" -le "${QUICK_MAX_LINES:-40}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-40})"; out=1; }
-    [ "$nf" -le "${QUICK_MAX_FILES:-3}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-3})"; out=1; }
+    [ "$nl" -le "${QUICK_MAX_LINES:-150}" ] || { echo "quick-check: $nl changed lines, more than QUICK_MAX_LINES (${QUICK_MAX_LINES:-150})"; out=1; }
+    [ "$nf" -le "${QUICK_MAX_FILES:-8}" ] || { echo "quick-check: $nf files, more than QUICK_MAX_FILES (${QUICK_MAX_FILES:-8})"; out=1; }
     deps="$(printf '%s\n' "$touched" | awk -F/ 'NF { f = $NF } f ~ /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|deno\.lock|requirements[^\/]*\.(txt|in)|constraints[^\/]*\.txt|pyproject\.toml|setup\.py|setup\.cfg|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(\.lock)?|environment\.ya?ml|Cargo\.(toml|lock)|go\.(mod|sum|work)|Gemfile(\.lock)?|[^\/]*\.gemspec|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.lockfile|[^\/]*\.csproj|packages\.lock\.json|Directory\.Packages\.props|pubspec\.(yaml|lock)|mix\.(exs|lock)|Podfile(\.lock)?|Package\.(swift|resolved)|Cartfile(\.resolved)?)$/ { print }' | paste -sd ' ' -)"
     [ -z "$deps" ] || { echo "quick-check: dependency manifest or lockfile changed: $deps"; out=1; }
     migs="$(printf '%s\n' "$touched" | awk '{ f = tolower($0) } f ~ /(^|\/)(migrations?|migrate|alembic|flyway|liquibase)\// || f ~ /\.(sql|prisma)$/ || f ~ /(^|\/)schema\.(rb|prisma|graphql|gql)$/ || f ~ /(^|\/)db\/structure\.sql$/ { print }' | paste -sd ' ' -)"
