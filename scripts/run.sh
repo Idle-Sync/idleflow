@@ -24,6 +24,12 @@
 #                                            with that task's changes to the files it owns, as one commit
 #   run.sh wt rm <task-id>                -> removes the worktree (keeps the branch); works with or without an active run
 #   run.sh wt list                        -> lists idleflow worktrees
+#   run.sh wt audit                       -> every worktree of the repo but the main checkout, with its state:
+#                                            locked, moved, active, dirty, history, new, merged, ignored, unpushed or
+#                                            open (wt_audit)
+#   run.sh wt clean [--with-ignored]      -> removes the merged ones that hold nothing uncommitted (branches stay), with
+#                                            --with-ignored also those holding ignored files, which go with them; names
+#                                            every other with why it stays
 #   run.sh own <task-id> '<globs json>'   -> registers file ownership for the guard hook
 #   run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
@@ -737,6 +743,158 @@ check_task_id() { # check_task_id <id>
 # inside the repo, for projects that forbid writing outside their own folder.
 wt_path() {
   if [ "$(conventions_value worktrees_in)" = inside ]; then echo "$IDLE/worktrees/$1"; else echo "${REPO}${SUFFIX}/$1"; fi
+}
+
+# The branch work merges into: the remote's default branch (origin's, or the only remote's), else a
+# local main or master; empty when there is none.
+default_ref() {
+  local r d
+  r="$(ci_remote 2>/dev/null || true)"
+  if [ -n "$r" ]; then
+    d="$("${G[@]}" symbolic-ref -q --short "refs/remotes/$r/HEAD" 2>/dev/null || true)"
+    [ -n "$d" ] && { echo "$d"; return 0; }
+    for d in main master; do "${G[@]}" rev-parse -q --verify "refs/remotes/$r/$d" >/dev/null && { echo "$r/$d"; return 0; }; done
+  fi
+  for d in main master; do "${G[@]}" rev-parse -q --verify "refs/heads/$d" >/dev/null && { echo "$d"; return 0; }; done
+  return 0
+}
+# Whether a worktree's work is in the default branch and nowhere else to lose: every commit of it is
+# on a remote branch (with no remote, in the local default branch), and the commit is in the default
+# branch, or, on a branch, every file the branch changed since they parted reads the same there, as
+# after a squash or rebase merge. Renames count as a delete and an add, and a file the default branch
+# changed again since counts as not merged, so the answer errs towards keeping. A detached HEAD is
+# merged only when the default branch holds the commit itself, as nothing else keeps it reachable.
+work_merged() { # work_merged <sha> <default ref> <branch, empty when detached>
+  local h="$1" d="$2" br="$3" mb changed differ
+  [ -n "$d" ] || return 1
+  if [ -n "$("${G[@]}" remote)" ] && [ "$("${G[@]}" rev-list --count "$h" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then return 1; fi
+  "${G[@]}" merge-base --is-ancestor "$h" "$d" 2>/dev/null && return 0
+  [ -n "$br" ] || return 1
+  mb="$("${G[@]}" merge-base "$h" "$d" 2>/dev/null)" || return 1
+  changed="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$mb" "$h" | sort)"
+  [ -n "$changed" ] || return 1
+  differ="$("${G[@]}" -c core.quotepath=off diff --no-renames --name-only "$h" "$d" | sort)"
+  [ -z "$(comm -12 <(printf '%s\n' "$changed") <(printf '%s\n' "$differ"))" ]
+}
+# Work in a worktree that its branch and the remotes do not hold, which removing the worktree loses:
+#   dirty    what git status shows (untracked files included, whatever status.showUntrackedFiles says),
+#            a status error or warning, an edit to a file marked assume-unchanged or skip-worktree that
+#            is on disk, or a rebase, merge, cherry-pick or bisect in progress
+#   history  a commit only the worktree's own HEAD history or its own refs (refs/worktree, refs/bisect)
+#            hold, whose change no commit of the default branch already makes (so the commits a rebase
+#            or a message-only amend leaves behind do not count)
+# git inside another worktree's folder: what is there may no longer be this repo's worktree (a
+# folder moved or replaced), so its config never runs a command (an fsmonitor or a hook)
+wg() { local p="$1"; shift; git -C "$p" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+# whether a folder is still a worktree of this repo: its git common dir is this repo's
+wt_ours() {
+  local theirs mine
+  theirs="$(wg "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$theirs" in /*|[A-Za-z]:*) ;; *) theirs="$1/$theirs";; esac
+  mine="$("${G[@]}" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$mine" in /*|[A-Za-z]:*) ;; *) mine="$REPO/$mine";; esac
+  [ "$(cd "$theirs" 2>/dev/null && pwd -P)" = "$(cd "$mine" 2>/dev/null && pwd -P)" ]
+}
+# Prints the first that applies, nothing when there is none.
+wt_work() {
+  local p="$1" st gd f c shas out def lost=""
+  st="$(wg "$p" status --porcelain --untracked-files=all 2>&1)" || { echo dirty; return 0; }
+  [ -z "$st" ] || { echo dirty; return 0; }
+  gd="$(wg "$p" rev-parse --absolute-git-dir 2>/dev/null)" || { echo dirty; return 0; }
+  for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ ! -e "$gd/$f" ] || { echo dirty; return 0; }
+  done
+  # a sparse checkout marks every file it leaves out skip-worktree: only a marked file on disk can hold an edit
+  while IFS= read -r f; do
+    [ ! -e "$p/$f" ] || { echo dirty; return 0; }
+  done < <(wg "$p" -c core.quotepath=off ls-files -v 2>/dev/null | sed -n 's/^[a-zS] //p')
+  shas="$( { wg "$p" reflog --format=%H HEAD 2>/dev/null; wg "$p" for-each-ref --format='%(objectname)' refs/worktree refs/bisect 2>/dev/null; } | sort -u)"
+  [ -n "$shas" ] || return 0
+  def="$(default_ref)"
+  # a commit only the reflog holds is kept safe when a branch that stays makes the same change: the
+  # default branch (a merge or a squash), or the worktree's own branch and its upstream (a rebase
+  # not merged yet leaves its earlier commits in the reflog, their change on the rebased branch)
+  holders="$def $(wg "$p" rev-parse -q --verify HEAD 2>/dev/null || true) $(wg "$p" rev-parse -q --verify '@{upstream}' 2>/dev/null || true)"
+  # shellcheck disable=SC2086 # one sha per word
+  for c in $("${G[@]}" rev-list --no-merges $shas --not --branches --remotes 2>/dev/null || echo unreadable); do
+    if [ "$c" = unreadable ] || [ -z "$def" ]; then lost=1; break; fi
+    held=""
+    for h in $holders; do
+      # git cherry marks with + a commit whose change the holder has no equivalent of
+      out="$("${G[@]}" cherry "$h" "$c" "$c^" 2>/dev/null)" || continue
+      case "$out" in *"+ $c"*) ;; *) held=1; break;; esac
+    done
+    [ -n "$held" ] || { lost=1; break; }
+  done
+  [ -z "$lost" ] || echo history
+}
+# One line of wt_audit split into wt_state, wt_br and wt_p; the path keeps any space it ends with.
+wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_p="${wt_rest#* }"; }
+# The files git ignores in a worktree, which removing it deletes (build output, local settings,
+# secrets), less idleflow's own marker folder; one per line, a folder once.
+wt_ignored() {
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+}
+# A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
+# branch with no reflog counts as moved.
+never_committed() {
+  local log
+  log="$("${G[@]}" reflog show --format=%gs "refs/heads/$1" -- 2>/dev/null || true)"
+  [ -n "$log" ] && [ -z "$(printf '%s\n' "$log" | grep -v '^branch: Created from' || true)" ]
+}
+# Every worktree of the repo but the main checkout and this one, one line each:
+# <state> <branch, or detached@<sha>> <path>, where state is
+#   locked    git worktree lock holds it (its folder may be on a drive that is not attached), and it
+#             holds no work that can be seen
+#   moved     its folder is missing, was moved without git worktree move, or lost its link to the repo;
+#             git worktree repair <new path> reconnects a moved one, and it is never removed here
+#   active    a task of the active run
+#   dirty     it has uncommitted changes, hidden edits or an operation in progress (wt_work)
+#   history   commits only its HEAD history or its own refs hold (wt_work)
+#   new       clean, on a branch that has had no commit of its own yet (work about to start)
+#   merged    clean, nothing ignored in it, and its work is in the default branch (work_merged)
+#   ignored   as merged, but it holds files git ignores, which removing it deletes
+#   unpushed  clean, with commits on no remote branch and not in the default branch
+#   open      clean, pushed, not merged yet
+wt_audit() {
+  local def path head br bname locked prunable first=1 line state work aid=""
+  def="$(default_ref)"
+  [ -f "$ACTIVE/run.json" ] && aid="$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)"
+  path=""; head=""; br=""; locked=""; prunable=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) path="${line#worktree }";;
+      "HEAD "*) head="${line#HEAD }";;
+      "branch "*) br="${line#branch refs/heads/}";;
+      locked*) locked=1;;
+      prunable*) prunable=1;;
+      "")
+        if [ -n "$path" ]; then
+          if [ -n "$first" ]; then first=""   # the main checkout
+          elif [ "$path" != "$(native_path "$REPO")" ] && [ "$path" != "$REPO" ]; then
+            bname="$br"
+            [ -n "$br" ] || br="detached@$(printf '%s' "$head" | cut -c1-12)"
+            work=""
+            # a folder that holds another repository now is not inspected: it counts as moved
+            [ -n "$prunable" ] || [ ! -d "$path" ] || wt_ours "$path" || prunable=1
+            [ -n "$prunable" ] || [ ! -d "$path" ] || work="$(wt_work "$path")"
+            if [ -n "$locked" ] && [ ! -d "$path" ]; then state=locked
+            elif [ -n "$prunable" ] || [ ! -d "$path" ]; then state=moved
+            elif [ -n "$aid" ] && case "$br" in "idleflow/$aid/"*) true;; *) false;; esac; then state=active
+            elif [ -n "$work" ]; then state="$work"
+            elif [ -n "$locked" ]; then state=locked
+            elif [ -n "$bname" ] && never_committed "$bname"; then state=new
+            elif work_merged "$head" "$def" "$bname"; then
+              if [ -n "$(wt_ignored "$path" | head -1)" ]; then state=ignored; else state=merged; fi
+            elif [ "$("${G[@]}" rev-list --count "$head" --not --remotes 2>/dev/null || echo 1)" != 0 ]; then state=unpushed
+            else state=open; fi
+            printf '%s %s %s\n' "$state" "$br" "$path"
+          fi
+        fi
+        path=""; head=""; br=""; locked=""; prunable=""
+        ;;
+    esac
+  done < <("${G[@]}" worktree list --porcelain; echo)
 }
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
@@ -1927,7 +2085,7 @@ JSON
     echo "$id"
     ;;
   wt)
-    sub="${1:?add|rm|list}"; shift || true
+    sub="${1:?add|rm|list|audit|clean}"; shift || true
     case "$sub" in
       add)
         id="$(active_id)"
@@ -1996,6 +2154,37 @@ JSON
         ;;
       list)
         "${G[@]}" worktree list | grep '\[idleflow/' || true
+        ;;
+      audit) wt_audit;;
+      clean)
+        # removes the worktrees whose work is merged and that hold nothing uncommitted; their branches
+        # stay. Any other is kept and named with its reason.
+        # --with-ignored also removes merged ones holding ignored files, which go with them
+        with_ignored=""; [ "${1:-}" = --with-ignored ] && with_ignored=1
+        wt_audit | while IFS= read -r wl; do
+          wt_split "$wl"; state="$wt_state"; br="$wt_br"; p="$wt_p"
+          case "$br" in detached@*) what="no branch; its commit is in the default branch";; *) what="$br; the branch stays";; esac
+          case "$state" in
+            merged|ignored)
+              if [ "$state" = ignored ] && [ -z "$with_ignored" ]; then
+                echo "kept $p ($br): holds ignored files removal would delete: $(wt_ignored "$p" | head -5 | paste -sd, - | sed 's/,/, /g')"; continue
+              fi
+              top="$(wg "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+              # without --force git refuses a worktree that changed since the audit
+              if err="$("${G[@]}" worktree remove "$p" 2>&1)"; then
+                [ -z "$top" ] || "${G[@]}" config --local --remove-section "idleflow.worktree.$top" 2>/dev/null || true
+                echo "removed $p ($what)"
+              else echo "kept $p ($br): git would not remove it: $(printf '%s\n' "$err" | tail -1)"; fi;;
+            moved) echo "kept $p ($br): its folder is missing or moved; git worktree repair <its new path> reconnects it";;
+            dirty) echo "kept $p ($br): uncommitted changes, edits git status does not show, or an operation in progress";;
+            history) echo "kept $p ($br): commits only its own history holds; git -C <its path> log -g shows them";;
+            unpushed) echo "kept $p ($br): commits on no remote branch";;
+            open) echo "kept $p ($br): pushed, not merged yet";;
+            active) echo "kept $p ($br): a task of the active run";;
+            new) echo "kept $p ($br): no commit of its own yet";;
+            locked) echo "kept $p ($br): locked";;
+          esac
+        done
         ;;
       *) echo "unknown wt subcommand" >&2; exit 1;;
     esac
@@ -4136,11 +4325,24 @@ Task: $tid")
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi
 
     worktrees="$("${G[@]}" worktree list | grep '\[idleflow/' || true)"
+    audit="$(wt_audit)"
     if [ -f "$ACTIVE/run.json" ]; then
       check_line ok run "run $(idleflow_rt get "$ACTIVE/run.json" id) is active (status $(idleflow_rt get "$ACTIVE/run.json" status))"
     elif [ -n "$worktrees" ]; then
-      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')" "run.sh wt rm <task-id> for each"
-    else check_line ok worktrees "none left over"; fi
+      check_line warn worktrees "leftover worktrees with no active run: $(echo "$worktrees" | sed 's#.*\[idleflow/[^/]*/\(.*\)\]#\1#' | tr '\n' ' ')(their states are on the worktrees- lines)"
+    elif [ -z "$audit" ]; then check_line ok worktrees "none besides the main checkout"; fi
+    # every worktree of the repo, by what can be done with it
+    wt_lines() { printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; case " $1 " in *" $wt_state "*) printf '%s %s %s; ' "$wt_state" "$wt_br" "$wt_p";; esac; done; }
+    removable="$(wt_lines merged)"
+    [ -z "$removable" ] || check_line warn worktrees-merged "merged and clean: ${removable%; }" "run.sh wt clean"
+    ignoring="$(printf '%s\n' "$audit" | while IFS= read -r wl; do [ -n "$wl" ] || continue; wt_split "$wl"; [ "$wt_state" = ignored ] || continue; printf '%s %s (%s); ' "$wt_br" "$wt_p" "$(wt_ignored "$wt_p" | head -3 | paste -sd, - | sed 's/,/, /g')"; done)"
+    [ -z "$ignoring" ] || check_line warn worktrees-ignored "merged and clean, but removing them deletes the files git ignores in them: ${ignoring%; }" "run.sh wt clean --with-ignored"
+    holding="$(wt_lines "dirty history unpushed")"
+    [ -z "$holding" ] || check_line warn worktrees-held "hold work that is not merged (dirty: uncommitted or hidden changes, or an operation in progress; history: commits only the worktree's own history holds; unpushed: commits on no remote branch), so they stay: ${holding%; }"
+    moved="$(wt_lines moved)"
+    [ -z "$moved" ] || check_line warn worktrees-moved "folder missing or moved, so git cannot reach their work: ${moved%; }; git worktree repair <new path> reconnects a moved one, and git worktree prune forgets one whose folder is deleted"
+    others="$(wt_lines "active new open locked")"
+    [ -z "$others" ] || check_line ok worktrees-other "${others%; }"
 
     if [ -f "$PROJECT_CONF" ]; then
       bad="$(idleflow_load_conf "$REPO" 2>&1 >/dev/null | sed 's/^\[idleflow\] ignored in .idleflow\/idleflow.conf: //' | tr '\n' ';' || true)"

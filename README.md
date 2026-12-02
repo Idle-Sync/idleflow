@@ -123,6 +123,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 |---|---|
 | One session plans, codes and checks its own work | Sonnet explores, Fable plans, two Opus critics attack large or risky plans, implementers build, two independent reviewers gate each task |
 | One working tree; parallel work collides | One git worktree per task; a hook blocks edits outside the files a task owns |
+| Worktrees pile up after their branches merge | `/idleflow:doctor` and `/idleflow:endsession` list every worktree of the repo with its state (`run.sh wt audit`) and offer to remove the merged, clean ones (`run.sh wt clean`), asking apart when removal would delete files git ignores; one with uncommitted changes or commits on no remote branch is named and never removed |
 | Size of a change is unchecked | A diff gate sends oversized tasks to an auditor that accepts, splits or rejects |
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
 | Status lives in people's heads | Milestones as checkboxes in `progress.md`, `/idleflow:progress`, session handoffs, docs grounded against the code |
