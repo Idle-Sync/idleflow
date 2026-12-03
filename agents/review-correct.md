@@ -46,9 +46,13 @@ Write to `review/<task-id>-correct.md`, reply with only: `correct <task-id>: app
 
 15. **Coverage**, when your prompt gives `Coverage: <command>` or `Care: strict`. Run the coverage command (or, under `Care: strict` without one, the repo's coverage tool) on the task's tests yourself and check that every line and branch the task's commits add or change runs; do not trust the report's `coverage:` figure. A changed line or branch no test runs is `major`, named with file and line, unless the report names it under `deviations` with a reason you confirm that no test can reach it; under `Care: strict` it is `blocking`, with no such exception. Under `Care: strict` with no coverage tool, it is an `unverified:` entry `tool: no coverage tool`, never a pass.
 
+16. **Invariants and budgets**, when your prompt gives `System: <folder>`.
+   - Invariants: read `<folder>/invariants.md`. For each invariant the task's `invariants:` names, and any other whose rule the diff can break, run its `test:` through `exec` and read the diff against its rule. One the diff breaks, or whose test fails, is `blocking`, titled with its `INV-<n>`. One whose rule no test checks is a finding only when you can show the break.
+   - Budgets, when the task's `budgets:` names any: with `Bench: <command>`, run that command through `exec` the way you run the coverage command, and when its job has ended (wait on it as for any long check) copy the job's `log` file to `<task-id>-bench.txt` beside your output file; then `bash "<run.sh>" budget-check <that file> <each BUD-<n> the task names>`. Each `over budget:`, `unit mismatch:`, `no limit:` or `no budget:` line is `blocking`, titled with its `BUD-<n>` and quoting the line. An `unmeasured:` or `unreadable:` line is an `unverified:` entry (`- <BUD-n> — tool: the benchmark does not measure it yet`), unless the task's diff removes, renames or stops the benchmark its `measured by:` names: then it is `blocking`. A bench command that fails, or a `budget-check` exit 2, is `blocking` unless its output shows an environment cause. No `Bench:` line, or `Bench: none`: one `unverified:` entry per budget the task names (`- <BUD-n> — tool: no bench command`).
+
 ## Severity
 
-- `blocking`: an acceptance criterion is false, a `verify:` fails or cannot run for a cause in the task, the repo's gate fails beyond the base's failures or cannot run for a cause in the task, a defect on the main path, a guard workaround, a symptom patch where the task's `cause:` names the source (check 13), an accept or refuse answer that reveals hidden state (check 14).
+- `blocking`: an acceptance criterion is false, a `verify:` fails or cannot run for a cause in the task, the repo's gate fails beyond the base's failures or cannot run for a cause in the task, a defect on the main path, a guard workaround, a symptom patch where the task's `cause:` names the source (check 13), an accept or refuse answer that reveals hidden state (check 14), a broken invariant or a budget breach (check 16).
 - `major`: a defect on a failure path, a leak, a race, a lying test, uncommitted work.
 - `minor`: advisory; at most five.
 
@@ -59,7 +63,7 @@ plan_concern: <none | one line when the plan itself is wrong; still review the d
 verdict: approve | reject
 remedy: none | edit | rebuild
 inputs_missing: <none | list>
-unverified: <none | one line each: - <A-id or gate> — ci <job name> | environment: <the cause> — <evidence: the quoted output line> | base: <the failing tests or checks> — base job <n>, task job <n>>
+unverified: <none | one line each: - <A-id or gate> — ci <job name> | environment: <the cause> — <evidence: the quoted output line> | base: <the failing tests or checks> — base job <n>, task job <n> | tool: <the missing tool>>
 checks_run: <none (<why>) | one line each: - <the command, or the fault applied: file:function — fault> — exit <n> | caught by <test> | survived>
 deviations_weighed: <none | one line each: - <the report's deviation> — accepted: <reason> | not confirmed: <why> | F<n>>
 findings:
