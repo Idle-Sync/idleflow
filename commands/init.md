@@ -76,7 +76,7 @@ Ask in one AskUserQuestion call (four questions):
 
 Then, in a second call, R1's **Ignore file** and **Commit subjects** questions with their options and a **Team** question: **Recommend idleflow to everyone who opens this repo** (`bash "$RUN" team-install` in step 6: the committed `.claude/settings.json` offers it to teammates and `CLAUDE.md` carries an install note) / **Just me for now** (`/idleflow:doctor` suggests it once a second human commits).
 
-Write `mode:`, `docs: yes`, `docs_in_git:`, `ignore_in:` and `commit_format:` into `.idleflow/conventions.md`, then `bash "$RUN" ignore .idleflow/runs/` and, on "No, keep it local", `bash "$RUN" ignore '<folder>/*'` then `bash "$RUN" ignore '!<folder>/system/'` with the folder `bash "$RUN" path --relative docs` prints (a system project's docs stay committed). Keep `co_author_claude:` and `releases:` for step 6. R1 and R2's `docs_in_git` question are now answered; do not ask them again.
+Write `mode:`, `docs: yes`, `docs_in_git:`, `ignore_in:` and `commit_format:` into `.idleflow/conventions.md`, then `bash "$RUN" ignore .idleflow/runs/` and, on "No, keep it local", `bash "$RUN" ignore <folder>/` with the folder `bash "$RUN" path --relative docs` prints; under `track: system`, `bash "$RUN" ignore '<folder>/*'` then `bash "$RUN" ignore '!<folder>/system/'` instead (the system docs stay committed). Keep `co_author_claude:` and `releases:` for step 6. R1 and R2's `docs_in_git` question are now answered; do not ask them again.
 
 ## 4. Stack, libraries, tooling
 

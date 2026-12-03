@@ -3843,7 +3843,8 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "$(system_rel)" LICENSE CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
+    sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "${sysf[@]+"${sysf[@]}"}" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -5009,8 +5010,10 @@ Task: $tid")
         outf = ENVIRON["BC_OUT"]
         while ((getline l < outf) > 0) {
           sub(/\r$/, "", l); sub(/^[[:space:]]+/, "", l)
-          if (l !~ /^BUD-[0-9]+[[:space:]]/) continue
+          if (l !~ /^BUD-/) continue
           k = split(l, f, /[[:space:]]+/)
+          if (f[1] !~ /^BUD-[0-9]+$/) { print "unreadable: " l " (write BUD-<n> <number> <unit>, the number in plain digits)"; continue }
+          if (k >= 3 && n && !(f[1] in only)) continue
           if (k >= 3 && f[2] ~ /^-?[0-9]+([.][0-9]+)?$/) { got[f[1]] = f[2]; gunit[f[1]] = f[3] } else print "unreadable: " l " (write BUD-<n> <number> <unit>, the number in plain digits)"
         } }
       { sub(/\r$/, "") }
@@ -5021,8 +5024,8 @@ Task: $tid")
         for (i = 1; i <= n; i++) { found = 0; for (j = 1; j <= m; j++) if (ids[j] == w[i]) found = 1; if (!found) { print "no budget: " w[i] " has no heading in budgets.md"; bad = 1 } }
         for (j = 1; j <= m; j++) { id = ids[j]
           if (n && !only[id]) continue
-          if (!(id in got)) { print "unmeasured: " id; continue }
           if (!(id in lop) || (lop[id] != "<=" && lop[id] != ">=") || lnum[id] !~ /^-?[0-9]+([.][0-9]+)?$/) { print "no limit: " id " needs a line limit: <= <number> <unit> or >= <number> <unit>"; bad = 1; continue }
+          if (!(id in got)) { print "unmeasured: " id; continue }
           if (gunit[id] != lunit[id]) { print "unit mismatch: " id " measured in " gunit[id] ", limit in " lunit[id]; bad = 1; continue }
           if ((lop[id] == "<=" && got[id] + 0 > lnum[id] + 0) || (lop[id] == ">=" && got[id] + 0 < lnum[id] + 0)) { print "over budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"; bad = 1 }
           else print "within budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"

@@ -30,6 +30,7 @@ verdict: approve | reject
 remedy: none | edit | rebuild
 controls: <one line each: - <control>: <file> | none>
 unverified: <none | one line each: - <check> — tool: <what was missing> | environment: <the cause> — <evidence>>
+threat model gaps: <none | under `System:`, one line each: <the boundary, asset or actor> — <what the change adds>>
 checks_run: <none (<why>) | one line each: - <the command> — <its outcome>>
 
 ### S<n>. <title>   severity: critical | high | medium | low | note

@@ -2932,13 +2932,13 @@ sapp="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
 ssys="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
 check "an app project's plan is never asked for invariants or budgets" '! echo "$sapp" | has "invariants\|budgets"'
 check "under track: system, plan-check names a missing field, an unknown id and a malformed one, and passes a task that names known ones" 'echo "$ssys" | has -F "plan-check: T1'"'"'s invariants: names INV-9, which idleflow-docs/system/invariants.md has no ## INV-9: heading for" && echo "$ssys" | has -F "plan-check: T2 has no invariants: line" && echo "$ssys" | has -F "plan-check: T2'"'"'s budgets: names '"'"'bud-2'"'"', which is not BUD-<n>" && ! echo "$ssys" | has "T1.s invariants: names INV-1\|T3.s \|T1 has no budgets"'
-printf '%s\n' '  BUD-1 4.2 ms' 'BUD-2 900 ops/s' 'noise line' 'BUD-9 1,000 ms' > "$sy/bench1.out"
+printf '%s\n' '  BUD-1 4.2 ms' 'BUD-2 900 ops/s' 'noise line' 'BUD-9 1,000 ms' 'BUD-2x 5 ms' > "$sy/bench1.out"
 bc1="$(cd "$sy" && bash "$RUN" budget-check bench1.out 2>&1)"; bcr1=$?
 bc2="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 2>&1)"; bcr2=$?
 bc3="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 BUD-3 2>&1)"; bcr3=$?
 printf '%s\n' 'BUD-1 6 s' > "$sy/bench2.out"
 bc4="$(cd "$sy" && bash "$RUN" budget-check bench2.out BUD-1 2>&1)"; bcr4=$?
-check "budget-check fails a budget the measure breaks, either way, and passes one it keeps" '[ "$bcr1" = 1 ] && echo "$bc1" | has -x "over budget: BUD-2 900 ops/s (limit >= 1000 ops/s)" && echo "$bc1" | has -x "within budget: BUD-1 4.2 ms (limit <= 5 ms)" && echo "$bc1" | has -x "unmeasured: BUD-3" && echo "$bc1" | has "^unreadable: BUD-9 1,000 ms" && [ "$bcr2" = 0 ] && ! echo "$bc2" | has "BUD-2"'
+check "budget-check fails a budget the measure breaks, either way, and passes one it keeps" '[ "$bcr1" = 1 ] && echo "$bc1" | has -x "over budget: BUD-2 900 ops/s (limit >= 1000 ops/s)" && echo "$bc1" | has -x "within budget: BUD-1 4.2 ms (limit <= 5 ms)" && echo "$bc1" | has -x "unmeasured: BUD-3" && echo "$bc1" | has "^unreadable: BUD-9 1,000 ms" && echo "$bc1" | has "^unreadable: BUD-2x 5 ms" && [ "$bcr2" = 0 ] && ! echo "$bc2" | has "budget: BUD-2 "'
 check "budget-check lists a budget the benchmark does not measure yet without failing it, and fails a measure in another unit" '[ "$bcr3" = 0 ] && echo "$bc3" | has -x "unmeasured: BUD-3" && [ "$bcr4" = 1 ] && echo "$bc4" | has -x "unit mismatch: BUD-1 measured in s, limit in ms"'
 check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REPO_COMMANDS=\"\(.*\)\"$/\1/p" "$RUN") " in *" bench "*) true;; *) false;; esac'
 (cd "$sy" && bash "$RUN" finish "done" >/dev/null 2>&1)
