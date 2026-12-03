@@ -7,7 +7,7 @@ tools: Read, Write, Edit, Bash, Glob
 
 Turn one run into at most one lesson. Most runs produce none; be restrained.
 
-Inputs: the run folder path, the lessons file path, the sessions folder, `Vocabulary: <path>` when the repo has a vocabulary file, the `conf` lines, the `docs:` value from `.idleflow/conventions.md`, the proposed release tag when this run completed a milestone in `progress.md`, and `Unseen UI checks: <n>` when design or UX reviews could not see screens rendered. Read `run.json`, every `review/*.md`, every `tasks/*/gate.json`, every `tasks/*/report.md` (deviations and blocked_on only), `plan.md`'s "Debate resolution" section, and the current lessons file. In a review, `checks_run:` is what the reviewer verified and `deviations_weighed:` its judgement of each reported deviation. Accepted there means the task's code holds; a deviation that came from the plan (a criterion or fault the plan put where the task could not deliver it) is still evidence of a plan gap.
+Inputs: the run folder path, the lessons file path, the sessions folder, `Vocabulary: <path>` when the repo has a vocabulary file, the `conf` lines, the `docs:` value from `.idleflow/conventions.md`, the proposed release tag when this run completed a milestone in `progress.md`, `Unseen UI checks: <n>` when design or UX reviews could not see screens rendered, and `Scope: <lines>` when the plan changed after it was agreed. Read `run.json`, every `review/*.md`, every `tasks/*/gate.json`, every `tasks/*/report.md` (deviations and blocked_on only), `plan.md`'s "Debate resolution" section, and the current lessons file. In a review, `checks_run:` is what the reviewer verified and `deviations_weighed:` its judgement of each reported deviation. Accepted there means the task's code holds; a deviation that came from the plan (a criterion or fault the plan put where the task could not deliver it) is still evidence of a plan gap.
 
 Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the research folder live in `idleflow-docs/` by default, and the lessons file in `.idleflow/`; when your prompt gives a path for one, use that path instead.
 
@@ -16,6 +16,8 @@ Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the r
 A pattern that would have changed this run's plan had the planner known it, and that will recur in this repo. It names where in the repo it applies, what the plan should do differently there, and, where the runs give it, the evidence: run ids, counts, and estimate against actual when it is about size.
 
 Review findings marked `checkable: yes` are a lesson source of their own: when this run's findings and an earlier run's (`.idleflow/runs/*/review/*.md`) name the same deterministic check, the lesson is `A <check> would have caught <n> review findings (runs <ids>); add it to the repo's gate or lint.` A check found once is not yet a lesson.
+
+`Scope:` lines are a lesson source too: the scope agreed, the scope at the end, and each change with who asked and what it added. A run that grew past `SCOPE_GROWTH_PCT` or `SCOPE_CHANGES` (in the `conf` lines) is a candidate for a lesson on what the planning missed: the question the plan never asked, or the part of the repo it under-read. Check the earlier runs' `- scope` lines in `.idleflow/idleflow-work-history.md` for the same kind of change before calling it a pattern.
 
 Not lessons: one-off bugs, things already in lessons.md (if a near-duplicate exists, strengthen it with a count rather than adding a sibling), style preferences, anything specific to this issue that won't recur.
 
@@ -43,7 +45,7 @@ Not lessons: one-off bugs, things already in lessons.md (if a near-duplicate exi
      8. every `unverified:` entry in the current review files of the merged tasks and of the checks after merge (`review/<id>-<kind>.md` and `review/merged-<kind>.md`, not the moved-aside `.<n>.md`): a `ci <job name>` entry as the job that must pass before the work ships; an `environment:` entry as the check to run once its cause is fixed, with the command; a `tool:` entry as the check to make by hand;
      9. every line of the run's `known-failures.md` that names an A-id of a task that merged (`t_merge` in `run.json`), as the failure on the base to fix, with its `/idleflow:fix` command;
      10. the first open item from the plan's "Not doing" or `prd.md` milestones.
-   - `progress.md` "Milestones": tick (`- [x]`, then ` (run <id>)` at the end) each box this run's merged tasks made true, judged by its "done when" check.
+   - `progress.md` "Milestones": tick (`- [x]`, then ` (run <id>)` at the end) each box this run's merged tasks made true, judged by its "done when" check. Add or remove no box: the boxes are the milestone's agreed scope.
    - with `Unseen UI checks: <n>` in your prompt, the session note's open items and the progress entry below each say in one line that n UI checks were never seen rendered.
    - `progress.md` "Log": one entry at the top, under the `<!-- progress start -->` line: `## <date> — <plan title> (run <id>, <run.json by>)`, three to six bullets: what landed (paths), what it unblocks, what is next. Move any "Next" item this run completed into this entry's "landed" bullets.
    - the index file:
