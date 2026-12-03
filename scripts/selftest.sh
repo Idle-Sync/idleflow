@@ -1836,7 +1836,7 @@ prm_low="$(cd "$cr" && bash "$RUN" promote blitz 2>&1)"; prm_low_rc=$?
 check "promote refuses a care below the conventions' care, and one not on the ladder" '[ "$prm_low_rc" = 1 ] && echo "$prm_low" | has -F "blitz is below it" && ! (cd "$cr" && bash "$RUN" promote fast 2>/dev/null)'
 iss="$(cd "$cr" && bash "$RUN" promote normal)"
 pif="$cr/.idleflow/runs/active/issue.md"; cp "$pif" "$scratch/promote-issue.md" 2>/dev/null; pf0=$fails
-check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(native "$pif")" ] && has -x "# Promote this project to care: normal" "$pif"'
+check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(top "$cr")/.idleflow/runs/active/issue.md" ] && has -x "# Promote this project to care: normal" "$pif"'
 check "the promotion issue lists the runs below the target with their files, and no run at or above it" 'has -x -- "- run r1 (care blitz, done): a.txt" "$pif" && has -x -- "- run r3 (care mvp, needs-human): files git cannot tell" "$pif" && has -x -- "- run r4 (care blitz, done): d.txt" "$pif" && ! has -F "run r2 " "$pif" && ! has -F "run r0 " "$pif"'
 check "the promotion issue names the open debt and leaves out a fenced or commented heading" 'has -x -- "- No test for the export — where: a.txt" "$pif" && ! has -F "an example" "$pif"'
 check "the promotion issue holds the bar from the lowest care built under up to the target, and no higher" 'has -F "main user flows" "$pif" && has -F "Edge-case tests" "$pif" && ! has -F "A test for every rule" "$pif"'
