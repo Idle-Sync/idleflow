@@ -24,6 +24,7 @@ Final message to the human, and nothing more, in this order:
 5. When `unseen` printed lines: first, in one line, `<n> UI checks were never seen rendered (<what was missing>): the UI is not reviewed by eye for them`, then those lines by task.
 6. When a design or UX review took screenshots, show them with their findings as `procedures/talking.md` **Showing something visual** says.
 7. When `services_started` was not empty, one line saying the run ran that command to start the services and left whatever it started running.
+7b. Under `track: system`, the `threat model gaps:` lines of the security reviews: each boundary, asset or actor the threat model lacks, for the human to add to it.
 8. The plan's "By hand after merge" lines (changes to git-ignored files the human makes in the main checkout).
 9. For each tool the test design proposed: the tool, what it would measure, and that it becomes `coverage:` or `mutation:` in `.idleflow/conventions.md` once the project has it.
 10. A proposed tag: one line with it and the two commands of the release skill's step 4, version filled in; never tag or push yourself.

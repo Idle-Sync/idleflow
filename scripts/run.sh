@@ -417,8 +417,9 @@ research_rel() { layout_path research; }
 # are on, else beside the conventions.
 design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
 # A system project's design, invariants, decision log, budgets, stability policy and threat model
-# (track: system), with the project docs when they are on, else beside the conventions.
-system_rel() { if [ "$(conventions_value docs)" = yes ]; then echo "$(docs_dir_rel)/system"; else echo .idleflow/system; fi; }
+# (track: system): in the docs folder whether the project docs are on or not, and committed even when
+# the rest of that folder is kept local, since tasks change them and every clone is held to them.
+system_rel() { echo "$(docs_dir_rel)/system"; }
 # The ids a task's plan line lists (`key: [A, B]`, `key: none`), one per line.
 plan_list() { # plan_list <task-id> <key>
   local v; v="$(plan_field "$1" "$2")"; v="${v//\`/}"
@@ -1294,7 +1295,7 @@ checkout_of() { # checkout_of <absolute physical path>
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
-REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation component_add bench"
+REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation bench component_add"
 repo_command() { # the committed value of a command key, empty when unset
   local v
   v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
@@ -3842,7 +3843,7 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "$(system_rel)" LICENSE CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -4995,30 +4996,39 @@ Task: $tid")
   budget-check)
     # A benchmark's output (lines BUD-<n> <number> <unit>) against the system budgets (budgets.md: a
     # "## BUD-<n>: <what>" heading, then "limit: <= <number> <unit>" or ">= ..."). With budget ids,
-    # only those are judged and each must be measured; without, every budget the output measures.
+    # only those are judged; without, every budget. A budget the output does not measure is listed as
+    # unmeasured and fails nothing (its benchmark may not exist yet); a breach, a unit that differs, a
+    # budget with no limit or an id budgets.md lacks exits 1.
     out="${1:?usage: run.sh budget-check <bench output file> [BUD-<n>...]}"; shift
     [ -f "$out" ] || { echo "budget-check: no file $out" >&2; exit 2; }
     bf="$REPO/$(system_rel)/budgets.md"
     [ -f "$bf" ] || { echo "budget-check: no budgets file at $(native_path "$bf")" >&2; exit 2; }
     for id in "$@"; do [[ "$id" =~ ^BUD-[0-9]+$ ]] || { echo "budget-check: '$id' is not BUD-<n>" >&2; exit 2; }; done
-    tr -d '\r' < "$bf" | awk -v want="$*" -v outf="$out" '
-      BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) only[w[i]] = 1
-        while ((getline l < outf) > 0) { sub(/\r$/, "", l); if (split(l, f, /[[:space:]]+/) >= 3 && f[1] ~ /^BUD-[0-9]+$/ && f[2] ~ /^-?[0-9]+([.][0-9]+)?$/) { got[f[1]] = f[2]; gunit[f[1]] = f[3] } } }
-      /^## BUD-[0-9]+:/ { id = $2; sub(/:$/, "", id); ids[++m] = id; next }
+    BC_WANT="$*" BC_OUT="$out" awk '
+      BEGIN { n = split(ENVIRON["BC_WANT"], w, " "); for (i = 1; i <= n; i++) only[w[i]] = 1
+        outf = ENVIRON["BC_OUT"]
+        while ((getline l < outf) > 0) {
+          sub(/\r$/, "", l); sub(/^[[:space:]]+/, "", l)
+          if (l !~ /^BUD-[0-9]+[[:space:]]/) continue
+          k = split(l, f, /[[:space:]]+/)
+          if (k >= 3 && f[2] ~ /^-?[0-9]+([.][0-9]+)?$/) { got[f[1]] = f[2]; gunit[f[1]] = f[3] } else print "unreadable: " l " (write BUD-<n> <number> <unit>, the number in plain digits)"
+        } }
+      { sub(/\r$/, "") }
+      /^## / { id = ""; if (match($0, /^## BUD-[0-9]+:/)) { id = substr($0, 4, RLENGTH - 4); ids[++m] = id }; next }
       /^limit:/ && id != "" { lop[id] = $2; lnum[id] = $3; lunit[id] = $4 }
       END {
         bad = 0
         for (i = 1; i <= n; i++) { found = 0; for (j = 1; j <= m; j++) if (ids[j] == w[i]) found = 1; if (!found) { print "no budget: " w[i] " has no heading in budgets.md"; bad = 1 } }
         for (j = 1; j <= m; j++) { id = ids[j]
           if (n && !only[id]) continue
-          if (!(id in got)) { print "unmeasured: " id; if (n) bad = 1; continue }
+          if (!(id in got)) { print "unmeasured: " id; continue }
           if (!(id in lop) || (lop[id] != "<=" && lop[id] != ">=") || lnum[id] !~ /^-?[0-9]+([.][0-9]+)?$/) { print "no limit: " id " needs a line limit: <= <number> <unit> or >= <number> <unit>"; bad = 1; continue }
           if (gunit[id] != lunit[id]) { print "unit mismatch: " id " measured in " gunit[id] ", limit in " lunit[id]; bad = 1; continue }
           if ((lop[id] == "<=" && got[id] + 0 > lnum[id] + 0) || (lop[id] == ">=" && got[id] + 0 < lnum[id] + 0)) { print "over budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"; bad = 1 }
           else print "within budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"
         }
         exit bad
-      }'
+      }' "$bf"
     ;;
   blueprint-check)
     # A blueprint is read by a project on any stack, so it carries ideas only. A line that names code

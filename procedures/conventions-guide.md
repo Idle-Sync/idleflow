@@ -253,7 +253,7 @@ without.
 
 ## System track
 
-How idleflow treats a project whose users are programs and developers. Set by `/idleflow:init` and
+How idleflow treats a project whose end users are programs and developers. Set by `/idleflow:init` and
 `/idleflow:setup`; `procedures/system-track.md` says how the docs, licence and CI pieces are made.
 
 - `track`: `app` (the default; a missing line means `app`) adds nothing to any run. `system` is for

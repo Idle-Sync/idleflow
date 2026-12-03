@@ -42,20 +42,20 @@ Proposed in `procedures/repo-setup.md` R3 under `track: system`, each with its p
 - **Change record per PR**: each PR adds a change file in the format `stability.md` "Change record" names, declaring its version bump; a CI check fails a PR without one, and the release script builds the changelog and version from them. Pros: every release says what changed and how it breaks. Cons: one more file per PR.
 - **Docs check**: CI fails when a generated reference (CLI help, config schema, API, package graph) drifts from its committed copy, when a code sample in the docs fails to run, or when a docs link is broken. Pros: docs cannot rot silently. Cons: slower CI; generators to keep.
 - **End-to-end across real backends**: the same suite runs against every implementation of each seam in `design.md`, each backend a real instance started in CI. A backend that cannot be split per task is a `shared_resources` entry. Pros: catches what mocks hide. Cons: slow, needs services in CI.
-- **Packaging test**: CI packs the package exactly as it is published, installs it into a clean folder on each runtime `design.md` lists, and imports or runs it. Pros: catches missing files, wrong entry points and undeclared dependencies before users do. Cons: one more job per runtime.
+- **Packaging test**: CI packs the package exactly as it is published, installs it into a clean folder on each runtime `design.md` lists, and imports or runs it. Pros: catches missing files, wrong entry points and undeclared dependencies before end users do. Cons: one more job per runtime.
 - **Benchmark suite**: the committed suite that measures every budget in `budgets.md`, run by the `bench:` command, printing one `BUD-<n> <number> <unit>` line per budget. Pros: budgets are checked in review and README numbers can be reproduced. Cons: noisy on shared runners; pin the machine in `on:`.
 
 ## S4. Docs as a product
 
 The product's own docs are built by feature runs; here they are only proposed, as items under the first milestone in `progress.md` on the human's yes; with `docs: no`, say them in the final message instead.
 
-- User docs typed by kind, each page one kind: tutorial (learning by doing one guided path), how-to (one task, steps only), explanation (why it works this way), reference (every element, generated from the code where it can be).
+- Docs for end users typed by kind, each page one kind: tutorial (learning by doing one guided path), how-to (one task, steps only), explanation (why it works this way), reference (every element, generated from the code where it can be).
 - A contributor architecture doc written from `design.md`: the package graph, the seams and how to add an implementation, how to run the tests and the benchmarks.
 - `llms.txt` at the docs root, listing the pages an agent reads first.
 
 ## S5. Agent experience, for a developer tool
 
-When the product's users include developers who work with coding agents (a CLI, an SDK, a framework, a dev server), propose each item; each accepted item becomes an invariant in `invariants.md` with `test: none yet`:
+When the product's end users include developers who work with coding agents (a CLI, an SDK, a framework, a dev server), propose each item; each accepted item becomes an invariant in `invariants.md` with `test: none yet`:
 
 - The product's own `init` writes an `AGENTS.md` block telling an agent how to use it.
 - Every CLI command takes `--json` and prints machine-readable output with it.
@@ -64,4 +64,4 @@ When the product's users include developers who work with coding agents (a CLI, 
 
 ## S6. Commit
 
-The six docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). Tell the human one line: the docs written, the licence, and the CI pieces accepted.
+The six docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). The system folder is always committed: when `git check-ignore -q <the system folder>/` says it is ignored (a docs folder kept local), replace the docs folder's ignore line with `<folder>/*` and run `bash "$RUN" ignore '!<folder>/system/'` before the commit. Tell the human one line: the docs written, the licence, and the CI pieces accepted.
