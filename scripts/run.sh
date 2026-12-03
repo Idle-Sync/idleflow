@@ -2121,17 +2121,21 @@ scope_now() { # "<tasks> <lines> <minutes>" of the active plan's ## Tasks
   local t n=0 l=0 m=0 v
   for t in $(awk '/^## Tasks/ { f = 1; next } /^## / { f = 0 } f && /^### / { id = $2; sub(/:$/, "", id); print id }' "$ACTIVE/plan.md" 2>/dev/null); do
     n=$((n + 1))
-    v="$(plan_field "$t" estimate_lines)"; v="${v%%[!0-9]*}"; l=$((l + 10#${v:-0}))
-    v="$(plan_field "$t" estimate_minutes)"; v="${v%%[!0-9]*}"; m=$((m + 10#${v:-0}))
+    v="$(plan_field "$t" estimate_lines)"; v="${v%%[[:space:]#]*}"
+    [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_lines '$v', not a whole number; counted as 0" >&2; v=0; }; l=$((l + 10#$v))
+    v="$(plan_field "$t" estimate_minutes)"; v="${v%%[[:space:]#]*}"
+    [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_minutes '$v', not a whole number; counted as 0" >&2; v=0; }; m=$((m + 10#$v))
   done
   echo "$n $l $m"
 }
 signed() { if [ "$1" -ge 0 ]; then echo "+$1"; else echo "$1"; fi; }
 # growth in percent of <now> over <then>, 0 when <then> is 0
 grown_pct() { if [ "$2" -gt 0 ]; then echo $(( ($1 - $2) * 100 / $2 )); else echo 0; fi; }
+# 0 when <now> grew by more than <pct> percent of <base> (exactly, not the rounded percent)
+past_pct() { [ "$2" -gt 0 ] && [ $(( ($1 - $2) * 100 )) -gt $(( $3 * $2 )) ]; }
 # the boxes of a milestone in the progress file: its heading names it, its boxes follow until the next heading
 milestone_boxes() { # milestone_boxes <name>
-  NAME="$1" awk 'index($0, "#") == 1 { h = $0; sub(/^#+[[:space:]]*/, "", h); f = (index(h, ENVIRON["NAME"]) == 1); next } f && /^[[:space:]]*- \[[ xX]\]/ { n++ } END { print n + 0 }' "$REPO/$(progress_rel)" 2>/dev/null || echo 0
+  NAME="$1" awk 'index($0, "#") == 1 { h = $0; sub(/^#+[[:space:]]*/, "", h); nx = substr(h, length(ENVIRON["NAME"]) + 1, 1); f = (index(h, ENVIRON["NAME"]) == 1 && nx !~ /[A-Za-z0-9]/); next } f && /^[[:space:]]*- \[[ xX]\]/ { n++ } END { print n + 0 }' "$REPO/$(progress_rel)" 2>/dev/null || echo 0
 }
 # the first findings of a task's rejecting reviews, as one short text
 history_findings() { # history_findings <task id> <kinds>
@@ -5847,7 +5851,7 @@ Task: $tid")
         history_put "$slug" "- boxes settled $k:" "- boxes settled $k: ${3}; agreed again at $now boxes, $(date -u +%Y-%m-%dT%H:%M:%SZ)"; history_commit "$slug" || true
         echo "scope milestone: $name settled (${3}), agreed again at $now boxes"; exit 0
       fi
-      last="$(awk -v r="$slug" '/^## / { f = ($2 == r); next } f && /^- boxes (frozen|change [0-9]+|settled [0-9]+): / { for (i = 1; i <= NF; i++) if (($i == "boxes" || $i == "at") && $(i+1) ~ /^[0-9]+$/) v = $(i+1) } END { print v + 0 }' "$hf")"
+      last="$(awk -v r="$slug" '/^## / { f = ($2 == r); next } !f { next } /^- boxes frozen: / { v = $4; next } /^- boxes (change|settled) [0-9]+: / { for (i = 1; i <= NF; i++) if (($i == "boxes" || $i == "at") && $(i+1) ~ /^[0-9]+$/) v = $(i+1) } END { print v + 0 }' "$hf")"
       if [ "$now" != "$last" ] && [ "$mode" != --show ]; then
         tc="$(awk -v r="$slug" '/^## / { f = ($2 == r) } f && /^- boxes change [0-9]+: / { n++ } END { print n + 0 }' "$hf")"
         c=$((c + 1)); history_put "$slug" "- boxes change $((tc + 1)):" "- boxes change $((tc + 1)): now boxes $now ($(signed $((now - last))) since the last count), $(date -u +%Y-%m-%dT%H:%M:%SZ)"; history_commit "$slug" || true
@@ -5855,7 +5859,7 @@ Task: $tid")
       g="$(grown_pct "$now" "$base")"
       line="milestone $name: $now boxes, $base when agreed ($(signed "$g")%), $c changes"
       [ "$base" = "$frozen" ] || line="$line; $frozen when first frozen"
-      if [ "$g" -gt "$pct" ] || [ "$c" -ge "$maxc" ]; then
+      if past_pct "$now" "$base" "$pct" || [ "$c" -ge "$maxc" ]; then
         echo "scope: grew past SCOPE_GROWTH_PCT=$pct or SCOPE_CHANGES=$maxc: $line"
         [ "$sw" = flag ] && [ "$mode" != --show ] && exit 3; exit 0
       fi
@@ -5891,14 +5895,14 @@ Task: $tid")
         if [ -n "$split" ] && [ "$n" -gt "$pn" ]; then
           sset scope_tasks0 $(( $(sget scope_tasks0) + n - pn )); sset scope_tasks_orig $(( $(sget scope_tasks_orig) + n - pn ))
         fi
-        c=$(( $(sget scope_changes) + 1 )); sset scope_changes "$c"
+        c="$(sget scope_changes)"; c=${c:-0}; [ -n "$split" ] || { c=$((c + 1)); sset scope_changes "$c"; }
         sset scope_tasks "$n"; sset scope_lines "$l"; sset scope_minutes "$m"
         tc="$(sget scope_total_changes)"; tc=$(( ${tc:-0} + 1 )); sset scope_total_changes "$tc"
         history_put "$rid" "- scope change $tc:" "- scope change $tc: $(history_text "$what"); by $by${split:+ (a split)}; $(signed $((n - pn))) tasks, $(signed $((l - pl))) lines, $(signed $((m - pm))) minutes"
         om="$(sget scope_minutes_orig)"; ot="$(sget scope_tasks_orig)"
         history_put "$rid" "- scope now:" "- scope now: $n tasks, $l lines, $m minutes; $(signed "$(grown_pct "$m" "$om")")% minutes, $(signed "$(grown_pct "$n" "$ot")")% tasks since frozen; $tc changes"
         gm="$(grown_pct "$m" "$(sget scope_minutes0)")"; gt="$(grown_pct "$n" "$(sget scope_tasks0)")"
-        if [ "$gm" -gt "$pct" ] || [ "$gt" -gt "$pct" ] || [ "$c" -ge "$maxc" ]; then
+        if past_pct "$m" "$(sget scope_minutes0)" "$pct" || past_pct "$n" "$(sget scope_tasks0)" "$pct" || [ "$c" -ge "$maxc" ]; then
           echo "scope: grew past SCOPE_GROWTH_PCT=$pct or SCOPE_CHANGES=$maxc since it was agreed ($(signed "$gm")% minutes, $(signed "$gt")% tasks, $c changes); run.sh scope show gives the evidence"
           [ "$sw" = flag ] && exit 3; exit 0
         fi
@@ -5911,15 +5915,24 @@ Task: $tid")
         sset scope_tasks0 "$n"; sset scope_lines0 "$l"; sset scope_minutes0 "$m"; sset scope_tasks "$n"; sset scope_lines "$l"; sset scope_minutes "$m"; sset scope_changes 0
         k="$(sget scope_settled)"; k=$(( ${k:-0} + 1 )); sset scope_settled "$k"
         history_put "$rid" "- scope settled $k:" "- scope settled $k: $a; agreed again at $n tasks, $l lines, $m minutes"
+        om="$(sget scope_minutes_orig)"; ot="$(sget scope_tasks_orig)"; tc="$(sget scope_total_changes)"
+        history_put "$rid" "- scope now:" "- scope now: $n tasks, $l lines, $m minutes; $(signed "$(grown_pct "$m" "$om")")% minutes, $(signed "$(grown_pct "$n" "$ot")")% tasks since frozen; ${tc:-0} changes"
         echo "scope: settled ($a), agreed again at $n tasks, $l lines, $m minutes"
+        ;;
+      split-off)
+        what="${1:-}"; how="${2:-}"
+        [ -n "$what" ] && [ -n "$how" ] || { echo "usage: run.sh scope split-off <the new parts> <the command that builds them>" >&2; exit 2; }
+        k="$(sget scope_split_offs)"; k=$(( ${k:-0} + 1 )); sset scope_split_offs "$k"
+        history_put "$rid" "- scope split off $k:" "- scope split off $k: $(history_text "$what"); to build later: $(history_text "$how")"
+        echo "scope: split off, kept in the work history: $what"
         ;;
       show)
         [ -n "$(sget scope_tasks0)" ] || { echo "scope: not frozen yet"; exit 0; }
         echo "scope agreed: $(sget scope_tasks0) tasks, $(sget scope_lines0) lines, $(sget scope_minutes0) minutes"
         echo "scope now: $(sget scope_tasks) tasks, $(sget scope_lines) lines, $(sget scope_minutes) minutes"
-        awk -v r="$rid" '/^## / { f = ($2 == r) } f && /^- scope (frozen|change [0-9]+|settled [0-9]+): / { print }' "$(history_file)" 2>/dev/null
+        awk -v r="$rid" '/^## / { f = ($2 == r) } f && /^- scope (frozen|change [0-9]+|settled [0-9]+|split off [0-9]+): / { print }' "$(history_file)" 2>/dev/null
         ;;
-      *) echo "usage: run.sh scope [freeze | change --by <human|agent|run> [--split] <what> | settle <accept|split|cut> | show | history [<n>] | milestone <name> [--freeze | --show | --settle <accept|split|cut>]]" >&2; exit 2;;
+      *) echo "usage: run.sh scope [freeze | change --by <human|agent|run> [--split] <what> | settle <accept|split|cut> | split-off <parts> <command> | show | history [<n>] | milestone <name> [--freeze | --show | --settle <accept|split|cut>]]" >&2; exit 2;;
     esac
     ;;
   conf)
