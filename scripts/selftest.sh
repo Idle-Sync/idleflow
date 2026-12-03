@@ -1141,24 +1141,32 @@ check "plan-check accepts uses: naming resources conventions or the plan declare
 check "a part of shared_resources that is not <name> — <what uses it> names nothing, and plan-check says so" '! echo "$pc" | has "uses they" && echo "$pc" | has -F "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'"'
 check "plan-check names a resource nothing declares, a bad name and uses: on lines of their own" 'echo "$pc" | has -F "plan-check: T4 uses ghost, which neither shared_resources in conventions nor the plan" && echo "$pc" | has -F "plan-check: T4 uses '"'"'Bad_Name'"'"', which is not a resource name" && echo "$pc" | has -F "plan-check: T5 lists its uses: on lines of their own"'
 for t in T1 T2 T3; do bash "$RUN" wt add "$t" >/dev/null 2>&1; done
-sr="$d-tmp/shared-order"; : > "$sr"
-bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; sleep 6; echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
-for _ in $(seq 1 50); do grep -q T1-start "$sr" && break; sleep 0.1; done
+# Each holder below keeps its resource until the test has seen the other side wait, never for a set
+# time: on a slow machine a fixed sleep ends before the waiter starts, and nothing is tested.
+# hold_until <file>: a command that holds until <file> exists (at most 60s); release <file> ends it
+hold_until() { printf 'n=0; while [ ! -e %q ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done' "$1"; }
+# seen <file> <pattern>: waits up to 60s for <pattern> in <file>
+seen() { local n=0; while ! grep -q "$2" "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done; grep -q "$2" "$1" 2>/dev/null; }
+sr="$d-tmp/shared-order"; : > "$sr"; rel="$d-tmp/shared-release"; rm -f "$rel"
+bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; $(hold_until "$rel"); echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
+seen "$sr" T1-start
 bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1
 bash "$RUN" exec T3 -- sh -c "echo T3 >> '$sr'" > /dev/null 2>&1
-t2err="$(bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" 2>&1)"; order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
-wait "$e1"
-check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
+bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" > /dev/null 2>&1 & e2=$!
+t2seen=0; seen .idleflow/runs/active/tasks/T2/jobs/1/log "waiting for the shared resource" && t2seen=1
+touch "$rel"; wait "$e2"; wait "$e1"
+order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
+check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$t2seen" = 1 ] && [ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
 check "a job's command file keeps the command as asked, without the hold" '! grep -q " lock " .idleflow/runs/active/tasks/T2/jobs/1/command'
 check "the resources are free once their commands end" '[ -z "$(ls -A "$utmp/resources" 2>/dev/null)" ]'
 mkdir -p "$utmp/resources/device/pids"; printf 'elsewhere\tr0\tT9\n' > "$utmp/resources/device/owner"; : > "$utmp/resources/device/pids/999999"
 check "a resource whose holder has died is taken" 'bash "$RUN" exec T2 -- true >/dev/null 2>&1 && [ ! -d "$utmp/resources/device" ]'
 bash "$RUN" exec T1 --limit 1 -- sleep 30 > /dev/null 2>&1
 check "a job stopped at its limit gives its resources back" 'bash "$RUN" lock --wait 1 integration-db -- true 2>/dev/null'
-bash "$RUN" lock device -- sleep 3 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+rm -f "$rel"; bash "$RUN" lock device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
 lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
-wait "$lk"
+touch "$rel"; wait "$lk"
 check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
@@ -1167,17 +1175,19 @@ for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
 bash "$RUN" finish "done" >/dev/null 2>&1
 printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
 bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
-bash "$RUN" lock scratch-dir -- sleep 3 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
-gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
-wait "$lk"
+rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+( seen .idleflow/runs/active/repo-gate-base.log "waiting for the shared resource" && sleep 10; touch "$rel" ) & rl=$!
+g0="$(date +%s)"; gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; gwall=$(( $(date +%s) - g0 )); glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
+wait "$rl"; wait "$lk"
 check "the gate holds every declared resource, so it waits for one another holds" '[ "$grc" = 0 ] && echo "$glog" | has "waiting for the shared resource scratch-dir" && echo "$glog" | has -x gate-ran'
-check "the time a gate waited is not counted as its own" '[ "$(bash "$RUN" get gate_seconds_max)" -lt 2 ]'
+gwaited="$(echo "$glog" | sed -n "s/.*holding .*scratch-dir.* after waiting \([0-9]*\)s.*/\1/p" | head -1)"
+check "the time a gate waited is not counted as its own" '[ "${gwaited:-0}" -ge 10 ] && [ "$(bash "$RUN" get gate_seconds_max)" -le $(( gwall - gwaited )) ]'
 bash "$RUN" custom set LOCK_WAIT_SECONDS 1 >/dev/null
-bash "$RUN" lock scratch-dir -- sleep 4 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
 gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?
-wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
+touch "$rel"; wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
 check "a gate whose resource stays held is not run and exits 69, never as a red gate" '[ "$grc" = 69 ] && echo "$gout" | has "^repo gate base: not run, a shared resource stayed held (exit 69)"'
 bash "$RUN" finish "done" >/dev/null 2>&1; git config --local --unset idleflow.approved-gate
 check "LOCK_WAIT_SECONDS is a setting with a bound" 'grep -q "^LOCK_WAIT_SECONDS=1800$" "$HERE/../config/idleflow.conf" && grep -q "LOCK_WAIT_SECONDS)" "$HERE/conf.sh" && grep -q "\`LOCK_WAIT_SECONDS\` (1–86400)" "$HERE/../commands/customize.md"'
