@@ -2916,5 +2916,33 @@ check "doctor reads trim.tsv as data, never as code, and a leading zero as decim
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
 
+echo "--- system track: invariants and budgets a task names, and the budgets a benchmark keeps"
+sy="$SUITE_ROOT-tmp/system repo"; mkdir -p "$sy" && (
+  cd "$sy" && git init -q && mkdir -p .idleflow && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && printf 'x\n' > a.txt &&
+  git add -A && commit -q -m base
+)
+syp="$(cd "$sy" && bash "$RUN" path --relative system)"; sypd="$(cd "$sy" && sed -i.bak 's/^docs: unset$/docs: yes/' .idleflow/conventions.md && bash "$RUN" path --relative system)"
+check "the system docs live beside the conventions, or with the project docs when they are on" '[ "$syp" = .idleflow/system ] && [ "$sypd" = idleflow-docs/system ]'
+( cd "$sy" && sed -i.bak 's/^docs: yes$/docs: unset/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak && mkdir -p .idleflow/system &&
+  printf '%s\n' '# Invariants' '## INV-1: nothing is overwritten' 'test: none yet' '## INV-2: one writer per shard' > .idleflow/system/invariants.md &&
+  printf '%s\n' '# Budgets' '## BUD-1: point read latency' 'limit: <= 5 ms' '## BUD-2: write throughput' 'limit: >= 1000 ops/s' '## BUD-3: memory per shard' 'limit: <= 64 MB' > .idleflow/system/budgets.md &&
+  git add -A && commit -q -m "system docs" && bash "$RUN" new sys >/dev/null 2>&1 &&
+  printf '%s\n' '## Tasks' '### T1: one' 'owns: [a/**]' 'invariants: [INV-1, INV-9]' 'budgets: none' '### T2: two' 'owns: [b/**]' 'budgets: [BUD-1, bud-2]' '### T3: three' 'owns: [c/**]' 'invariants: none' 'budgets: [BUD-2]' > .idleflow/runs/active/plan.md )
+sapp="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
+( cd "$sy" && sed -i.bak 's/^track: app$/track: system/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak )
+ssys="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
+check "an app project's plan is never asked for invariants or budgets" '! echo "$sapp" | has "invariants\|budgets"'
+check "under track: system, plan-check names a missing field, an unknown id and a malformed one, and passes a task that names known ones" 'echo "$ssys" | has -F "plan-check: T1'"'"'s invariants: names INV-9, which .idleflow/system/invariants.md has no ## INV-9: heading for" && echo "$ssys" | has -F "plan-check: T2 has no invariants: line" && echo "$ssys" | has -F "plan-check: T2'"'"'s budgets: names '"'"'bud-2'"'"', which is not BUD-<n>" && ! echo "$ssys" | has "T1.s invariants: names INV-1\|T3.s \|T1 has no budgets"'
+printf '%s\n' 'BUD-1 4.2 ms' 'BUD-2 900 ops/s' 'noise line' > "$sy/bench1.out"
+bc1="$(cd "$sy" && bash "$RUN" budget-check bench1.out 2>&1)"; bcr1=$?
+bc2="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 2>&1)"; bcr2=$?
+bc3="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 BUD-3 2>&1)"; bcr3=$?
+printf '%s\n' 'BUD-1 6 s' > "$sy/bench2.out"
+bc4="$(cd "$sy" && bash "$RUN" budget-check bench2.out BUD-1 2>&1)"; bcr4=$?
+check "budget-check fails a budget the measure breaks, either way, and passes one it keeps" '[ "$bcr1" = 1 ] && echo "$bc1" | has -x "over budget: BUD-2 900 ops/s (limit >= 1000 ops/s)" && echo "$bc1" | has -x "within budget: BUD-1 4.2 ms (limit <= 5 ms)" && echo "$bc1" | has -x "unmeasured: BUD-3" && [ "$bcr2" = 0 ] && ! echo "$bc2" | has "BUD-2"'
+check "budget-check fails a named budget the benchmark did not measure, and a measure in another unit" '[ "$bcr3" = 1 ] && echo "$bc3" | has -x "unmeasured: BUD-3" && [ "$bcr4" = 1 ] && echo "$bc4" | has -x "unit mismatch: BUD-1 measured in s, limit in ms"'
+check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REPO_COMMANDS=\"\(.*\)\"$/\1/p" "$RUN") " in *" bench "*) true;; *) false;; esac'
+(cd "$sy" && bash "$RUN" finish "done" >/dev/null 2>&1)
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

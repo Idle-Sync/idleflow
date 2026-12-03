@@ -17,6 +17,7 @@ Inputs (paths are given in your prompt):
 - When project docs are on: `prd.md`, `progress.md`, `index.md`, at the paths in your prompt. Your prompt says whether `prd.md` is `written` or still the `template` R2 copied; `greenfield` never decides it.
   - `template` or `written`: read and follow `<plugin root>/procedures/planner-project-docs.md` now.
   - No task may own these three files or `.idleflow/conventions.md`.
+- When your prompt gives `System: <folder>`, read and follow `<plugin root>/procedures/planner-system.md` now.
 - Size classification and config values (limits, max implementers).
 - On a revision call: the `debate/round-*.md` files when there was a debate, and `decisions.md`: the human's decisions and those made for a human not present.
 

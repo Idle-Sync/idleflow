@@ -48,14 +48,16 @@ Run **R1** (readability mode, ignore file, commit subjects) for whatever is unan
 
 A repo with its own process keeps it; idleflow adapts.
 
-1. Add any of the sections "Talking to the human", "Records" and "Repo fit" that `.idleflow/conventions.md` lacks, copied from `templates/conventions.md` with their defaults. Existing lines stay.
+1. Add any of the sections "Talking to the human", "Records", "Repo fit" and "System track" that `.idleflow/conventions.md` lacks, copied from `templates/conventions.md` with their defaults. Existing lines stay.
    - When `explain:` is `unset` or missing, ask with AskUserQuestion: **How much should idleflow explain?** **Novice**: everyday words, every term and option explained, a reason with each recommendation, and a deeper answer whenever you ask why; for learning while you build. **Standard (Recommended)**: plain language, as idleflow talks today, without extra explanation. **Expert**: decisions and facts only. Write `novice`, `standard` or `expert` into the `explain:` line under "Talking to the human" (after the `tone:` line when there is none); `/idleflow:customize` changes it later.
    - When `release:` is `unset` or missing, ask: **It has end users or outside callers** (`release: live`: idleflow keeps old links, callers and stored data working across a change) / **Nobody outside the team uses it yet** (`release: unreleased`: changes replace the old thing outright, with no compatibility work). On the second, ask once more: **The team keeps a shared development or staging database** (`kept_data: yes`: schema changes still come with a migration for it) / **Development data can be reset** (`kept_data: no`). Write each answer into its line, adding the template's "Release" section when missing.
    - When `care:` was `unset` or missing before this step copied the template's lines in, ask in one AskUserQuestion which care mode the work runs in (`procedures/modes.md`), as `/idleflow:init` step 5 asks it: **Prototype** (`blitz`), **MVP (Recommended)** (`mvp`), **Methodical** (`normal`) and **Strict** (`strict`), each with its pros, cons and a time estimate. Scale the estimates from `bash "$RUN" loc` and the open work: open issues (`gh issue list --state open --limit 500 --json number` when `gh` is installed and the repo is on GitHub) and open boxes under "Milestones" in `progress.md` when it exists. Write the answer into the `care:` line under "Repo fit". No human present: `mvp`.
+   - When `track:` was missing before this step copied the template's lines in: when `context.md` settles it, take that track and say it in one line; otherwise ask once: **App (Recommended)**: a product whose users are people, built feature by feature. **System**: an engine, library, runtime, database layer, protocol or infrastructure whose users are programs and developers; adds a system design, invariants, performance budgets, a stability policy, a threat model, a decision log and a licence. Mark **System** Recommended instead when `context.md` leans to one of those. On system, replace the `track:` line with `track: system`; on app, change nothing. No human present: `app`.
 2. `bash "$RUN" detect` prints `suggest <key>: <value> — <evidence>` per setting to change. Ask with AskUserQuestion, `multiSelect: true`, at most four per question (more calls if needed): label = what the setting does in plain words (its meaning and options are in `${CLAUDE_PLUGIN_ROOT}/procedures/conventions-guide.md` under the setting's heading), key in parentheses; description = the value and the evidence. Selected means apply. When `index_rewrite: no` was just chosen, run `detect` again.
 3. Commands:
    - a suggested `gate` or `preview`: confirm its exact text in the question (the human may type another); for `preview`, also ask its address (`preview_url`);
    - whenever a `preview` is set, suggested or in conventions, and `preview_in:` is unanswered, ask: **From any checkout** (`preview_in: worktree`; each task's worktree is previewed) / **Only from the main checkout** (`preview_in: main`, for a stack whose running services use the main checkout's files; screens are checked after the merge);
+   - under `track: system`, when `bench:` is `unset` and the repo has a benchmark suite: confirm the exact command that runs it and prints one `BUD-<n> <number> <unit>` line per budget (the human may type another), or **No suite yet** (stays `unset`; the suite is proposed in step 3);
    - when a gate is set or suggested, ask about `worktree_setup`: **A fresh checkout runs the gate as it is** / **It needs a setup command first** (free text: the command; `$MAIN` is the main checkout, `$WORKTREE` the new one), the suggested command first when there is one. Implementers and reviewers must never borrow the main checkout's environment.
 4. Write each answer into its line in conventions (replace the line; never a second line for the same key), except `generated_docs`, which names a file to add blocks to. For a yes to it:
    - add the file to the `generated_docs:` line only when that line lists files;
@@ -63,7 +65,7 @@ A repo with its own process keeps it; idleflow adapts.
    - then `bash "$RUN" docs` and describe each `(describe)` entry in one line.
 
    For a declined key, append `- declined: <key> -> <value> (setup, <date>)` to `.idleflow/suggestions.md`.
-5. After the step 6 snapshot commits conventions, run `bash "$RUN" approve <key>` (`gate`, `gate_quick`, `worktree_setup`, `preview`, `services`, `services_start`, `code_map_query`, `code_map_status`, `component_add`) for each command the human chose or typed in this session. Commands they did not see stay unapproved.
+5. After the step 6 snapshot commits conventions, run `bash "$RUN" approve <key>` (`gate`, `gate_quick`, `worktree_setup`, `preview`, `services`, `services_start`, `code_map_query`, `code_map_status`, `component_add`, `bench`) for each command the human chose or typed in this session. Commands they did not see stay unapproved.
 
 ## 3. The stack it already has
 
@@ -71,7 +73,13 @@ When "Stack decisions" in conventions is empty: spawn `idleflow:stack-advisor` i
 
 If the scan reports gaps, ask once: **Research the gaps now** (R3 steps 2–6) / **Not now** (list the gaps in `progress.md` "Next" when docs are on). Never propose a new stack in place of an existing one; a proposal fills a gap, or replaces a tool only when the scan cites a problem with it.
 
+Under `track: system`, also R3's **System track** proposals, whatever "Stack decisions" holds.
+
 Skip **R4**.
+
+## 3b. System track
+
+Under `track: system`, read `${CLAUDE_PLUGIN_ROOT}/procedures/system-track.md` and follow it: the six docs at the depth `care:` sets, written from `context.md` and the code first, the licence, the docs and agent-experience proposals. Docs already in the system folder (`bash "$RUN" path system`) are filled only where still the template.
 
 ## 4. Tooling
 
@@ -105,7 +113,7 @@ Run **R6** (snapshot). Then the approvals from step 2b.5.
 
 **Plugin gaps** as in `commands/feature.md` step 9 (`procedures/feature-9-retro.md`), then `bash "$RUN" finish done`.
 
-Final message, nothing more: one line each for readability mode, care mode, docs (and where lessons live), the design system file when step 5b wrote it and what the human chose (kept, proposed or mixed, and the `/idleflow:feature .idleflow/design-streamline.md` command when there is one), stack recorded, tooling installed (and the restart it needs, if any); the commit; `Next: /idleflow:feature "<the first item from prd.md or progress.md Next, or: describe the change>"`. Then ask: **Start a feature now** / **End the session** (read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; this answer is its yes) / **Stop here**.
+Final message, nothing more: one line each for readability mode, care mode, the track (and under `track: system` the system docs written, the licence and the CI pieces accepted), docs (and where lessons live), the design system file when step 5b wrote it and what the human chose (kept, proposed or mixed, and the `/idleflow:feature .idleflow/design-streamline.md` command when there is one), stack recorded, tooling installed (and the restart it needs, if any); the commit; `Next: /idleflow:feature "<the first item from prd.md or progress.md Next, or: describe the change>"`. Then ask: **Start a feature now** / **End the session** (read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; this answer is its yes) / **Stop here**.
 
 ## Rules you never break
 
