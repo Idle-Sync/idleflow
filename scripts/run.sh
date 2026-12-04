@@ -5922,7 +5922,7 @@ Task: $tid")
         ;;
       split-off)
         what="${1:-}"; how="${2:-}"
-        [ -n "$what" ] && [ -n "$how" ] || { echo "usage: run.sh scope split-off <the new parts> <the command that builds them>" >&2; exit 2; }
+        if [ -z "$what" ] || [ -z "$how" ]; then echo "usage: run.sh scope split-off <the new parts> <the command that builds them>" >&2; exit 2; fi
         k="$(sget scope_split_offs)"; k=$(( ${k:-0} + 1 )); sset scope_split_offs "$k"
         history_put "$rid" "- scope split off $k:" "- scope split off $k: $(history_text "$what"); to build later: $(history_text "$how")"
         echo "scope: split off, kept in the work history: $what"
