@@ -2119,13 +2119,14 @@ history_bad_line() { # history_bad_line <task id> <label> <what was wrong> [<com
 # growth of a run, and of a milestone's boxes across runs, can be seen and learnt from.
 scope_now() { # "<tasks> <lines> <minutes>" of the active plan's ## Tasks
   local t n=0 l=0 m=0 v
-  for t in $(awk '/^## Tasks/ { f = 1; next } /^## / { f = 0 } f && /^### / { id = $2; sub(/:$/, "", id); print id }' "$ACTIVE/plan.md" 2>/dev/null); do
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
     n=$((n + 1))
     v="$(plan_field "$t" estimate_lines)"; v="${v%%[[:space:]#]*}"
     [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_lines '$v', not a whole number; counted as 0" >&2; v=0; }; l=$((l + 10#$v))
     v="$(plan_field "$t" estimate_minutes)"; v="${v%%[[:space:]#]*}"
     [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_minutes '$v', not a whole number; counted as 0" >&2; v=0; }; m=$((m + 10#$v))
-  done
+  done < <(awk '/^## Tasks/ { f = 1; next } /^## / { f = 0 } f && /^### / { id = $2; sub(/:$/, "", id); print id }' "$ACTIVE/plan.md" 2>/dev/null)
   echo "$n $l $m"
 }
 signed() { if [ "$1" -ge 0 ]; then echo "+$1"; else echo "$1"; fi; }

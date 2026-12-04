@@ -2953,7 +2953,7 @@ check "scope history gives each run's growth after agreement, from the plan as i
 same="$(cd "$sc" && bash "$RUN" scope change --by run "nothing really" 2>&1)"; samerc=$?
 sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32
 spl="$(cd "$sc" && bash "$RUN" scope change --by agent --split "the gate split T1" 2>&1)"; splrc=$?
-sx=""; for k in 1 2 3; do sx="$sx T6s$k:0:0"; sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32 $sx; spk="$(cd "$sc" && bash "$RUN" scope change --by agent --split "split $k" 2>&1)"; spkrc=$?; done
+sx=(); for k in 1 2 3; do sx+=("T6s$k:0:0"); sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32 "${sx[@]}"; spk="$(cd "$sc" && bash "$RUN" scope change --by agent --split "split $k" 2>&1)"; spkrc=$?; done
 sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32
 (cd "$sc" && bash "$RUN" scope change --by agent --split "joined back" >/dev/null 2>&1)
 check "splits are recorded but never count toward SCOPE_CHANGES" '[ "$spkrc" = 0 ] && echo "$spk" | has "0 changes since agreed)"'
