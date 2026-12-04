@@ -2961,6 +2961,9 @@ so="$(cd "$sc" && bash "$RUN" scope split-off "a CSV export — human" "/idleflo
 check "a split-off part is kept in the work history, and scope show lists it" 'echo "$so" | has -x "scope: split off, kept in the work history: a CSV export — human" && (cd "$sc" && bash "$RUN" scope show) | has -x -- "- scope split off 1: a CSV export — human; to build later: /idleflow:feature \"a CSV export\""'
 check "a revision that changes nothing is not a change, and a split adds no task growth" '[ "$samerc" = 0 ] && echo "$same" | has "^scope: unchanged" && [ "$splrc" = 0 ] && echo "$spl" | has ", +0% tasks, 0 changes since agreed)" && grep -q -- "- scope change [0-9]*: the gate split T1; by agent (a split);" "$sch"'
 (cd "$sc" && bash "$RUN" scope change "no who" >/dev/null 2>&1); brc1=$?; (cd "$sc" && bash "$RUN" scope settle maybe >/dev/null 2>&1); brc2=$?
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:65; (cd "$sc" && bash "$RUN" scope settle accept >/dev/null 2>&1)
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:103; e1="$(cd "$sc" && bash "$RUN" scope change --by human "just past" 2>&1)"; e1rc=$?
+check "a growth just past the share flags, though its rounded percent equals it" '[ "$e1rc" = 3 ] && echo "$e1" | has "(+25% minutes"'
 check "scope change needs who asked, and settle one of its three answers" '[ "$brc1" = 2 ] && [ "$brc2" = 2 ]'
 sw_set quiet
 sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32 T7:500:300
