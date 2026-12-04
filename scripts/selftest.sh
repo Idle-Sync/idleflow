@@ -2916,5 +2916,22 @@ check "doctor reads trim.tsv as data, never as code, and a leading zero as decim
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
 
+echo "--- purpose: what idleflow is set up for, and nothing of idleflow's in a repo it is only visiting"
+pu="$SUITE_ROOT-tmp/purpose repo"; mkdir -p "$pu" && (cd "$pu" && git init -q && printf 'x\n' > a.txt && git add -A && commit -q -m base)
+pux="$(git -C "$pu" rev-parse --git-common-dir)"; case "$pux" in /*|?:*) ;; *) pux="$pu/$pux";; esac; pux="$pux/info/exclude"
+pu0="$(cd "$pu" && bash "$RUN" purpose)"
+puo="$(cd "$pu" && bash "$RUN" purpose set oneoff 2>&1)"; puo2="$(cd "$pu" && bash "$RUN" purpose set oneoff 2>&1)"
+mkdir -p "$pu/.idleflow/runs" && printf 'note\n' > "$pu/.idleflow/runs/x.md"; (cd "$pu" && bash "$RUN" ignore .idleflow/runs/ >/dev/null 2>&1)
+check "a repo with no setup has no purpose, and a one-off purpose keeps all of .idleflow/ out of git, once" '[ "$pu0" = unset ] && [ "$(cd "$pu" && bash "$RUN" purpose)" = oneoff ] && echo "$puo" | has "^purpose: oneoff; .idleflow/ stays out of git" && [ "$(grep -cxF "/.idleflow/" "$pux")" = 1 ] && [ -z "$(git -C "$pu" status --porcelain --untracked-files=all)" ]'
+check "under a local purpose idleflow ignore rules never go to .gitignore, whatever the conventions say" 'printf "ignore_in: gitignore\n" > "$pu/.idleflow/conventions.md" && (cd "$pu" && bash "$RUN" ignore .idleflow/x/ >/dev/null 2>&1) && [ ! -e "$pu/.gitignore" ] && grep -qxF ".idleflow/x/" "$pux"'
+rm -f "$pu/.idleflow/conventions.md"; pud="$(cd "$pu" && IDLEFLOW_NO_UPDATE_CHECK=1 bash "$RUN" doctor 2>&1)"
+check "doctor finds nothing to fix in a repo idleflow only visits" 'echo "$pud" | has "^ok conventions: purpose oneoff: no setup" && ! echo "$pud" | has "^warn lessons\|^fail conventions\|^suggest care: no care"'
+printf "ignore_in: gitignore\n" > "$pu/.idleflow/conventions.md"; pus="$(cd "$pu" && IDLEFLOW_NO_UPDATE_CHECK=1 bash "$RUN" doctor 2>&1)"
+check "under a local purpose, conventions kept off git are as meant" 'echo "$pus" | has -x "ok shared: .idleflow/conventions.md stays on this machine (purpose oneoff)"'
+put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
+check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
+(cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"
+check "purpose set refuses an unknown purpose, and an unknown stored value reads as unset" '[ "$purc" = 2 ] && [ "$(cd "$pu" && bash "$RUN" purpose)" = unset ]'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

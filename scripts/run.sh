@@ -2145,10 +2145,17 @@ history_task_line() { # history_task_line <task id> (right after its merge commi
     "$tid" "$title" "$model" "$sha" "$n" "$([ "$n" = 1 ] || echo s)" "${shown:-none}" "$more" "${reviews:-none}"
 }
 
+# What idleflow is set up for in this repo, kept in .idleflow/purpose: solo (one person on a repo others
+# own), team (shared through git), own (the person's own project), oneoff (fixes only, no setup). solo
+# and oneoff keep all of .idleflow/ out of git through the clone's exclude file, so nothing of idleflow's
+# reaches the repo; unset until a first run or /idleflow:setup decides.
+purpose_value() { local v=""; [ -f "$IDLE/purpose" ] && v="$(head -1 "$IDLE/purpose" | tr -d '\r' | sed 's/ *$//')"; case "$v" in solo|team|own|oneoff) echo "$v";; *) echo unset;; esac; }
+purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1;; esac; }
+
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
-# so nothing about the tooling reaches a committed file unasked.
+# so nothing about the tooling reaches a committed file unasked; never under a local purpose.
 ignore_file() {
-  if grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
+  if ! purpose_local && grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
     echo "$REPO/.gitignore"
   else
     exclude_file
@@ -5488,7 +5495,11 @@ Task: $tid")
       else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
     fi
 
-    if [ ! -f "$CONVENTIONS" ]; then
+    # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check
+    unset_ok=""; if [ ! -f "$CONVENTIONS" ] && purpose_local; then unset_ok=1; fi
+    if [ -n "$unset_ok" ]; then
+      check_line ok conventions "purpose $(purpose_value): no setup, nothing of idleflow's is committed; /idleflow:setup sets it up"
+    elif [ ! -f "$CONVENTIONS" ]; then
       check_line fail conventions ".idleflow/conventions.md is missing" "/idleflow:setup"
     else
       missing=()
@@ -5501,7 +5512,8 @@ Task: $tid")
     fi
 
     lessons="$(lessons_path)"; lessons_rel="${lessons#"$REPO"/}"
-    if [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
+    if [ ! -f "$lessons" ] && [ -n "$unset_ok" ]; then :
+    elif [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
     elif [ "$lessons_rel" = docs/lessons.md ] && [ -f "$IDLE/lessons.md" ]; then check_line warn lessons "two lessons files: docs/lessons.md (in use) and .idleflow/lessons.md" "merge .idleflow/lessons.md into docs/lessons.md, then git rm .idleflow/lessons.md"
     else check_line ok lessons "$lessons_rel"; fi
     if [ -f "$lessons" ]; then
@@ -5520,7 +5532,7 @@ Task: $tid")
 
     # the care in force, the runs recorded under each care, and a promotion owed by the runs built below it
     care_now="$(care_conventions 2>/dev/null)"
-    case "$(conventions_value care)" in ""|unset)
+    case "$unset_ok$(conventions_value care)" in ""|unset)
       check_line suggest care "no care: line, so runs use $CARE_DEFAULT (before this version: normal)" "set care: in .idleflow/conventions.md or run /idleflow:setup";;
     esac
     care_rows_now="$(care_rows)"
@@ -5533,7 +5545,8 @@ Task: $tid")
 
     for f in .idleflow/conventions.md "$lessons_rel"; do
       [ -f "$REPO/$f" ] || continue
-      if "${G[@]}" check-ignore -q --no-index -- "$f"; then check_line warn shared "$f is ignored, so the team never sees it" "remove the rule that ignores it"
+      if "${G[@]}" check-ignore -q --no-index -- "$f" && purpose_local; then check_line ok shared "$f stays on this machine (purpose $(purpose_value))"
+      elif "${G[@]}" check-ignore -q --no-index -- "$f"; then check_line warn shared "$f is ignored, so the team never sees it" "remove the rule that ignores it"
       elif ! "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then check_line warn shared "$f is not committed yet" "run.sh snapshot"
       else check_line ok shared "$f is committed"; fi
     done
@@ -5789,6 +5802,32 @@ Task: $tid")
       printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%d)" "$pw" "$dw" "${cl:-0}" >> "$IDLE/trim.tsv"
       echo "recorded in $(native_path "$IDLE/trim.tsv")"
     fi
+    ;;
+  purpose)
+    # get: solo | team | own | oneoff | unset. set <purpose>: kept in .idleflow/purpose; solo and oneoff
+    # put /.idleflow/ in the clone's exclude file, team and own take that line out again and list what
+    # of .idleflow/ git would then see, for the caller to show before it commits anything.
+    case "${1:-get}" in
+      get) purpose_value;;
+      set)
+        p="${2:-}"; case "$p" in solo|team|own|oneoff) ;; *) echo "usage: run.sh purpose set <solo|team|own|oneoff>" >&2; exit 2;; esac
+        mkdir -p "$IDLE"; x="$(exclude_file)"
+        if [ "$p" = solo ] || [ "$p" = oneoff ]; then
+          add_ignore "$x" "/.idleflow/"
+          echo "$p" > "$IDLE/purpose"
+          echo "purpose: $p; .idleflow/ stays out of git (in $(native_path "$x"))"
+        else
+          if [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "/.idleflow/" >/dev/null; then
+            { tr -d '\r' < "$x" | grep -vxF -- "/.idleflow/" || true; } > "$x.$$.tmp" && mv "$x.$$.tmp" "$x"
+          fi
+          echo "$p" > "$IDLE/purpose"
+          echo "purpose: $p"
+          # what of .idleflow/ git now sees: shown to the human before anything of it is committed
+          "${G[@]}" status --porcelain --untracked-files=all -- .idleflow 2>/dev/null | sed 's/^.. /would be committed: /'
+        fi
+        ;;
+      *) echo "usage: run.sh purpose [get | set <solo|team|own|oneoff>]" >&2; exit 2;;
+    esac
     ;;
   conf)
     for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
