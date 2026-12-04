@@ -831,7 +831,7 @@ union_merge_targets() {
 # idleflow's merge rules go where its ignore rules go (ignore_in): the committed .gitattributes,
 # or .git/info/attributes when nothing about idleflow may appear in a committed file.
 attributes_file() {
-  if grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
+  if ! purpose_local && grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
     echo "$REPO/.gitattributes"
   else
     local f; f="$(exclude_file)"; echo "${f%/exclude}/attributes"
@@ -1285,9 +1285,12 @@ checkout_of() { # checkout_of <absolute physical path>
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
 REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation component_add"
+# Under a local purpose (solo, oneoff) the conventions are never committed: they are this person's own
+# file, kept out of git, so the file in the checkout is read; approval still pins the exact text.
 repo_command() { # the committed value of a command key, empty when unset
   local v
-  v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
+  if purpose_local; then v="$({ cat "$CONVENTIONS" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
+  else v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"; fi
   case "$v" in unset|none) v="";; esac
   echo "$v"
 }
@@ -3823,6 +3826,8 @@ Task: $tid")
     # Commit them so worktrees (branched from HEAD) see them. Only these paths are committed,
     # never other staged work; ignored paths (a docs/ kept local) are skipped, never forced.
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
+    # a repo idleflow only visits gets no commit of idleflow's, whatever is changed in the checkout
+    if purpose_local; then echo "snapshot: purpose $(purpose_value), nothing of idleflow's is committed"; exit 0; fi
     paths=()
     ensure_union_merge
     for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
