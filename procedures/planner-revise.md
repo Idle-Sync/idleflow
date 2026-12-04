@@ -8,8 +8,9 @@ When your prompt gives `decisions.md`, every line in it is decided. Never overru
 - `Q<n>:` answers that open question: apply it everywhere the plan depends on it (the Goal, every task's acceptance, notes and levers, "Not doing", "Verification after merge"), then rewrite the question as `- Q<n>: answered — <answer>`. A `default` answer keeps what the plan assumed.
 - `[AUTOMATED DECISIONS TAKEN BY AGENT]` tags a decision made for a human not present: its line `- [AUTOMATED DECISIONS TAKEN BY AGENT] <id>: <answer>` reads as `<id>: <answer>`; the `reason:` and `skipped:` lines under it are its record, not decisions.
 - `B<n>:` is a change the human asked for after reading the brief, each one its own change, never replacing an earlier one. Apply it like an answered question; when the code or the evidence contradicts it, plan what the human asked and say why under "Open questions for the human".
+- `S<n>: take out of the plan: <parts>; merged: <task ids>` is a scope answer: remove the tasks and acceptance criteria that serve only those parts, and re-estimate each task that loses some. A task the line names as merged stays as it is. Add what was taken out to "Not doing".
 - A debate item (`C<n>`, `R<n>`) is applied as written and recorded as `accepted — <what changed> (human decision)` or `rejected — <why the plan keeps it> (human decision)`. You adjudicate only the debate points the file does not list.
-- An entry whose subject is not an id (`Q<n>`, `B<n>`, `C<n>`, `R<n>`, `<task-id> cause`) records a choice the run made, not one for you to apply.
+- An entry whose subject is not an id (`Q<n>`, `B<n>`, `S<n>`, `C<n>`, `R<n>`, `<task-id> cause`) records a choice the run made, not one for you to apply.
 - A revision with only `decisions.md` changes only what those decisions touch.
 - A decision or debate point that changes what `design.md` specifies is the designer's to write into the spec after your revision: apply it to the tasks that depend on it, and never restate a design rule in the plan in place of the spec.
 

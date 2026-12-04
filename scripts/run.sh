@@ -2114,6 +2114,30 @@ history_bad_line() { # history_bad_line <task id> <label> <what was wrong> [<com
   printf -- '- %s %s: %s; model %s; at %s' "$tid" "$2" "$(history_text "$3")" "$model" "${sha:+${sha:0:12} on branch idleflow/$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null)/$tid}"
   [ -n "$sha" ] || printf 'no commit'
 }
+# The agreed scope of a run: its tasks and their estimated lines and minutes, frozen when the plan is
+# agreed (`scope freeze`). Each later change is recorded in the work history with what it added, so the
+# growth of a run, and of a milestone's boxes across runs, can be seen and learnt from.
+scope_now() { # "<tasks> <lines> <minutes>" of the active plan's ## Tasks
+  local t n=0 l=0 m=0 v
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    n=$((n + 1))
+    v="$(plan_field "$t" estimate_lines)"; v="${v%%[[:space:]#]*}"
+    [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_lines '$v', not a whole number; counted as 0" >&2; v=0; }; l=$((l + 10#$v))
+    v="$(plan_field "$t" estimate_minutes)"; v="${v%%[[:space:]#]*}"
+    [[ "$v" =~ ^[0-9]+$ ]] || { echo "scope: $t has estimate_minutes '$v', not a whole number; counted as 0" >&2; v=0; }; m=$((m + 10#$v))
+  done < <(awk '/^## Tasks/ { f = 1; next } /^## / { f = 0 } f && /^### / { id = $2; sub(/:$/, "", id); print id }' "$ACTIVE/plan.md" 2>/dev/null)
+  echo "$n $l $m"
+}
+signed() { if [ "$1" -ge 0 ]; then echo "+$1"; else echo "$1"; fi; }
+# growth in percent of <now> over <then>, 0 when <then> is 0
+grown_pct() { if [ "$2" -gt 0 ]; then echo $(( ($1 - $2) * 100 / $2 )); else echo 0; fi; }
+# 0 when <now> grew by more than <pct> percent of <base> (exactly, not the rounded percent)
+past_pct() { [ "$2" -gt 0 ] && [ $(( ($1 - $2) * 100 )) -gt $(( $3 * $2 )) ]; }
+# the boxes of a milestone in the progress file: its heading names it, its boxes follow until the next heading
+milestone_boxes() { # milestone_boxes <name>
+  NAME="$1" awk 'index($0, "#") == 1 { h = $0; sub(/^#+[[:space:]]*/, "", h); nx = substr(h, length(ENVIRON["NAME"]) + 1, 1); f = (index(h, ENVIRON["NAME"]) == 1 && nx !~ /[A-Za-z0-9]/); next } f && /^[[:space:]]*- \[[ xX]\]/ { n++ } END { print n + 0 }' "$REPO/$(progress_rel)" 2>/dev/null || echo 0
+}
 # the first findings of a task's rejecting reviews, as one short text
 history_findings() { # history_findings <task id> <kinds>
   local k f out=""
@@ -5790,8 +5814,130 @@ Task: $tid")
       echo "recorded in $(native_path "$IDLE/trim.tsv")"
     fi
     ;;
+  scope)
+    # freeze | change --by <human|agent|run> [--split] <what> | settle <accept|split|cut> | show |
+    # history [<n>] | milestone <name> [--freeze | --show | --settle <answer>]. scope_warning in conventions: flag (exit 3 past the threshold), quiet
+    # (recorded and reported, never stops), off (nothing kept).
+    sub="${1:-show}"; [ "$#" -gt 0 ] && shift
+    sw="$(conventions_value scope_warning)"; case "$sw" in flag|quiet|off) ;; *) sw=flag;; esac
+    pct="${SCOPE_GROWTH_PCT:-25}"; maxc="${SCOPE_CHANGES:-3}"
+    if [ "$sub" = history ]; then
+      # each run's growth after its plan was agreed, newest last: the planner weighs its estimates by it
+      n="${1:-10}"; [[ "$n" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "scope history: <n> is a count of runs" >&2; exit 2; }
+      [ -f "$(history_file)" ] || exit 0
+      awk '/^## / { rid = $2 } index($0, "- scope now: ") == 1 { line[rid] = $0; if (!(rid in seen)) { seen[rid] = 1; order[++k] = rid } }
+        END { for (i = 1; i <= k; i++) { r = order[i]; s = line[r]; sub(/^- scope now: /, "", s); print r ": " s } }' "$(history_file)" | tail -n "$n"
+      exit 0
+    fi
+    if [ "$sub" = milestone ]; then
+      name="${1:?usage: run.sh scope milestone <name> [--freeze | --show | --settle <accept|split|cut>]}"; mode="${2:-}"; [ "$sw" != off ] || exit 0
+      case "$mode" in ""|--freeze|--show) ;; --settle) case "${3:-}" in accept|split|cut) ;; *) echo "usage: run.sh scope milestone <name> --settle <accept|split|cut>" >&2; exit 2;; esac;; *) echo "usage: run.sh scope milestone <name> [--freeze | --show | --settle <accept|split|cut>]" >&2; exit 2;; esac
+      [ -f "$REPO/$(progress_rel)" ] || { echo "scope milestone: no progress file at $(progress_rel)" >&2; exit 1; }
+      slug="milestone-$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')"
+      now="$(milestone_boxes "$name")"; [ "$now" -gt 0 ] || { echo "scope milestone: no boxes under a heading starting with '$name' in $(progress_rel)" >&2; exit 1; }
+      hf="$(history_file)"
+      # the boxes agreed last (frozen, or settled after a flag), and the changes counted since then
+      read -r frozen base c < <(awk -v r="$slug" '/^## / { f = ($2 == r); next } !f { next }
+        /^- boxes frozen: / { fr = $4; b = $4; c = 0 } /^- boxes settled [0-9]+: / { for (i = 1; i <= NF; i++) if ($i == "at" && $(i+1) ~ /^[0-9]+$/) b = $(i+1); c = 0 }
+        /^- boxes change [0-9]+: / { c++ } END { print (fr == "" ? "-" : fr), (b == "" ? "-" : b), c + 0 }' "$hf" 2>/dev/null || echo "- - 0")
+      [ "$frozen" = - ] && frozen=""
+      if [ -z "$frozen" ]; then
+        if [ "$mode" = --show ]; then echo "scope: milestone $name not frozen yet ($now boxes)"; exit 0; fi
+        history_put "$slug" "- boxes frozen:" "- boxes frozen: $now boxes of $(history_text "$name"), $(date -u +%Y-%m-%dT%H:%M:%SZ)"; history_commit "$slug" || true
+        echo "scope milestone: $name frozen at $now boxes"; exit 0
+      fi
+      [ "$mode" != --freeze ] || { echo "scope milestone: $name is frozen at $frozen boxes"; exit 0; }
+      if [ "$mode" = --settle ]; then
+        k="$(awk -v r="$slug" '/^## / { f = ($2 == r) } f && /^- boxes settled [0-9]+: / { n++ } END { print n + 0 }' "$hf")"; k=$((k + 1))
+        history_put "$slug" "- boxes settled $k:" "- boxes settled $k: ${3}; agreed again at $now boxes, $(date -u +%Y-%m-%dT%H:%M:%SZ)"; history_commit "$slug" || true
+        echo "scope milestone: $name settled (${3}), agreed again at $now boxes"; exit 0
+      fi
+      last="$(awk -v r="$slug" '/^## / { f = ($2 == r); next } !f { next } /^- boxes frozen: / { v = $4; next } /^- boxes (change|settled) [0-9]+: / { for (i = 1; i <= NF; i++) if (($i == "boxes" || $i == "at") && $(i+1) ~ /^[0-9]+$/) v = $(i+1) } END { print v + 0 }' "$hf")"
+      if [ "$now" != "$last" ] && [ "$mode" != --show ]; then
+        tc="$(awk -v r="$slug" '/^## / { f = ($2 == r) } f && /^- boxes change [0-9]+: / { n++ } END { print n + 0 }' "$hf")"
+        c=$((c + 1)); history_put "$slug" "- boxes change $((tc + 1)):" "- boxes change $((tc + 1)): now boxes $now ($(signed $((now - last))) since the last count), $(date -u +%Y-%m-%dT%H:%M:%SZ)"; history_commit "$slug" || true
+      fi
+      g="$(grown_pct "$now" "$base")"
+      line="milestone $name: $now boxes, $base when agreed ($(signed "$g")%), $c changes"
+      [ "$base" = "$frozen" ] || line="$line; $frozen when first frozen"
+      if past_pct "$now" "$base" "$pct" || [ "$c" -ge "$maxc" ]; then
+        echo "scope: grew past SCOPE_GROWTH_PCT=$pct or SCOPE_CHANGES=$maxc: $line"
+        [ "$sw" = flag ] && [ "$mode" != --show ] && exit 3; exit 0
+      fi
+      echo "scope: $line"; exit 0
+    fi
+    rid="$(active_id)"; j="$ACTIVE/run.json"
+    sget() { local v; v="$(idleflow_rt get "$j" "$1" 2>/dev/null || true)"; case "$v" in ""|null) echo "";; *) echo "$v";; esac; }
+    sset() { idleflow_rt set "$j" "$1" "$2"; }
+    if [ "$sw" = off ]; then [ "$sub" = show ] && echo "scope: not kept (scope_warning: off)"; exit 0; fi
+    case "$sub" in
+      freeze)
+        if [ -n "$(sget scope_tasks0)" ]; then echo "scope: frozen at $(sget scope_tasks0) tasks, $(sget scope_lines0) lines, $(sget scope_minutes0) minutes"; exit 0; fi
+        read -r n l m < <(scope_now)
+        [ "$n" -gt 0 ] || { echo "scope freeze: plan.md has no task under ## Tasks" >&2; exit 1; }
+        sset scope_tasks0 "$n"; sset scope_tasks "$n"; sset scope_tasks_orig "$n"
+        sset scope_lines0 "$l"; sset scope_lines "$l"; sset scope_lines_orig "$l"
+        sset scope_minutes0 "$m"; sset scope_minutes "$m"; sset scope_minutes_orig "$m"
+        sset scope_changes 0
+        history_put "$rid" "- scope frozen:" "- scope frozen: $n tasks, $l lines, $m minutes"
+        history_put "$rid" "- scope now:" "- scope now: $n tasks, $l lines, $m minutes; +0% minutes, +0% tasks since frozen; 0 changes"
+        echo "scope: frozen at $n tasks, $l lines, $m minutes"
+        ;;
+      change)
+        by=""; split=""
+        while [ "$#" -gt 0 ]; do case "$1" in --by) by="${2:-}"; shift 2 || shift;; --split) split=1; shift;; *) break;; esac; done
+        case "$by" in human|agent|run) ;; *) echo "usage: run.sh scope change --by <human|agent|run> <what changed>" >&2; exit 2;; esac
+        what="${1:-}"; [ -n "$what" ] || { echo "usage: run.sh scope change --by <human|agent|run> <what changed>" >&2; exit 2; }
+        [ -n "$(sget scope_tasks0)" ] || { echo "scope change: the scope is not frozen yet; run.sh scope freeze once the plan is agreed" >&2; exit 1; }
+        read -r n l m < <(scope_now)
+        pn="$(sget scope_tasks)"; pl="$(sget scope_lines)"; pm="$(sget scope_minutes)"
+        if [ "$n" = "$pn" ] && [ "$l" = "$pl" ] && [ "$m" = "$pm" ]; then echo "scope: unchanged ($n tasks, $l lines, $m minutes); nothing recorded"; exit 0; fi
+        # a split shares out work already agreed: its new tasks are not growth, its lines and minutes are
+        if [ -n "$split" ] && [ "$n" -gt "$pn" ]; then
+          sset scope_tasks0 $(( $(sget scope_tasks0) + n - pn )); sset scope_tasks_orig $(( $(sget scope_tasks_orig) + n - pn ))
+        fi
+        c="$(sget scope_changes)"; c=${c:-0}; [ -n "$split" ] || { c=$((c + 1)); sset scope_changes "$c"; }
+        sset scope_tasks "$n"; sset scope_lines "$l"; sset scope_minutes "$m"
+        tc="$(sget scope_total_changes)"; tc=$(( ${tc:-0} + 1 )); sset scope_total_changes "$tc"
+        history_put "$rid" "- scope change $tc:" "- scope change $tc: $(history_text "$what"); by $by${split:+ (a split)}; $(signed $((n - pn))) tasks, $(signed $((l - pl))) lines, $(signed $((m - pm))) minutes"
+        om="$(sget scope_minutes_orig)"; ot="$(sget scope_tasks_orig)"
+        history_put "$rid" "- scope now:" "- scope now: $n tasks, $l lines, $m minutes; $(signed "$(grown_pct "$m" "$om")")% minutes, $(signed "$(grown_pct "$n" "$ot")")% tasks since frozen; $tc changes"
+        gm="$(grown_pct "$m" "$(sget scope_minutes0)")"; gt="$(grown_pct "$n" "$(sget scope_tasks0)")"
+        if past_pct "$m" "$(sget scope_minutes0)" "$pct" || past_pct "$n" "$(sget scope_tasks0)" "$pct" || [ "$c" -ge "$maxc" ]; then
+          echo "scope: grew past SCOPE_GROWTH_PCT=$pct or SCOPE_CHANGES=$maxc since it was agreed ($(signed "$gm")% minutes, $(signed "$gt")% tasks, $c changes); run.sh scope show gives the evidence"
+          [ "$sw" = flag ] && exit 3; exit 0
+        fi
+        echo "scope: $n tasks, $l lines, $m minutes ($(signed "$gm")% minutes, $(signed "$gt")% tasks, $c changes since agreed)"
+        ;;
+      settle)
+        a="${1:-}"; case "$a" in accept|split|cut) ;; *) echo "usage: run.sh scope settle <accept|split|cut>" >&2; exit 2;; esac
+        [ -n "$(sget scope_tasks0)" ] || { echo "scope settle: the scope is not frozen yet" >&2; exit 1; }
+        read -r n l m < <(scope_now)
+        sset scope_tasks0 "$n"; sset scope_lines0 "$l"; sset scope_minutes0 "$m"; sset scope_tasks "$n"; sset scope_lines "$l"; sset scope_minutes "$m"; sset scope_changes 0
+        k="$(sget scope_settled)"; k=$(( ${k:-0} + 1 )); sset scope_settled "$k"
+        history_put "$rid" "- scope settled $k:" "- scope settled $k: $a; agreed again at $n tasks, $l lines, $m minutes"
+        om="$(sget scope_minutes_orig)"; ot="$(sget scope_tasks_orig)"; tc="$(sget scope_total_changes)"
+        history_put "$rid" "- scope now:" "- scope now: $n tasks, $l lines, $m minutes; $(signed "$(grown_pct "$m" "$om")")% minutes, $(signed "$(grown_pct "$n" "$ot")")% tasks since frozen; ${tc:-0} changes"
+        echo "scope: settled ($a), agreed again at $n tasks, $l lines, $m minutes"
+        ;;
+      split-off)
+        what="${1:-}"; how="${2:-}"
+        if [ -z "$what" ] || [ -z "$how" ]; then echo "usage: run.sh scope split-off <the new parts> <the command that builds them>" >&2; exit 2; fi
+        k="$(sget scope_split_offs)"; k=$(( ${k:-0} + 1 )); sset scope_split_offs "$k"
+        history_put "$rid" "- scope split off $k:" "- scope split off $k: $(history_text "$what"); to build later: $(history_text "$how")"
+        echo "scope: split off, kept in the work history: $what"
+        ;;
+      show)
+        [ -n "$(sget scope_tasks0)" ] || { echo "scope: not frozen yet"; exit 0; }
+        echo "scope agreed: $(sget scope_tasks0) tasks, $(sget scope_lines0) lines, $(sget scope_minutes0) minutes"
+        echo "scope now: $(sget scope_tasks) tasks, $(sget scope_lines) lines, $(sget scope_minutes) minutes"
+        awk -v r="$rid" '/^## / { f = ($2 == r) } f && /^- scope (frozen|change [0-9]+|settled [0-9]+|split off [0-9]+): / { print }' "$(history_file)" 2>/dev/null
+        ;;
+      *) echo "usage: run.sh scope [freeze | change --by <human|agent|run> [--split] <what> | settle <accept|split|cut> | split-off <parts> <command> | show | history [<n>] | milestone <name> [--freeze | --show | --settle <accept|split|cut>]]" >&2; exit 2;;
+    esac
+    ;;
   conf)
-    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
+    for v in DIFF_LIMIT DIFF_SLACK MAX_IMPLEMENTERS SIZE_M_IMPLEMENTERS DEBATE_ROUNDS MAX_RETRIES SIZE_S_MAX SIZE_M_MAX SIZE_S_OVERRUN REREVIEW_ALL_LINES QUICK_MAX_LINES QUICK_MAX_FILES LARGE_REPO_LOC STEP_DEBATE STEP_STACK STEP_LIBRARIES STEP_TOOLING STEP_DOC_KEEPER STEP_TEST_DESIGN STEP_MUTATION STEP_DESIGN STEP_DESIGN_OPTIONS STEP_UX SLOW_GATE_SECONDS SERVICES_START_SECONDS PORT_BASE LOCK_WAIT_SECONDS SCOPE_GROWTH_PCT SCOPE_CHANGES CI_EVIDENCE_MINUTES CI_EVIDENCE_TRIES; do
       echo "$v=${!v:-}"
     done
     echo "RUNTIME=$(idleflow_rt_name)"
