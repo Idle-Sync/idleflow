@@ -37,7 +37,7 @@ Pushback applies throughout, as in `procedures/repo-setup.md`.
 
 What idleflow is set up for here, kept in `.idleflow/purpose`. When `bash "$RUN" purpose` prints `unset`, ask with AskUserQuestion:
 
-- **Just me on this repo** (`solo`) — one person using idleflow on a repo others own; nothing of idleflow's is committed and its records stay on this machine.
+- **Just me on this repo** (`solo`) — one human using idleflow on a repo others own; nothing of idleflow's is committed and its records stay on this machine.
 - **The whole team uses it** (`team`) — conventions, lessons and records are committed and shared.
 - **My own project** (`own`) — the full setup, project docs on.
 - **A few fixes for now** (`oneoff`) — no setup; nothing of idleflow's reaches the repo, and setup is left for later.
