@@ -54,6 +54,25 @@ jobs:
           bash --version | head -1
           bash scripts/selftest.sh
 
+  selftest-macos:
+    # what a Mac user has: BSD tools, a file system that ignores case, bash from Homebrew (macOS ships
+    # 3.2 and idleflow needs 4 or newer) and ffmpeg's newest release for the video frames
+    name: selftest (macos)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: bash and ffmpeg from Homebrew
+        run: brew install bash ffmpeg
+      - name: scripts/selftest.sh
+        run: |
+          export PATH="$(brew --prefix)/bin:$PATH"
+          bash --version | head -1
+          bash scripts/selftest.sh
+
   validate:
     name: plugin validate
     runs-on: ubuntu-latest

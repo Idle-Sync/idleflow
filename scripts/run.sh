@@ -439,7 +439,14 @@ market_research_rel() { layout_path market-research; }
 research_rel() { layout_path research; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
-design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
+# the design system file idleflow keeps; when it has none yet, one the project keeps at its root
+# (DESIGN.md or design-system.md), so the choices recorded there are read as choices, not as slop
+design_system_rel() {
+  local p c
+  if [ "$(conventions_value docs)" = yes ]; then p="$(layout_path design-system)"; else p=.idleflow/design-system.md; fi
+  if [ ! -e "$REPO/$p" ]; then for c in DESIGN.md design-system.md; do [ -f "$REPO/$c" ] && { echo "$c"; return; }; done; fi
+  echo "$p"
+}
 # A system project's design, invariants, decision log, budgets, stability policy and threat model
 # (track: system): in the docs folder whether the project docs are on or not, and committed even when
 # the rest of that folder is kept local, since tasks change them and every clone is held to them.

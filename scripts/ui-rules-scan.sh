@@ -110,6 +110,15 @@ FNR == 1 {
   if (line ~ /focus-visible/) printf "fv\t%s\n", FILENAME
   if (line ~ /color-scheme|colorScheme/) print "cs"
   if (line ~ /theme-color|themeColor/) print "tc"
+  # a stylesheet that sizes img elements by a selector (.strip img, img): which img it reaches is not
+  # known line by line, so an img with no size of its own is no hit
+  if (sheet && line !~ /<img/ && line ~ /(^|[ \t,>~+])img([ \t]*[,{]|[ \t]*$)/) { imgwin = 8; imgw = 0; imgh = 0 }
+  if (imgwin > 0) {
+    imgwin--
+    if (line ~ /(^|[^-a-z])width[ \t]*:/) imgw = 1
+    if (line ~ /(^|[^-a-z])height[ \t]*:/) imgh = 1
+    if (line ~ /aspect-ratio/ || (imgw && imgh)) { print "imgcss"; imgwin = 0 }
+  }
   if (line ~ /<head[ >]|<svelte:head|name=["'"'"']viewport["'"'"']|export const (viewport|metadata)/) printf "head\t%s\t%d\n", FILENAME, FNR
   s = line
   while (match(s, /(for|htmlFor)=["'"'"'{]+[A-Za-z0-9_:.-]+["'"'"'}]/)) {
@@ -132,6 +141,7 @@ BEGIN {
     else if (p[1] == "fv") fvfile[p[2]] = 1
     else if (p[1] == "cs") cs = 1
     else if (p[1] == "tc") tc = 1
+    else if (p[1] == "imgcss") imgcss = 1
     else if (p[1] == "head") { if (!(p[2] in headat)) headat[p[2]] = p[3] }
     else if (p[1] == "for") forid[p[2] SUBSEP p[3]] = 1
   }
@@ -171,7 +181,7 @@ function voidtag(t, ln,   nm, ty, id, v, k, where) {
     return
   }
   if (nm == "img" || nm == "video" || nm == "iframe") {
-    if (spread(t) || has(t, "class") || has(t, "className") || has(t, "style") || t ~ /aspect/) return
+    if (spread(t) || has(t, "class") || has(t, "className") || has(t, "style") || t ~ /aspect/ || (nm == "img" && imgcss)) return
     if (!(has(t, "width") && has(t, "height"))) hit("media-size", where, "<" nm "> with no width and height or aspect-ratio, so the layout shifts when it loads")
     return
   }
