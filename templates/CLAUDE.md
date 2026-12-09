@@ -1,18 +1,18 @@
 <!-- idleflow start -->
 # Working rules for Claude Code in this repo
 
-Humans own this block. It holds only rules for every session and the commands to work with the
-project. Procedures are skills, loaded when needed; a rule with no exception is enforced by a hook.
+Humans own this block: rules for every session and the project's commands only. Procedures are
+skills; a rule with no exception is a hook.
 
 - At the start of a session, before the task: `/idleflow:session-start`.
 - At the end of a session: `/idleflow:endsession`; commit the work itself first.
-- A change that makes a sentence in a `.md` file wrong updates that sentence in the same commit.
-  Docs describe the code as it is; plans live in `prd.md` and `progress.md`.
+- A change that makes a sentence in a `.md` file wrong fixes it in the same commit. Docs describe
+  the code as it is; plans live in `prd.md` and `progress.md`.
 - Before writing code for a capability: `/idleflow:reuse <the capability>`.
 - When a request conflicts with the code, the tests, idleflow's research notes or a source you can cite,
   say so once with the evidence and a better option, then do what the human decides.
-- How code is written here: `.idleflow/conventions.md`. Tooling chosen for this project:
-  the tooling note in idleflow's research. Lessons from past runs: `/idleflow:lessons`, never this file.
+- How code is written here: `.idleflow/conventions.md`. Chosen tooling: the tooling note in
+  idleflow's research. Lessons from past runs: `/idleflow:lessons`, never this file.
 - No file, commit, pull request or comment narrates how it came to be or who asked for it:
   write the fact, the decision or the reason.
 
@@ -20,9 +20,9 @@ project. Procedures are skills, loaded when needed; a rule with no exception is 
 
 co_author_claude: <yes|no>
 
-`no`: no commit, tag message, release note or pull request carries a line that credits an assistant
-or links a session, and a hook refuses one that does. `yes`: each agent commit ends with exactly
-`Co-Authored-By: Claude <noreply@anthropic.com>`. This line decides over any attribution the host
+`no`: no commit, tag message, release note or pull request carries a line crediting an assistant
+or linking a session; a hook refuses one. `yes`: each agent commit ends with exactly
+`Co-Authored-By: Claude <noreply@anthropic.com>`. This line overrides any attribution the host
 asks for.
 
 ## Releases

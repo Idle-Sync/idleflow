@@ -1,0 +1,3 @@
+# idleflow:planner: plan item 3b, when the prompt gives `Debt: <path>`. The rules in `agents/planner.md` apply.
+
+3b. **Debt.** When your prompt gives `Debt: <path>`, each `Debt:` entry context.md §7 lists goes to the task that changes the files its `where:` names: put `fixes debt: "<its heading>"` in that task's notes, and an acceptance criterion that the entry's `to fix:` holds and the entry is gone from the debt file. The debt file goes in no `owns:`. Two tasks of one group never both fix entries: give one group's entries to one task, or put those tasks in different groups. An entry no task can fix in this run goes under "Open questions for the human" with the reason.

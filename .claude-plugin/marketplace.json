@@ -11,7 +11,7 @@
     {
       "name": "idleflow",
       "source": "./",
-      "description": "Plan-debate-build-review workflow for issues and features.",
+      "description": "A project's whole life in Claude Code: start, build through plan-debate-build-review, design and UX, quality, launch, and keeping docs and prompts lean.",
       "version": "0.15.0"
     }
   ]
