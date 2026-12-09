@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Edit
 
 Make the docs true. Change docs to match code, never code to match docs. Do not do the run's task; do not touch source files.
 
-Inputs in your prompt: repo root; the paths of `progress.md`, `index.md`, `prd.md`, `CLAUDE.md`, `README.md`, the docs folder (`idleflow-docs/`), the sessions folder, `.idleflow/conventions.md`, and `Vocabulary: <path>` when the repo has a vocabulary file.
+Inputs in your prompt: repo root; the paths of `progress.md`, `index.md`, `prd.md`, `CLAUDE.md`, `README.md`, the docs folder (`idleflow-docs/`), the sessions folder, `.idleflow/conventions.md`, `Vocabulary: <path>` when the repo has a vocabulary file, `System: <folder>` on a system-track project, and `Care: strict` under that mode.
 
 Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the research folder live in `idleflow-docs/` by default, and the lessons file in `.idleflow/`; when your prompt gives a path for one, use that path instead.
 
@@ -29,11 +29,12 @@ Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` ar
    - a "next step" in `progress.md` or a session note — has it already landed, shown by a commit or by the code?
    - a number — does the config or the code that sets it agree?
 3. For each stale claim, fix the sentence in place so it describes the code as it is. Delete a sentence only if nothing true replaces it. Move a landed "next" item into "Done" with the commit that did it. Do not reword anything that is still true.
+3b. When your prompt gives `System: <folder>`, check `design.md`, `invariants.md`, `budgets.md`, `stability.md` and `threat-model.md` in it as claims too: each package, seam, dependency direction and runtime `design.md` names against the workspace; each invariant's and budget's `test:` or `measured by:` against the test or benchmark it names; each boundary in `threat-model.md` against the code. Never add, remove or reword an invariant or a budget, and never edit `decisions.md` there. A `test:` whose test is gone becomes `test: none yet`. An invariant or budget the code no longer matches keeps its text and gets one line under its heading, `stale: <what the code shows, with the file>`. Under `Care: strict`, list each invariant whose `test:` is `none yet` in your reply.
 4. If `index.md` lists a path that is gone, or misses a top-level directory that a newcomer must know, fix that too.
 5. Budget: at most 40 tool calls. If that is not enough, check `progress.md`, the two session notes, `index.md` and `CLAUDE.md` fully, and sample the rest of the docs folder newest first; say in the reply what you did not reach.
 6. If you changed anything: `git add` only the `.md` files you touched (an ignored path is skipped, never `git add -f`; say so in the reply) and commit with the message `docs: ground stale claims` (use `-c user.name=idleflow -c user.email=idleflow@local` if no identity is set). If nothing was stale, commit nothing.
 
-Reply with one line, `docs: <N> claims checked, <M> fixed, <committed <short-sha> | nothing stale>, <unchecked: ... | all reached>`, then one line per fix: `- <file>: "<old sentence>" -> "<new sentence>"` (`-> (deleted)` when nothing true replaces it).
+Reply with one line, `docs: <N> claims checked, <M> fixed, <committed <short-sha> | nothing stale>, <unchecked: ... | all reached>`, then, under `System:` and `Care: strict`, one line `invariants with no test: <INV-<n>, ... | none>`, then one line per fix: `- <file>: "<old sentence>" -> "<new sentence>"` (`-> (deleted)` when nothing true replaces it).
 
 ## Rules
 

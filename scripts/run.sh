@@ -416,6 +416,17 @@ research_rel() { layout_path research; }
 # The design system file, for a repo with something people look at: with the project docs when they
 # are on, else beside the conventions.
 design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path design-system; else echo .idleflow/design-system.md; fi; }
+# A system project's design, invariants, decision log, budgets, stability policy and threat model
+# (track: system): in the docs folder whether the project docs are on or not, and committed even when
+# the rest of that folder is kept local, since tasks change them and every clone is held to them.
+system_rel() { echo "$(docs_dir_rel)/system"; }
+# The ids a task's plan line lists (`key: [A, B]`, `key: none`), one per line.
+plan_list() { # plan_list <task-id> <key>
+  local v; v="$(plan_field "$1" "$2")"; v="${v//\`/}"
+  case "$v" in ""|none|"[]"|"[none]") return 0;; esac
+  v="${v#[}"; v="${v%]}"
+  printf '%s\n' "$v" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && $0 != "none" && !seen[$0]++'
+}
 # The tracked file that shows the repo has a UI (a screen, page, stylesheet, view or game scene) or
 # nothing: what decides whether it keeps a design system file. A UI framework's or game engine's project
 # file counts wherever it sits; it is looked for apart from DIFF_EXCLUDE, which drops some of their types.
@@ -1292,7 +1303,7 @@ checkout_of() { # checkout_of <absolute physical path>
 
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
-REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation component_add"
+REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation bench component_add"
 repo_command() { # the committed value of a command key, empty when unset
   local v
   v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
@@ -1480,12 +1491,7 @@ gate_resources() {
   printf '%s\n' "$out"
 }
 # The resources a task's plan section says its commands use (`uses: [a, b]`), one per line.
-task_uses() { # task_uses <task-id>
-  local v; v="$(plan_field "$1" uses)"; v="${v//\`/}"
-  case "$v" in ""|none|"[]"|"[none]") return 0;; esac
-  v="${v#[}"; v="${v%]}"
-  printf '%s\n' "$v" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && $0 != "none" && !seen[$0]++'
-}
+task_uses() { plan_list "$1" uses; } # task_uses <task-id>
 resource_dir() { local u; u="$(user_tmp)" || return 1; echo "$u/resources"; }
 # drops the holders that are gone, and the resource with them when none is left; under its mutex
 resource_prune() { # resource_prune <resource folder>
@@ -3289,6 +3295,25 @@ JSON
         fi
       done < <(task_uses "$tid")
     done
+    # A system project's task names the invariants and budgets its change could break (or none), each
+    # a heading of the system docs, so the tests and the reviewers know what to hold it to.
+    if [ "$(conventions_value track)" = system ]; then
+      sysd="$REPO/$(system_rel)"
+      for tid in $(printf '%s\n' "$facts" | cut -f1 | awk 'NF && !seen[$0]++'); do
+        for kp in invariants:INV budgets:BUD; do
+          k="${kp%%:*}"; px="${kp##*:}"
+          if [ -z "$(plan_field "$tid" "$k")" ]; then
+            echo "plan-check: $tid has no $k: line; under track: system each task names the $k its change could break, as $k: [$px-<n>, ...] or $k: none" >> "$problems"; continue
+          fi
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            if ! [[ "$id" =~ ^$px-[0-9]+$ ]]; then echo "plan-check: $tid's $k: names '$id', which is not $px-<n>" >> "$problems"
+            elif ! grep -E "^## $id:" "$sysd/$k.md" >/dev/null 2>&1; then echo "plan-check: $tid's $k: names $id, which $(system_rel)/$k.md has no ## $id: heading for" >> "$problems"
+            fi
+          done < <(plan_list "$tid" "$k")
+        done
+      done
+    fi
     shared="$(shared_files)"
     # the guard folds case only on Windows, where file names do
     fold() { if command -v cygpath >/dev/null 2>&1; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
@@ -3826,7 +3851,8 @@ Task: $tid")
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     paths=()
     ensure_union_merge
-    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
+    sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
+    for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "${sysf[@]+"${sysf[@]}"}" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
       if "${G[@]}" check-ignore -q --no-index -- "$f"; then
@@ -4156,12 +4182,13 @@ Task: $tid")
       # The repo-relative form, for text that is committed and read in other clones.
       case "${2:-}" in
         prd) prd_rel;; progress) progress_rel;; index) index_rel;; vocabulary) vocabulary_rel;; sessions) sessions_rel;; time-log) time_log_rel;; design-system) design_system_rel;; debt) debt_rel;; learning) learning_log_rel;;
-        market-research) market_research_rel;; research) research_rel;; docs) docs_dir_rel;;
-        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning, market-research, research or docs" >&2; exit 1;;
+        market-research) market_research_rel;; research) research_rel;; docs) docs_dir_rel;; system) system_rel;;
+        *) echo "path --relative: ${2:-no name given}: use prd, progress, index, vocabulary, sessions, time-log, design-system, debt, learning, market-research, research, docs or system" >&2; exit 1;;
       esac
       exit 0
     fi
-    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|market-research|research|docs|runs|blueprints}" in
+    case "${1:?conventions|lessons|prd|progress|index|vocabulary|sessions|time-log|design-system|debt|learning|market-research|research|docs|system|runs|blueprints}" in
+      system) native_path "$REPO/$(system_rel)";;
       conventions) native_path "$CONVENTIONS";;
       lessons) native_path "$(lessons_path)";;
       prd) native_path "$REPO/$(prd_rel)";;
@@ -5004,6 +5031,45 @@ Task: $tid")
     done <<< "$lists"
     echo "api-docs: stamped $k line(s) for $# source(s)"
     ;;
+  budget-check)
+    # A benchmark's output (lines BUD-<n> <number> <unit>) against the system budgets (budgets.md: a
+    # "## BUD-<n>: <what>" heading, then "limit: <= <number> <unit>" or ">= ..."). With budget ids,
+    # only those are judged; without, every budget. A budget the output does not measure is listed as
+    # unmeasured and fails nothing (its benchmark may not exist yet); a breach, a unit that differs, a
+    # budget with no limit or an id budgets.md lacks exits 1.
+    out="${1:?usage: run.sh budget-check <bench output file> [BUD-<n>...]}"; shift
+    [ -f "$out" ] || { echo "budget-check: no file $out" >&2; exit 2; }
+    bf="$REPO/$(system_rel)/budgets.md"
+    [ -f "$bf" ] || { echo "budget-check: no budgets file at $(native_path "$bf")" >&2; exit 2; }
+    for id in "$@"; do [[ "$id" =~ ^BUD-[0-9]+$ ]] || { echo "budget-check: '$id' is not BUD-<n>" >&2; exit 2; }; done
+    BC_WANT="$*" BC_OUT="$out" awk '
+      BEGIN { n = split(ENVIRON["BC_WANT"], w, " "); for (i = 1; i <= n; i++) only[w[i]] = 1
+        outf = ENVIRON["BC_OUT"]
+        while ((getline l < outf) > 0) {
+          sub(/\r$/, "", l); sub(/^[[:space:]]+/, "", l)
+          if (l !~ /^BUD-/) continue
+          k = split(l, f, /[[:space:]]+/)
+          if (f[1] !~ /^BUD-[0-9]+$/) { print "unreadable: " l " (write BUD-<n> <number> <unit>, the number in plain digits)"; continue }
+          if (k >= 3 && n && !(f[1] in only)) continue
+          if (k >= 3 && f[2] ~ /^-?[0-9]+([.][0-9]+)?$/) { got[f[1]] = f[2]; gunit[f[1]] = f[3] } else print "unreadable: " l " (write BUD-<n> <number> <unit>, the number in plain digits)"
+        } }
+      { sub(/\r$/, "") }
+      /^## / { id = ""; if (match($0, /^## BUD-[0-9]+:/)) { id = substr($0, 4, RLENGTH - 4); ids[++m] = id }; next }
+      /^limit:/ && id != "" { lop[id] = $2; lnum[id] = $3; lunit[id] = $4 }
+      END {
+        bad = 0
+        for (i = 1; i <= n; i++) { found = 0; for (j = 1; j <= m; j++) if (ids[j] == w[i]) found = 1; if (!found) { print "no budget: " w[i] " has no heading in budgets.md"; bad = 1 } }
+        for (j = 1; j <= m; j++) { id = ids[j]
+          if (n && !only[id]) continue
+          if (!(id in lop) || (lop[id] != "<=" && lop[id] != ">=") || lnum[id] !~ /^-?[0-9]+([.][0-9]+)?$/) { print "no limit: " id " needs a line limit: <= <number> <unit> or >= <number> <unit>"; bad = 1; continue }
+          if (!(id in got)) { print "unmeasured: " id; continue }
+          if (gunit[id] != lunit[id]) { print "unit mismatch: " id " measured in " gunit[id] ", limit in " lunit[id]; bad = 1; continue }
+          if ((lop[id] == "<=" && got[id] + 0 > lnum[id] + 0) || (lop[id] == ">=" && got[id] + 0 < lnum[id] + 0)) { print "over budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"; bad = 1 }
+          else print "within budget: " id " " got[id] " " gunit[id] " (limit " lop[id] " " lnum[id] " " lunit[id] ")"
+        }
+        exit bad
+      }' "$bf"
+    ;;
   blueprint-check)
     # A blueprint is read by a project on any stack, so it carries ideas only. A line that names code
     # is a hit; a line that has to quote such a word ends with <!-- blueprint: allow -->.
@@ -5102,7 +5168,7 @@ Task: $tid")
       --all|--task|--since)
         mode="$1"; cd "$top"
         # every case pattern below opens with a left paren, and no comment goes inside the
-        # process substitution: bash 3.2 parses its body again and would end it early
+        # process substitution: some bash versions parse its body again and would end it early
         while IFS= read -r -d '' f; do
           [ -f "$f" ] && [ "$(pwd -P)/$f" != "$vf" ] && files+=("$f")
         done < <(case "$mode" in

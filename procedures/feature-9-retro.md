@@ -2,7 +2,7 @@
 
 **A promotion run's last task**, when `bash "$RUN" get promote` names a mode and every task of the plan merged: replace the `care:` line of `.idleflow/conventions.md` with `care: <that mode>` (add it under "Repo fit" when there is none) and commit that file alone, `chore: idleflow care: <that mode>`, in the commit format in force. A promotion that stops before that leaves the care as it was.
 
-`NOTE=$(bash "$RUN" session-name)` when `docs: yes`. Release tag: if `CLAUDE.md` says `releases: github-tagged` and this run completes a milestone (every box under it in `progress.md` "Milestones" is ticked, or one this run's merged tasks make true), propose the version as `${CLAUDE_PLUGIN_ROOT}/skills/release/SKILL.md` steps 2 and 3 say. Spawn `idleflow:retro` with the run folder path, the time log path, the plugin's `templates/time-log.md` path, the `$NOTE` path, the `$LESSONS` path, the progress and index paths and the sessions folder (`bash "$RUN" path progress|index|sessions`), `index_rewrite` from conventions, the output of `bash "$RUN" conf`, the `docs:` value, the tag when there is one, `Vocabulary: <path>` as **Vocabulary** says, and `Unseen UI checks: <n>` when `bash "$RUN" unseen` prints n lines.
+`NOTE=$(bash "$RUN" session-name)` when `docs: yes`. Release tag: if `CLAUDE.md` says `releases: github-tagged` and this run completes a milestone (every box under it in `progress.md` "Milestones" is ticked, or one this run's merged tasks make true), propose the version as `${CLAUDE_PLUGIN_ROOT}/skills/release/SKILL.md` steps 2 and 3 say. Spawn `idleflow:retro` with the run folder path, the time log path, the plugin's `templates/time-log.md` path, the `$NOTE` path, the `$LESSONS` path, the progress and index paths and the sessions folder (`bash "$RUN" path progress|index|sessions`), `index_rewrite` from conventions, the output of `bash "$RUN" conf`, the `docs:` value, the tag when there is one, `Vocabulary: <path>` as **Vocabulary** says, `System: <the folder bash "$RUN" path system prints>` when `track: system`, and `Unseen UI checks: <n>` when `bash "$RUN" unseen` prints n lines.
 
 The **Plugin gaps** question (`commands/feature.md`), after the retro when it runs.
 
@@ -24,6 +24,7 @@ Final message to the human, and nothing more, in this order:
 5. When `unseen` printed lines: first, in one line, `<n> UI checks were never seen rendered (<what was missing>): the UI is not reviewed by eye for them`, then those lines by task.
 6. When a design or UX review took screenshots, show them with their findings as `procedures/talking.md` **Showing something visual** says.
 7. When `services_started` was not empty, one line saying the run ran that command to start the services and left whatever it started running.
+7b. Under `track: system`, the `threat model gaps:` lines of the security reviews: each boundary, asset or actor the threat model lacks, for the human to add to it.
 8. The plan's "By hand after merge" lines (changes to git-ignored files the human makes in the main checkout).
 9. For each tool the test design proposed: the tool, what it would measure, and that it becomes `coverage:` or `mutation:` in `.idleflow/conventions.md` once the project has it.
 10. A proposed tag: one line with it and the two commands of the release skill's step 4, version filled in; never tag or push yourself.
