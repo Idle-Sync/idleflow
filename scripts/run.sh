@@ -478,6 +478,47 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
+# "<words now> <words after>" when rebuilding the conventions file on the current template
+# (`trim conventions`) saves at least 300 words; nothing otherwise, or without the Python runtime.
+# Nothing either under a local purpose (solo, oneoff) when git tracks the file: it is then the
+# team's file, which this human keeps as it is, and nothing of idleflow's is committed.
+conventions_slim_words() {
+  [ -f "$CONVENTIONS" ] || return 0
+  if purpose_local && "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then return 0; fi
+  case "$(idleflow_rt_name | cut -d' ' -f1)" in node|*/node|*/node.exe|node.exe|none) return 0;; esac
+  { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
+    | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
+}
+# `trim conventions --commit`, run when the human chose to slim: an old conventions file rebuilt on
+# the current template and committed alone; the slim keeps every setting and every line of the
+# repo's own (idleflow.py conventionsslim). Never during a run, a merge, a cherry-pick, a revert or
+# a rebase, and never over uncommitted changes to the file.
+conventions_slim_commit() {
+  local cw cn gd
+  read -r cw cn <<<"$(conventions_slim_words)" || true
+  [ -n "${cw:-}" ] || return 0
+  [ ! -d "$RUNS/active" ] || return 0
+  gd="$("${G[@]}" rev-parse --absolute-git-dir)"
+  # a merge, cherry-pick, revert or rebase in progress: a commit now would refuse or land inside it
+  [ ! -e "$gd/MERGE_HEAD" ] && [ ! -e "$gd/CHERRY_PICK_HEAD" ] && [ ! -e "$gd/REVERT_HEAD" ] && [ ! -d "$gd/rebase-merge" ] && [ ! -d "$gd/rebase-apply" ] || return 0
+  if [ -n "$("${G[@]}" status --porcelain -- .idleflow/conventions.md)" ]; then
+    echo "conventions: .idleflow/conventions.md has uncommitted changes, so it was not slimmed ($cw words, $cn on the current template; run.sh trim conventions --write)"
+    return 0
+  fi
+  idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
+  # a file kept off git (a local purpose) is slimmed in place; conventions_slim_words skips a tracked one there
+  if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+    if ! gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md; then
+      # a commit hook or git refused: the file goes back to what was committed, and the run goes on
+      "${G[@]}" checkout -q -- .idleflow/conventions.md
+      echo "conventions: the commit of a slimmed .idleflow/conventions.md failed, so the file was left as it was (run.sh trim conventions --write)"
+      return 0
+    fi
+    echo "conventions: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept; committed $("${G[@]}" rev-parse --short HEAD)"
+  else
+    echo "conventions: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept"
+  fi
+}
 # set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
 set_conventions_value() {
   [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
@@ -5852,6 +5893,10 @@ Task: $tid")
       if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
     fi
 
+    # an old conventions file still carries the template text whose explanations the guide now holds
+    cw=""; grep -qF -- "- declined: conventions -> slim " "$IDLE/suggestions.md" 2>/dev/null || read -r cw cn <<<"$(conventions_slim_words)" || true
+    if [ -n "${cw:-}" ]; then check_line suggest "trim conventions" ".idleflow/conventions.md has $cw words, $cn on the current template; every setting and every line of the repo's own stays" "run.sh trim conventions --commit"; fi
+
     # what the project's always-read text weighed at the last two `trim record`s
     if [ -f "$IDLE/trim.tsv" ]; then
       trend="$(awk -F'\t' 'NR > 1 && $1 != "" { p = c; c = $0 } END { if (c != "") print p "\n" c }' "$IDLE/trim.tsv")"
@@ -5877,9 +5922,33 @@ Task: $tid")
     # agents read (CLAUDE.md, AGENTS.md, .idleflow/*.md) and its tracked code by top folder. Tokens are
     # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
     # which doctor compares with the line before.
+    # `trim conventions` prints the conventions file rebuilt on the current template, writes it with
+    # --write (idleflow.py conventionsslim says what it keeps). A run's start asks the human first:
+    # --check prints one line when a slim would save 300 words or more and the repo never declined it,
+    # and --commit, on a yes, slims and commits that file alone (conventions_slim_commit).
     sub="${1:-measure}"
-    case "$sub" in measure|record) ;; *) echo "usage: run.sh trim [measure | record]" >&2; exit 2;; esac
+    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write | --check | --commit]]" >&2; exit 2;; esac
     P="$(cd "$HERE/.." && pwd)"
+    if [ "$sub" = conventions ]; then
+      # quiet unless there is something to say; nothing to do without the file or the Python runtime
+      if [ "${2:-}" = --check ]; then
+        grep -qF -- "- declined: conventions -> slim " "$IDLE/suggestions.md" 2>/dev/null && exit 0
+        read -r cw cn <<<"$(conventions_slim_words)" || true
+        [ -z "${cw:-}" ] || echo "slim conventions: .idleflow/conventions.md has $cw words, $cn on the current template"
+        exit 0
+      fi
+      if [ "${2:-}" = --commit ]; then conventions_slim_commit; exit 0; fi
+      [ -f "$CONVENTIONS" ] || { echo "no .idleflow/conventions.md in this repo" >&2; exit 1; }
+      case "$(idleflow_rt_name | cut -d' ' -f1)" in
+        node|*/node|*/node.exe|node.exe) echo "trim conventions needs Python 3.8 or newer; the Node runtime is being retired (#414)" >&2; exit 2;;
+      esac
+      case "${2:-}" in
+        --write) idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS" write;;
+        "") idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS";;
+        *) echo "usage: run.sh trim conventions [--write | --check | --commit]" >&2; exit 2;;
+      esac
+      exit $?
+    fi
     tok() { echo $(( ($1 * 4 + 2) / 3 )); }
     pw=0
     for area in commands agents procedures skills templates; do
@@ -5898,6 +5967,8 @@ Task: $tid")
       echo "docs $f: $w words, ~$(tok "$w") tokens"
     done < <({ git -C "$REPO" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md'; (cd "$REPO" && ls .idleflow/*.md 2>/dev/null); } | sort -u)
     echo "docs total: $dw words, ~$(tok "$dw") tokens"
+    read -r cw cn <<<"$(conventions_slim_words)" || true
+    [ -z "${cw:-}" ] || echo "slim conventions: .idleflow/conventions.md has $cw words, $cn on the current template (run.sh trim conventions)"
     code="$({ git -C "$REPO" grep -I -c -e '' -- . 2>/dev/null || true; } | awk -F: '{ n = $NF; p = substr($0, 1, length($0) - length(n) - 1); d = p; if (index(p, "/")) d = substr(p, 1, index(p, "/") - 1) "/"; s[d] += n; t += n } END { for (d in s) print s[d] "\t" d; print t + 0 "\ttotal" }' | sort -rn)"
     cl="$(printf '%s\n' "$code" | awk -F'\t' '$2 == "total" { print $1 }')"
     printf '%s\n' "$code" | awk -F'\t' '$2 != "total" && $1 != "" { print "code " $2 ": " $1 " lines" }'

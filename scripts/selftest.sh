@@ -2275,7 +2275,17 @@ pc_vline=" $(printf '%s\n' "$pc_verbs" | tr '\n' ' ') "
 pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case "$pc_vline" in *" $v "*) ;; *) echo "$v";; esac; done)"
 pc_badfile="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(^|[^./A-Za-z0-9_-]|[}>]/)(commands|agents|procedures|skills|templates|scripts|hooks|config)/[A-Za-z0-9_./-]+\.(md|sh|json|conf|mjs|js|py)' 2>/dev/null | sed -E 's/^([}>]\/|[^a-z])//' | sort -u | while read -r f; do [ -e "$HERE/../$f" ] || echo "$f"; done)"
 pc_badname="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE 'idleflow:[a-z][a-z0-9-]+' 2>/dev/null | sort -u | sed 's/^idleflow://' | grep -vxE 'generated|end' | while read -r n; do [ -f "$HERE/../agents/$n.md" ] || [ -f "$HERE/../commands/$n.md" ] || [ -f "$HERE/../skills/$n/SKILL.md" ] || echo "$n"; done)"
-pc_badkey="$(grep -oE 'conventions_value [a-z_]+' "$RUN" | awk '{print $2}' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
+# keys read by name, through record_path or unset_key, from the LAYOUT_MOVES table, and from a `for k in` list whose loop reads conventions_value "$k"
+pc_keys() {
+  grep -oE '(conventions_value|record_path|unset_key) [a-z_]+' "$1" | awk '{print $2}'
+  sed -n '/^LAYOUT_MOVES="/,/"$/p' "$1" | awk '{print $2}'
+  awk '/for k in / { buf = $0; while (buf ~ /\\$/ && (getline l) > 0) buf = buf " " l; list = buf; getline nxt; if (nxt ~ /conventions_value "\$k"/ || list ~ /conventions_value "\$k"/) { sub(/.*for k in /, "", list); sub(/;.*/, "", list); gsub(/\\/, "", list); print list } }' "$1" | tr ' ' '\n'
+}
+pc_kf="$(mktemp)"
+printf 'record_path fake_one x\nfor k in fake_two mode; do v="$(conventions_value "$k")"; done\n' > "$pc_kf"
+check "the conventions key check finds a key read through record_path or a loop" '[ "$(pc_keys "$pc_kf" | grep -xE "fake_one|fake_two" | sort | tr "\n" " ")" = "fake_one fake_two " ]'
+rm -f "$pc_kf"
+pc_badkey="$(pc_keys "$RUN" | grep -xE '[a-z_]+' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
 check "every run.sh subcommand a prompt or doc calls exists" '[ -n "$pc_verbs" ] && [ -z "$pc_badverb" ]'
 check "every plugin file a prompt or doc names exists" '[ -z "$pc_badfile" ]'
 check "every idleflow: name a prompt or doc uses is an agent, a command or a skill" '[ -z "$pc_badname" ]'
@@ -2935,6 +2945,71 @@ check "doctor reads trim.tsv as data, never as code, and a leading zero as decim
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
 
+# trim conventions is Python only; the Node runtime is being retired (#414)
+case "$(idleflow_rt_name | cut -d' ' -f1)" in
+  node|*/node|*/node.exe|node.exe) echo "  skip  trim conventions: Python only (#414)";;
+  *)
+check "every line of the conventions template is listed in its past lines" '[ -z "$(idleflow_rt conventionslines "$HERE/../templates/conventions.md" | grep -vxF -f "$HERE/../templates/conventions-past-lines.txt")" ]'
+# an old conventions file: the current template, some settings changed or missing, the repo's own
+# lines, and text an earlier template had
+tc="$tr0/.idleflow/conventions.md"
+awk -v old="Read by the planner, every implementer and the conformance reviewer at the start of every" '
+  /^mode: / { print "mode: explicit"; next }
+  /^care: / { print "care: strict"; next }
+  /^gate: / { next }
+  /^debt_file: / { print; print "layout: old"; next }
+  /^## Code style/ { print; for (i = 0; i < 40; i++) print old; next }
+  /^## Tooling/ { print "Our team reviews every pull request twice."; print ""; print; next }
+  /^<!-- tooling start -->/ { print; print ""; print "- lint-kit (skill): lints the shell scripts"; next }
+  { print }' "$HERE/../templates/conventions.md" > "$tc"
+cp "$tc" "$tr0/before.md"
+tcm="$(cd "$tr0" && bash "$RUN" trim measure 2>&1)"; tcd="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+tcp="$(cd "$tr0" && bash "$RUN" trim conventions 2>/dev/null)"
+check "an old conventions file is measured and suggested for a slim, and trim conventions alone changes nothing" 'echo "$tcm" | has "^slim conventions: .idleflow/conventions.md has [0-9]* words, [0-9]* on the current template" && echo "$tcd" | has "^suggest trim conventions: " && cmp -s "$tc" "$tr0/before.md" && [ -n "$tcp" ]'
+(cd "$tr0" && bash "$RUN" trim conventions --write >/dev/null 2>&1)
+check "the slim keeps every setting as it was, a missing one missing, and drops the old template text" 'has -x "mode: explicit" < "$tc" && has -x "care: strict" < "$tc" && ! has "^gate:" < "$tc" && has -x "layout: old" < "$tc" && ! has "^Read by the planner, every implementer" < "$tc" && [ "$(wc -w < "$tc")" -lt "$(wc -w < "$tr0/before.md")" ]'
+check "the slim keeps the repo's own lines in their section and the tooling list after its marker" 'awk "/^## Pushback/ { p = 1 } /^## Tooling/ { p = 0 } p && /^Our team reviews every pull request twice.\$/ { f = 1 } END { exit !f }" "$tc" && awk "/^<!-- tooling start -->/ { m = 1 } m && /^- lint-kit \\(skill\\)/ { f = 1 } END { exit !f }" "$tc"'
+cp "$tc" "$tr0/once.md"; (cd "$tr0" && bash "$RUN" trim conventions --write >/dev/null 2>&1)
+tcd2="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+check "a slimmed conventions file slims to itself, and doctor no longer suggests it" 'cmp -s "$tc" "$tr0/once.md" && ! echo "$tcd2" | has "^suggest trim conventions"'
+cp "$tr0/before.md" "$tc"; (cd "$tr0" && git add -f .idleflow/conventions.md && commit -q -m "old conventions for migrate" -- .idleflow/conventions.md)
+tmo="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"
+check "migrate never slims the conventions file, so nothing is committed before the pull question" 'cmp -s "$tc" "$tr0/before.md" && ! echo "$tmo" | has "slim"'
+tck="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"
+printf -- '- declined: conventions -> slim (run, 2026-12-09)\n' >> "$tr0/.idleflow/suggestions.md"
+tck2="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tcd3="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+rm -f "$tr0/.idleflow/suggestions.md"
+check "a run's start names a slim it would ask about, and never again once the repo declined it" 'echo "$tck" | has "^slim conventions: .idleflow/conventions.md has [0-9]* words, [0-9]* on the current template\$" && [ -z "$tck2" ] && ! echo "$tcd3" | has "^suggest trim conventions"'
+# a run's start asks first (trim conventions --check); on a yes, --commit slims the file and commits it alone
+cp "$tr0/before.md" "$tc"; printf 'x\n' > "$tr0/other.txt"
+(cd "$tr0" && git add -f .idleflow/conventions.md && { commit -q -m "old conventions" -- .idleflow/conventions.md || true; } && git add other.txt)
+tmg="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "the slim on a yes slims an old conventions file and commits it alone" 'echo "$tmg" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words" && cmp -s "$tc" "$tr0/once.md" && [ "$(git -C "$tr0" log -1 --format=%s)" = "chore: slim .idleflow/conventions.md to the current template" ] && [ "$(git -C "$tr0" show --name-only --format= HEAD)" = ".idleflow/conventions.md" ] && git -C "$tr0" diff --cached --name-only | has -x other.txt'
+(cd "$tr0" && git reset -q other.txt && rm -f other.txt)
+cp "$tr0/before.md" "$tc"; tmd="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "the slim on a yes leaves a conventions file with uncommitted changes as it is, and says so" 'echo "$tmd" | has "^conventions: .idleflow/conventions.md has uncommitted changes, so it was not slimmed" && cmp -s "$tc" "$tr0/before.md"'
+(cd "$tr0" && git checkout -q -- .idleflow/conventions.md)
+# never during a run, a merge or a cherry-pick; a refused commit puts the file back
+cp "$tr0/before.md" "$tc"; (cd "$tr0" && commit -q -m "old conventions again" -- .idleflow/conventions.md)
+mkdir -p "$tr0/.idleflow/runs/active"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tma=$?; rmdir "$tr0/.idleflow/runs/active"
+gd="$(git -C "$tr0" rev-parse --absolute-git-dir)"
+git -C "$tr0" rev-parse HEAD > "$gd/MERGE_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tmm=$?; rm -f "$gd/MERGE_HEAD"
+git -C "$tr0" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tmc=$?; rm -f "$gd/CHERRY_PICK_HEAD"
+check "the slim on a yes leaves the conventions file alone during a run, a merge or a cherry-pick" '[ "$tma$tmm$tmc" = 000 ] && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+mkdir -p "$gd/hooks"; printf '#!/bin/sh\nexit 1\n' > "$gd/hooks/pre-commit"; chmod +x "$gd/hooks/pre-commit"; git -C "$tr0" config core.hooksPath "$gd/hooks"
+tmh="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"; tmhrc=$?; rm -f "$gd/hooks/pre-commit"; git -C "$tr0" config --unset core.hooksPath
+check "the slim on a yes puts the conventions file back when its commit is refused, and goes on" '[ "$tmhrc" = 0 ] && echo "$tmh" | has "^conventions: the commit of a slimmed .idleflow/conventions.md failed" && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+# under a local purpose a conventions file git tracks is the team's: nothing offered, nothing written
+tsh="$(git -C "$tr0" rev-parse HEAD)"; (cd "$tr0" && bash "$RUN" purpose set solo >/dev/null 2>&1)
+tlc="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "under a local purpose a tracked conventions file is neither offered a slim nor changed" '[ -z "$tlc" ] && [ -z "$tms" ] && cmp -s "$tc" "$tr0/before.md" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ]'
+# one kept off git is slimmed in place and never committed
+(cd "$tr0" && git rm -q --cached .idleflow/conventions.md && commit -q -m "conventions off git")
+tsh="$(git -C "$tr0" rev-parse HEAD)"; tlc="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "under a local purpose a conventions file kept off git is offered, slimmed in place and never committed" 'echo "$tlc" | has "^slim conventions: " && echo "$tms" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words, every setting and the repo.s own lines kept\$" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ] && ! cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+rm -f "$tr0/.idleflow/purpose"
+;;
+esac
 echo "--- purpose: what idleflow is set up for, and nothing of idleflow's in a repo it is only visiting"
 pu="$SUITE_ROOT-tmp/purpose repo"; mkdir -p "$pu" && (cd "$pu" && git init -q && printf 'x\n' > a.txt && git add -A && commit -q -m base)
 pux="$(git -C "$pu" rev-parse --git-common-dir)"; case "$pux" in /*|?:*) ;; *) pux="$pu/$pux";; esac; pux="$pux/info/exclude"

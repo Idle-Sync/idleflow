@@ -4,6 +4,14 @@
 bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/; a no-op otherwise
 bash "$RUN" update-check             # one line when a newer idleflow is out, nothing otherwise
 bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current or offline
+bash "$RUN" trim conventions --check # one line when the conventions file can be slimmed; nothing otherwise
+```
+
+If `migrate` exits non-zero, show its message and stop; never move files by hand. When it moved something, repeat its lines to the human. Repeat an `update-check` line once as it is; never update the plugin during the run. When `behind` prints a number, ask before anything else but the setup question (**A repo with no setup** below, asked first): **Pull first (Recommended)** (`git pull --ff-only`) / **Run on this base**; on a failed pull, show the error and stop.
+
+**Slim conventions.** When `trim conventions --check` printed a line, say in one sentence that the conventions file still holds an earlier template's explanations, with its words now and after, and ask: **Slim it now (Recommended)** (every setting and every line of the repo's own stay; the file is committed alone on the current branch, or under a local purpose kept on this machine uncommitted: `bash "$RUN" trim conventions --commit`, then repeat its line) / **Not now** (asked again at the next run) / **Never for this repo** (append `- declined: conventions -> slim (run, <date>)` to `.idleflow/suggestions.md` and commit that file alone: `chore: decline idleflow suggestion conventions`; under a local purpose, append it without a commit). Under `asking: autopilot` in the conventions, or with no human present, change nothing and say the slim waits for the human. This comes before `new`: the slim never changes the file while a run is active.
+
+```
 bash "$RUN" conf                     # note every value; you pass them to agents
 ID=$(bash "$RUN" new "<short-slug-from-issue>")
 bash "$RUN" set learning '"<mode>"'  # only when $ARGUMENTS starts with a line learning: <mode>
@@ -45,7 +53,7 @@ When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature
 
 **`gate_runs: once`** (conventions "Repo fit", for a slow gate): skip the baseline. Tasks use `gate_quick`: implementers and `review-correct` get `Repo gate (quick): <command>` (`bash "$RUN" get gate_quick`) in place of the `Repo gate` line, or `Repo gate: none (the full gate runs once, after the merge)` when it is empty; you run it with `bash "$RUN" repo-gate <task-id> --quick`. The group's gate (step 8) runs `gate_quick` too, and skips when it is empty. The full gate runs once, after the last merge (`repo-gate main`); only when that fails, run `bash "$RUN" repo-gate base` and count as the run's failures only those the base does not have.
 
-If `migrate` exits non-zero, show its message and stop; never move files by hand. When it moved something, repeat its lines to the human. Repeat an `update-check` line once as it is; never update the plugin during the run. When `behind` prints a number, ask before anything else but the setup question above: **Pull first (Recommended)** (`git pull --ff-only`) / **Run on this base**; on a failed pull, show the error and stop. Except on the one-off way, ensure `$LESSONS` exists (copy `templates/lessons.md` if not). Ensure the time log at `bash "$RUN" path time-log` (copy `templates/time-log.md` if not). Run **R1** (readability mode, ignore file and commit subjects) from `procedures/repo-setup.md` if it applies. Tell the human: `Run <ID> started on idleflow <PLUGIN_VERSION> (mode: <mode>, asking: <asking>, care: <care>). Exploring.`
+Except on the one-off way, ensure `$LESSONS` exists (copy `templates/lessons.md` if not). Ensure the time log at `bash "$RUN" path time-log` (copy `templates/time-log.md` if not). Run **R1** (readability mode, ignore file and commit subjects) from `procedures/repo-setup.md` if it applies. Tell the human: `Run <ID> started on idleflow <PLUGIN_VERSION> (mode: <mode>, asking: <asking>, care: <care>). Exploring.`
 
 Under `care: blitz`, write `issue.md` now and decide as **Blitz** in `procedures/modes.md` says; a run that goes the light way runs nothing below.
 

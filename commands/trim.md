@@ -27,13 +27,14 @@ For each file in scope, search it rather than read records whole. Find:
 - **Duplicates**: a rule stated in two places, in one file or across files one reader loads together. Keep the copy in the file the reader loads first or always; the other becomes a pointer or goes.
 - **Unused**: a file nothing names and no reader loads; a section about a command, setting, path or step that no longer exists (check each name with Grep and against `bash "$RUN" conf` and the repo's files).
 - **Stale**: a rule whose problem the code now prevents (name the code that does), or text that contradicts the code.
+- **Old template**: when `trim measure` printed a `slim conventions` line, `.idleflow/conventions.md` still holds explanations an earlier template had. `bash "$RUN" trim conventions` prints the file rebuilt on the current template; every setting and every line of the repo's own stays. That is one proposal, applied with `bash "$RUN" trim conventions --write`.
 - **Weight**: reasons, history and background in text only an agent reads; hedges, filler, long lead-ins, and summaries of what was just said.
 
 Judge by reader. Text an agent reads keeps what to do, its inputs, outputs and stop conditions, and drops why. Text a human reads keeps its reasons. Records (lessons, debt, decisions, session notes, progress, the work history) are never cut or deleted: when one is long, propose moving its entries older than a date into `<name>-archive-<YYYY-MM-DD>.md` beside it, and that its first line read `Search this file for what you need; do not read it whole.`
 
 ## 3. Propose
 
-One proposal per cut: the file and lines, the kind (growth, duplicate, unused, stale, weight, archive), the evidence (the duplicate's file and line, the code that makes it stale, the search that found no reader), the words it saves, and the text after the cut. Never remove a rule's effect: an instruction, a condition, a refusal, a safety rule or an edge case stays, shorter if it can be. No word limits: a file is as long as its readers need.
+One proposal per cut: the file and lines, the kind (growth, duplicate, unused, stale, old template, weight, archive), the evidence (the duplicate's file and line, the code that makes it stale, the search that found no reader), the words it saves, and the text after the cut. Never remove a rule's effect: an instruction, a condition, a refusal, a safety rule or an edge case stays, shorter if it can be. No word limits: a file is as long as its readers need.
 
 Show the proposals as a table, largest saving first, then ask once with AskUserQuestion, `multiSelect: true`, one option per proposal (label: file and kind; description: the saving and the evidence). Under `asking: autopilot` or with no human present, apply only duplicates and unused text whose evidence is a search, and list the rest as proposals in the report.
 

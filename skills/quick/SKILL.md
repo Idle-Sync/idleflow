@@ -24,6 +24,12 @@ When a full command passed this run on, it has started, `issue.md` holds the ask
 
 ```
 bash "$RUN" migrate
+bash "$RUN" trim conventions --check  # one line when the conventions file can be slimmed
+```
+
+When `migrate` moved something, repeat its lines to the human. When `trim conventions --check` printed a line, ask as **Slim conventions** in `procedures/feature-0-start.md` says, before `new`.
+
+```
 ID=$(bash "$RUN" new "quick-<short-slug-from-the-ask>")
 bash "$RUN" modes                    # add --asking <mode> when the human named one
 ```
