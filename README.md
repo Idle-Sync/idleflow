@@ -400,7 +400,7 @@ vocabulary.md                   one term per concept in idleflow's own Markdown;
 
 ## Runtime
 
-The bash scripts run on bash 3.2 or newer (macOS ships 3.2 as `/bin/bash`; CI runs the selftest on it) and need either **Python ≥ 3.8** or **Node ≥ 18** on `PATH`; `scripts/rt.sh` tries
+The bash scripts need **bash 4 or newer** (macOS ships 3.2 as `/bin/bash`: `brew install bash`; the scripts stop with that message on an older bash) and either **Python ≥ 3.8** or **Node ≥ 18** on `PATH`; `scripts/rt.sh` tries
 `python3`, then `python`, then `node`, and `IDLEFLOW_RUNTIME=node` (or `python`, or a full path)
 pins one. `bash scripts/run.sh conf` prints which one is in use. On Windows, bash comes from Git for
 Windows; paths in every form (`D:\x`, `D:/x`, `/d/x`) are normalised before comparison.
@@ -411,7 +411,7 @@ IDLEFLOW_RUNTIME=node   bash scripts/selftest.sh
 IDLEFLOW_RUNTIME=python bash scripts/selftest.sh
 ```
 
-`.github/workflows/checks.yml` runs the selftest on each runtime, under the newest bash and under bash 3.2, `claude plugin validate --strict`
+`.github/workflows/checks.yml` runs the selftest on each runtime, on Linux and on Windows, `claude plugin validate --strict`
 on `.`, `agents` and `commands`, and `shellcheck-new.sh` against the base on every pull request
 (stacked ones too) and every push to `main`, and the first two nightly on `main`. Shellcheck runs
 only there: on `run.sh` it can take half an hour and over a gigabyte of memory, so locally
