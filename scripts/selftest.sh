@@ -2968,6 +2968,15 @@ check "the slim keeps the repo's own lines in their section and the tooling list
 cp "$tc" "$tr0/once.md"; (cd "$tr0" && bash "$RUN" trim conventions --write >/dev/null 2>&1)
 tcd2="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
 check "a slimmed conventions file slims to itself, and doctor no longer suggests it" 'cmp -s "$tc" "$tr0/once.md" && ! echo "$tcd2" | has "^suggest trim conventions"'
+# migrate, which starts every run, slims an old committed file by itself and commits it alone
+cp "$tr0/before.md" "$tc"; printf 'x\n' > "$tr0/other.txt"
+(cd "$tr0" && git add -f .idleflow/conventions.md && commit -q -m "old conventions" -- .idleflow/conventions.md && git add other.txt)
+tmg="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"
+check "migrate slims an old conventions file and commits it alone" 'echo "$tmg" | has "^migrate: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words" && cmp -s "$tc" "$tr0/once.md" && [ "$(git -C "$tr0" log -1 --format=%s)" = "chore: slim .idleflow/conventions.md to the current template" ] && [ "$(git -C "$tr0" show --name-only --format= HEAD)" = ".idleflow/conventions.md" ] && git -C "$tr0" diff --cached --name-only | has -x other.txt'
+(cd "$tr0" && git reset -q other.txt && rm -f other.txt)
+cp "$tr0/before.md" "$tc"; tmd="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"
+check "migrate leaves a conventions file with uncommitted changes as it is, and says so" 'echo "$tmd" | has "^migrate: .idleflow/conventions.md has uncommitted changes, so it was not slimmed" && cmp -s "$tc" "$tr0/before.md"'
+(cd "$tr0" && git checkout -q -- .idleflow/conventions.md)
 ;;
 esac
 

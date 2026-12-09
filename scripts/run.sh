@@ -4328,10 +4328,31 @@ Task: $tid")
     esac
     ;;
   migrate)
+    # An old conventions file is rebuilt on the current template and committed alone: the slim keeps
+    # every setting and every line of the repo's own (idleflow.py conventionsslim). Never during a
+    # run or a merge, and never over uncommitted changes to the file.
+    migrate_slim() {
+      local cw cn
+      read -r cw cn <<<"$(conventions_slim_words)" || true
+      [ -n "${cw:-}" ] || return 0
+      [ ! -d "$RUNS/active" ] || return 0
+      [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || return 0
+      if [ -n "$("${G[@]}" status --porcelain -- .idleflow/conventions.md)" ]; then
+        echo "migrate: .idleflow/conventions.md has uncommitted changes, so it was not slimmed ($cw words, $cn on the current template; run.sh trim conventions --write)"
+        return 0
+      fi
+      idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
+      if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+        gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md
+        echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept; committed $("${G[@]}" rev-parse --short HEAD)"
+      else
+        echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept"
+      fi
+    }
     moves=()
     [ -e "$REPO/.claude/conventions.md" ] && moves+=(".claude/conventions.md:.idleflow/conventions.md")
     [ -e "$REPO/.claude/lessons.md" ] && moves+=(".claude/lessons.md:.idleflow/lessons.md")
-    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then echo "migrate: nothing to move"; exit 0; fi
+    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then echo "migrate: nothing to move"; migrate_slim; exit 0; fi
     # a run started by the old version must finish on it: its scripts and agents expect the old paths
     [ -d "$REPO/.claude/runs/active" ] && { echo "migrate: a run is still active in .claude/runs/active; finish it on the idleflow version that started it, then run this again" >&2; exit 1; }
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "migrate: a merge is in progress; finish or abort it first" >&2; exit 1; }
@@ -4370,6 +4391,7 @@ Task: $tid")
       gcommit -m "chore: move idleflow files to .idleflow/" -- "${paths[@]}"
       echo "migrate: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
+    migrate_slim
     ;;
   session-name)
     # Named by time and author, not by a running number: two people writing a note on the same
