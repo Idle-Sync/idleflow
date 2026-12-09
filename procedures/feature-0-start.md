@@ -11,6 +11,8 @@ bash "$RUN" modes                    # add --asking <mode> and --care <mode> whe
 LESSONS=$(bash "$RUN" path lessons)  # .idleflow/lessons.md, or docs/lessons.md under lessons_in: docs
 ```
 
+When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md` now, before any spawn.
+
 `new` parks a run left active, and refuses, changing nothing, while another session may still be building it: show its message and stop. Run `new --park` only when the human says that run is over.
 
 **Repo commands**, asked right after R6 in step 2; none runs before that. Before R6, when `context.md` §5's "UI components" line names an installer and `component_add:` in conventions "Repo fit" is `unset` or missing (then append the line under "Repo fit"), write that command there with `<name>` where the component's name goes. `bash "$RUN" commands` lists the repo's commands (`worktree_setup`, `gate`, `gate_quick`, `preview`, `services`, `services_start`, `code_map_query`, `code_map_status`, `coverage`, `mutation`, `component_add`). For each `unapproved` line, show the exact command and ask: **Approve it** (`bash "$RUN" approve <key>`; stored for this human, asked again whenever the command changes) / **Run without it this time** (`bash "$RUN" skip <key>`). Never approve on the human's behalf.

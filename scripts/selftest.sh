@@ -1008,7 +1008,7 @@ cp "$d-svc.bak" .idleflow/conventions.md && rm -f "$d-svc.bak"; git add .idleflo
 bash "$RUN" new services-none >/dev/null 2>&1
 check "a repo without a services check passes with none" '[ "$(bash "$RUN" services)" = "repo services: none" ]'
 bash "$RUN" finish "done" >/dev/null
-check "the run checks services before the baseline, each build and review, and the gate after merge" 'grep -q "^SERVICES_START_SECONDS=60$" "$HERE/../config/idleflow.conf"'
+check "the services start wait is a setting" 'grep -q "^SERVICES_START_SECONDS=60$" "$HERE/../config/idleflow.conf"'
 
 echo "--- CI evidence for a blocked task"
 # gh is a fake that answers from files, as gh would after its --jq filter: the run ids, each run's
@@ -1111,7 +1111,7 @@ bash "$RUN" new ci-none >/dev/null 2>&1
 check "a run that pushed nothing leaves the remote alone at finish" 'bash "$RUN" finish "done" >/dev/null 2> "$scratch/ci.err" && ! has -F "ci:" "$scratch/ci.err"'
 rm -f .idleflow/idleflow.conf; [ ! -f "$scratch/conf.bak" ] || mv "$scratch/conf.bak" .idleflow/idleflow.conf
 git remote remove origin; git config --unset url."$scratch/ci-remote.git".insteadOf; git rm -rq .github && commit -q -m "no workflows"
-check "a task blocked until a CI job is planned, asked, pushed and read as the run says" 'grep -q "^CI_EVIDENCE_MINUTES=30$" "$HERE/../config/idleflow.conf" && grep -q "^CI_EVIDENCE_TRIES=2$" "$HERE/../config/idleflow.conf" && grep -q "CI_EVIDENCE_TRIES)" "$HERE/conf.sh" && [ -n "$(bash "$RUN" conf | grep -x "CI_EVIDENCE_TRIES=2")" ]'
+check "the CI evidence wait and tries are settings conf prints" 'grep -q "^CI_EVIDENCE_MINUTES=30$" "$HERE/../config/idleflow.conf" && grep -q "^CI_EVIDENCE_TRIES=2$" "$HERE/../config/idleflow.conf" && grep -q "CI_EVIDENCE_TRIES)" "$HERE/conf.sh" && [ -n "$(bash "$RUN" conf | grep -x "CI_EVIDENCE_TRIES=2")" ]'
 
 echo "--- shared resources parallel tasks take turns on"
 git add -u && commit -q -m "tidy before shared resources"
@@ -2175,7 +2175,7 @@ fc="$(mktemp -d)"; ( cd "$fc" && git init -q && mkdir .idleflow && printf 'commi
 det_c="$(cd "$fc" && bash "$RUN" detect)"; cs="$(cd "$fc" && bash "$RUN" commit-style)"
 check "a retired idleflow format with too little history becomes Conventional Commits, and detect says why" '[ "$cs" = conventional ] && echo "$det_c" | has -F "suggest commit_format: conventional — commit_format: idleflow is retired, since its subjects start with a task id"'
 rm -r -- "$fc"
-check "no commit subject idleflow writes or asks for starts with a task id, and setup asks for the style" '! has -F "idleflow: merge \$tid" "$HERE/run.sh"'
+check "the merge commit subject does not start with the task id" '! has -F "idleflow: merge \$tid" "$HERE/run.sh"'
 check "detect suggests generated blocks for a hand-kept index" 'echo "$det" | has "^suggest generated_docs: index.md —"'
 ( cd "$f" && git checkout -q -- index.md 2>/dev/null; printf '# Index\n<!-- idleflow:generated files -->\n<!-- idleflow:end -->\n' > index.md && echo x > é.txt && git add -A && git commit -qm "é" && bash "$RUN" docs >/dev/null )
 check "the files block names non-ASCII files as they are" 'grep -qxF -- "- \`é.txt\` — (describe)" "$f/index.md"'
@@ -2266,7 +2266,9 @@ echo "--- prompt contracts"
 # files themselves, so a trim, a rewrite or a new prompt is checked without a list kept by hand.
 pc_docs() { find "$HERE/../commands" "$HERE/../agents" "$HERE/../procedures" "$HERE/../skills" "$HERE/../templates" -name "*.md"; printf "%s\n" "$HERE/../README.md" "$HERE/../setup.md"; }
 pc_verbs="$(sed -n '/^case "\$cmd" in/,/^esac/p' "$RUN" | grep -E '^  [a-z][a-z0-9|" -]*\)' | sed 's/).*//; s/^ *//' | tr '|' '\n' | tr -d '"' | sort -u)"
-pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case " ${pc_verbs//$'\n'/ } " in *" $v "*) ;; *) echo "$v";; esac; done)"
+# one line with a space on each side, made outside the $( ): bash 3.2 cannot parse ${x//$'\n'/ } there
+pc_vline=" $(printf '%s\n' "$pc_verbs" | tr '\n' ' ') "
+pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case "$pc_vline" in *" $v "*) ;; *) echo "$v";; esac; done)"
 pc_badfile="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(^|[^./A-Za-z0-9_-]|[}>]/)(commands|agents|procedures|skills|templates|scripts|hooks|config)/[A-Za-z0-9_./-]+\.(md|sh|json|conf|mjs|js|py)' 2>/dev/null | sed -E 's/^([}>]\/|[^a-z])//' | sort -u | while read -r f; do [ -e "$HERE/../$f" ] || echo "$f"; done)"
 pc_badname="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE 'idleflow:[a-z][a-z0-9-]+' 2>/dev/null | sort -u | sed 's/^idleflow://' | grep -vxE 'generated|end' | while read -r n; do [ -f "$HERE/../agents/$n.md" ] || [ -f "$HERE/../commands/$n.md" ] || [ -f "$HERE/../skills/$n/SKILL.md" ] || echo "$n"; done)"
 pc_badkey="$(grep -oE 'conventions_value [a-z_]+' "$RUN" | awk '{print $2}' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
@@ -2277,8 +2279,8 @@ check "every conventions key run.sh reads is in the template, or written by run.
 check "the conventions template keeps the defaults run.sh and the agents rely on, each key once" 'cv="$HERE/../templates/conventions.md"; ( for kv in "api_docs: unset" "code_map: none" "explain: unset" "kept_data: unset" "release: unset" "services_start: unset" "services: unset" "shared_resources: unset" "vocabulary_file: idleflow-docs/vocabulary.md" "while_waiting: work"; do has -x "$kv" "$cv" || exit 1; done ) && [ -z "$(grep -oE "^[a-z_]+:" "$cv" | sort | uniq -d)" ]'
 check "prompt text states rules, not examples" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md'
 check "no command labels the idleflow issues it opens" '! grep -rn --exclude=selftest.sh "add-label\|--label" "$HERE/../commands" "$HERE/../procedures" "$HERE/../agents" "$HERE/../templates" "$HERE" | grep -v "/commands/skills-feedback\.md:[0-9]*:.*add-label skill-request"'
-check "pair's plan checkpoint is the plan review question with the brief, and plan_review is a conventions setting" 'has -F " asking plan_review care " "$HERE/run.sh"'
-check "attribution is one rule every commit writer gets" 'grep -q "attribution-guard.sh" "$HERE/../hooks/hooks.json"'
+check "plan_review is a conventions setting run.sh reads" 'has -F " asking plan_review care " "$HERE/run.sh"'
+check "the attribution guard hook is registered" 'grep -q "attribution-guard.sh" "$HERE/../hooks/hooks.json"'
 # the attribution guard: under co_author_claude: no, a commit, tag, release or pull request never credits an assistant
 ag="$scratch/attrfx"; mkdir -p "$ag" && git -C "$ag" init -q && printf 'co_author_claude: no\n' > "$ag/CLAUDE.md"
 printf 'fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' > "$ag/msg.txt"; printf 'fix: y\n\nthe body names a `Claude-Session:` trailer in a sentence\n' > "$ag/ok.txt"
@@ -2315,12 +2317,12 @@ check "the vocabulary template seeds terms a new repo's docs are checked against
 check "a check on a writer that pauses between lines still sees the match" '{ echo a; sleep 0.3; echo b; } | has a'
 check "no script pipes into a grep that stops at its first match" '[ -z "$(find "$HERE/.." -name "*.sh" -not -path "*/.git/*" -not -path "*/.idleflow/*" -not -path "*/node_modules/*" -exec grep -nE "(^|[^|])\| *e?grep( +-[^ ]+)* +(-[A-Za-z]*[q][A-Za-z]*|--[q]uiet|--[s]ilent)( |\$)" {} +)" ]'
 check "STEP_DESIGN is a setting" 'grep -q STEP_DESIGN "$HERE/conf.sh" && grep -q "^STEP_DESIGN=auto" "$HERE/../config/idleflow.conf"'
-check "the human chooses a design direction before the design system" 'grep -q "STEP_DESIGN_OPTIONS|" "$HERE/conf.sh" && grep -q "^STEP_DESIGN_OPTIONS=auto" "$HERE/../config/idleflow.conf" && [ -n "$(bash "$RUN" conf | grep -x "STEP_DESIGN_OPTIONS=auto")" ]'
+check "the design options step is a setting, auto by default" 'grep -q "STEP_DESIGN_OPTIONS|" "$HERE/conf.sh" && grep -q "^STEP_DESIGN_OPTIONS=auto" "$HERE/../config/idleflow.conf" && [ -n "$(bash "$RUN" conf | grep -x "STEP_DESIGN_OPTIONS=auto")" ]'
 check "every command reads the talking rules" '[ -z "$(cd "$HERE/../commands" && grep -L "procedures/talking.md" *.md | grep -vx fix.md)" ]'
 check "curated suggestions live in one file, every entry complete, and no prompt names one" 'cs="$HERE/../docs/research/curated-suggestions.md"; [ -f "$cs" ] && names="$(sed -n "s/^## //p" "$cs")" && [ -n "$names" ] && for f in capability signals what install "key steps" "check first" alternatives sources "last checked"; do [ "$(grep -cE "^$f:( |\$)" "$cs")" = "$(echo "$names" | wc -l | tr -d " ")" ] || cs_bad=1; done && [ -z "${cs_bad:-}" ] && { echo "$names" | while IFS= read -r n; do grep -rlw "${n%% *}" "$HERE/../agents" "$HERE/../commands" "$HERE/../procedures" "$HERE/../skills" 2>/dev/null || true; done; } > "$scratch/cs-named" && [ ! -s "$scratch/cs-named" ]'
 check "the conformance reviewer names every field the implementer's report has" 'fields="$(sed -n "/^## Report fields/,/^## /p" "$HERE/../agents/implementer.md" | grep -o "^[a-z_]*:" | tr -d :)"; [ -n "$fields" ] && missing_fields="$(for rf in $fields; do grep -qF "\`$rf\`" "$HERE/../agents/review-conform.md" || echo "$rf"; done)"; [ -z "$missing_fields" ]'
-check "a run goes on while a slow step runs only where nothing depends on its result" 'grep -q "language tone explain asking plan_review care report learning while_waiting rereview component_add; do" "$HERE/run.sh"'
-check "how much idleflow explains is one setting every command follows" 'grep -q "services_start language tone explain" "$HERE/run.sh"'
+check "while_waiting is a conventions setting run.sh reads" 'grep -q "language tone explain asking plan_review care report learning while_waiting rereview component_add; do" "$HERE/run.sh"'
+check "explain is a conventions setting run.sh reads" 'grep -q "services_start language tone explain" "$HERE/run.sh"'
 
 # one term per concept: run.sh vocab over idleflow's own Markdown, and what it counts as a hit
 check "idleflow's own Markdown uses one term per concept (vocabulary.md)" '(cd "$HERE/.." && bash "$RUN" vocab --all) > "$scratch/vocab.out" 2>&1'
@@ -2436,7 +2438,7 @@ grep -o 'hit("[a-z-]*"' "$HERE/slop-scan.sh" | cut -d'"' -f2 | sort -u > "$scrat
 grep -o "flag('[a-z-]*'" "$HERE/slop-page.js" | cut -d"'" -f2 | sort -u > "$scratch/slop-page-ids"
 check "every pattern the scan or the page measure reports is in the catalogue, and every static or rendered row has its check" 'cut -f1 "$scratch/slop-cat.tsv" | sort -u > "$scratch/slop-cat-ids" && [ -z "$(cat "$scratch/slop-scan-ids" "$scratch/slop-page-ids" | sort -u | comm -23 - "$scratch/slop-cat-ids")" ] && [ -z "$(grep "static" "$scratch/slop-cat.tsv" | cut -f1 | sort -u | comm -23 - "$scratch/slop-scan-ids")" ] && [ -z "$(grep "rendered" "$scratch/slop-cat.tsv" | grep -v "static" | cut -f1 | sort -u | comm -23 - "$scratch/slop-page-ids")" ] && [ -s "$scratch/slop-cat-ids" ]'
 if command -v node >/dev/null 2>&1; then check "slop-page.js parses as the one expression a browser tool evaluates" 'node --check "$HERE/slop-page.js"'; fi
-check "preview screens are marked for the slop measures, and the auditor scopes a page that marks none" 'has -F "data-slop-scope" "$HERE/slop-page.js"'
+check "the rendered slop measures read the slop scope mark" 'has -F "data-slop-scope" "$HERE/slop-page.js"'
 slop_chrome=""
 for b in google-chrome chromium chromium-browser; do command -v "$b" >/dev/null 2>&1 && { slop_chrome="$b"; break; }; done
 if [ -n "$slop_chrome" ] && command -v timeout >/dev/null 2>&1; then
@@ -2477,7 +2479,7 @@ printf '%s\n' '- [r8] (src/api/**) validate ids  at the boundary  (seen 2x)' >> 
 check "the doctor reports one lesson on two lines, as a union merge of two edits leaves it" '(cd "$lx" && bash "$RUN" lessons --check | has -x "dup [0-9]* [0-9]*" && bash "$RUN" doctor 2>/dev/null | has "^warn lessons-dup: ")'
 ax="$scratch/auditfx"; mkdir -p "$ax" && git -C "$ax" init -q && git -C "$ax" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 check "an audit run and a blitz run may serve the main checkout and an ordinary run may not" '(cd "$ax" && bash "$RUN" new --audit unslopify >/dev/null && [ "$(bash "$RUN" get kind)" = audit ] && [ -d .idleflow/runs/active/slop ] && bash "$RUN" preview main start | has -x "preview: none" && bash "$RUN" finish done >/dev/null && bash "$RUN" new plain >/dev/null && ! bash "$RUN" preview main start 2>/dev/null && bash "$RUN" modes --care blitz >/dev/null && bash "$RUN" preview main start | has -x "preview: none"; r=$?; bash "$RUN" finish done >/dev/null; [ "$r" = 0 ])'
-check "unslopify audits, asks, fixes through a run and checks the fixed pages again" '[ -s "$HERE/../docs/research/ui-slop.md" ]'
+check "the UI slop research file exists" '[ -s "$HERE/../docs/research/ui-slop.md" ]'
 # the UX reviewer: walks journeys as an end user, after the design reviewer and on its own
 # API docs: the source lists, their check and stamp, and the run that keeps the docs true to the code
 ad="$scratch/apidocs"; mkdir -p "$ad/src" "$ad/docs/api" "$ad/.idleflow" && git -C "$ad" init -q
@@ -2532,7 +2534,7 @@ git init -q "$d/gc-probe"
 check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_GITCONFIG" ] && [ -O "$SUITE_GITCONFIG" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
 check "a check cannot move the suite's folder: d is read-only" '! (d=/elsewhere) 2>/dev/null && [ "$d" = "$SUITE_ROOT" ]'
 # #318 item 4: /idleflow:design passes, and the polish pass after merge
-check "the component library installer is an approved repo command an implementer of a ui task gets, with the preview" 'grep -q "^REPO_COMMANDS=.* component_add\"" "$HERE/run.sh"'
+check "component_add is a repo command" 'grep -q "^REPO_COMMANDS=.* component_add\"" "$HERE/run.sh"'
 check "the design agents read the design knowledge base, which gives each principle sourced examples and when it does not apply" 'kb="$HERE/../docs/research/design-knowledge.md"; [ -f "$kb" ] && has "^Research date: " "$kb" && np="$(grep -c "^### [0-9]" "$kb")"; [ "$np" -ge 60 ] && [ "$(grep -c "^- \*\*Seen in\*\*:" "$kb")" = "$np" ] && [ "$(grep -c "^- \*\*Not when\*\*:" "$kb")" = "$np" ] && [ "$(grep -c "^- \*\*Sources\*\*:" "$kb")" = "$np" ] && has -i "^#.*usability principles" "$kb" && has -i "^#.*feedback and continuity" "$kb"'
 
 # the lifecycle hunt: maps, plays out and probes lifecycles; the red team checks plans against it
@@ -2540,10 +2542,10 @@ check "the design agents read the design knowledge base, which gives each princi
 # blueprints: ideas without code, saved for later, built from as an issue, suggested when worth it
 printf '%s\n' '# Blueprint: sign-in by emailed link' 'An end user signs in with a link sent to their email (in plain words).' 'It calls sendLink when the button is pressed.' 'Stored in user_tokens for a day.' 'See src/auth/link.py for details.' 'It runs validate() before saving.' 'Then fetch(url) gets it.' 'One or more user(s) and a 2.5 kWh limit, 1/2.5 of the time (rarely).' 'A line that names a word on purpose: sendLink <!-- blueprint: allow -->' > "$scratch/bp.md"
 check "blueprint-check lists code, identifiers, file names and calls, and passes plain language" '{ bash "$RUN" blueprint-check "$scratch/bp.md" > "$scratch/bp.out"; [ "$?" = 1 ]; } && [ "$(wc -l < "$scratch/bp.out" | tr -d " ")" = 5 ] && has -F "bp.md:7: call" "$scratch/bp.out" && has -F "bp.md:3: identifier" "$scratch/bp.out" && has -F "bp.md:5: file name" "$scratch/bp.out" && has -F "bp.md:6: call" "$scratch/bp.out" && bash "$RUN" blueprint-check "$HERE/../templates/blueprint.md"'
-check "a blueprint is saved to the library, built from as an issue, and suggested when worth keeping" 'bash "$RUN" path blueprints | has "\.idleflow/blueprints\$"'
+check "run.sh path names the blueprint library" 'bash "$RUN" path blueprints | has "\.idleflow/blueprints\$"'
 
 # refine: a written PRD's edge cases researched with sources and walked one topic at a time
-check "/idleflow:refine and its edge researcher exist, with valid frontmatter" 'bash "$RUN" agent edge-researcher | has -x "agent: idleflow:edge-researcher" && has "|edge-researcher) echo research;;" "$RUN"'
+check "the edge researcher agent resolves, with its routing kind" 'bash "$RUN" agent edge-researcher | has -x "agent: idleflow:edge-researcher" && has "|edge-researcher) echo research;;" "$RUN"'
 check "/idleflow:refine writes the edge cases where run.sh path research points" 'case "$(bash "$RUN" path --relative research)" in idleflow-docs/research|docs/research) true;; *) false;; esac && bash "$RUN" path --relative prd | has "prd\.md\$" && bash "$RUN" path research | has "/research\$"'
 
 # the launch kit: prepared from what shipped, every claim traced, every asset licensed, nothing published

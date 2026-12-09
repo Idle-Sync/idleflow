@@ -36,7 +36,7 @@ Wherever the feature procedure spawns an implementer (build, retry, `edit` round
 3. **Ask** with AskUserQuestion: **Done, check it** / **Give me a hint** / **Build this task for me** / **Stop the run**.
    - **Give me a hint**: one more step towards the answer, more concrete than the last, never the code; then ask again.
    - **Build this task for me**: spawn the task's implementer as the feature procedure says, for this task alone, keeping the human's commits (`Go on from your commits: <base sha>..HEAD`); the next task goes back to the human.
-   - **Stop the run**: remove the worktrees, run the **Plugin gaps** question from step 9, and `bash "$RUN" finish needs-human`.
+   - **Stop the run**: remove the worktrees, run the **Plugin gaps** question (`commands/feature.md`), and `bash "$RUN" finish needs-human`.
    - If the human answers that the task needs a file it does not own: write `.idleflow-run/result.md` with `status: blocked` and `blocked_on:` naming the file and why, run `bash "$RUN" report <task-id>`, and handle it as step 5 says. Before step 5 restarts the task in a new worktree (`wt add` resets the task's branch), keep the human's commits: `git branch -f idleflow/<run id>/<task-id>-by-hand idleflow/<run id>/<task-id>`, and tell the human that branch holds their earlier work.
    - With no human present, build nothing: stop with `needs-human` and say the run waits for the human to build its next task.
 4. **Done, check it.** Run these before any report; none counts as a retry:
