@@ -27,6 +27,8 @@
 
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# a hook: on a bash older than 4, rt.sh exits 0 here and allows, instead of stopping
+IDLEFLOW_HOOK=1
 # shellcheck source=/dev/null
 source "$HERE/rt.sh"
 
