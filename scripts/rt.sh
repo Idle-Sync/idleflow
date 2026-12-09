@@ -10,6 +10,13 @@
 #   3. node                  (>= 18)
 # Exit 127 with a message if none is found. The caller decides whether that is fatal.
 
+# idleflow needs bash 4 or newer. Every script that runs a runtime sources this file first, so an old
+# bash (macOS ships 3.2 as /bin/bash) stops here with what to do, before anything it cannot parse.
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
+  echo "idleflow: needs bash 4 or newer; this is bash ${BASH_VERSION:-unknown}. On macOS: brew install bash, then open a new terminal so bash --version shows 4 or newer" >&2
+  exit 2
+fi
+
 _IDLEFLOW_RT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _idleflow_py_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' </dev/null >/dev/null 2>&1; }
