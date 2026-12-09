@@ -2871,7 +2871,7 @@ JSON
         blocked="$(plan_field "$tid" blocked_until)"
         case "$(printf '%s' "$blocked" | tr '[:upper:]' '[:lower:]')" in ""|none) ;; *) echo "wt add: $tid is blocked until a revision ($blocked); have the planner revise its section first, which sets blocked_until: none" >&2; exit 8;; esac
         # the scope stop, in code: no task starts while growth past the threshold waits for an answer
-        if scope_stop_open; then echo "wt add: the scope grew past its threshold since it was agreed and is not answered yet; run.sh scope show, then scope settle" >&2; exit 10; fi
+        if scope_stop_open; then echo "wt add: the scope grew past its threshold since it was agreed and is not answered yet; ask the human the scope question of step 3 (procedures/feature-3-plan.md, Scope change)" >&2; exit 10; fi
         p="$(wt_path "$tid")"; br="idleflow/$id/$tid"
         from="$(split_from "$tid")"
         # a kept sub-task's branch already holds what bring_split brought over
@@ -3702,8 +3702,8 @@ JSON
       n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
       case "$n" in ''|*[!0-9]*) n=0;; esac
       [ "$n" -lt "${MAX_RETRIES:-1}" ] || { echo "round: $tid has used its $n of MAX_RETRIES (${MAX_RETRIES:-1}) retries" >&2; exit 4; }
-    elif [ "$kind" != message ]; then
-      # two fix rounds per task; after them the rejection takes the rebuild path (step 7)
+    else
+      # two fix rounds per task, a message round among them; after them the rejection takes the rebuild path (step 7)
       n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || true)"
       case "$n" in ''|*[!0-9]*) n=0;; esac
       [ "$n" -lt 2 ] || { echo "round: $tid has used its 2 fix rounds; answer this rejection with round $tid rebuild" >&2; exit 4; }

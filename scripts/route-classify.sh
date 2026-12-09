@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC2034  # read by rt.sh, sourced below
 IDLEFLOW_HOOK=1
 # its stdout is a route: the old-bash notice is left to the hooks whose output Claude Code shows
+# shellcheck disable=SC2034  # read by rt.sh, sourced below
 IDLEFLOW_HOOK_QUIET=1
 # shellcheck source=/dev/null
 source "$HERE/rt.sh"
