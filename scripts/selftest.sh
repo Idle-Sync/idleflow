@@ -740,7 +740,10 @@ mkdir -p "$utmp/ports/4405.lock" "$utmp/ports/4405.lock.takeover"; echo "$dead" 
 bash "$RUN" wt add TG >/dev/null 2>&1
 check "a dead lock another run is taking over is skipped" '[ "$(bash "$RUN" get tasks.TG.port)" = 4408 ] && [ "$(cat "$utmp/ports/4405.lock/pid")" = "$dead" ]'
 rm -f "$utmp/ports/4405.lock/pid"; rmdir "$utmp/ports/4405.lock" "$utmp/ports/4405.lock.takeover"
-check "a task's temp folder is short and outside the repo" 't="$(bash "$RUN" exec TA -- sh -c "echo \$TMPDIR")"; [ "${#t}" -eq $(( ${#utmp} + 14 )) ] && [ -d "$t" ] && case "$t" in "$d"/*) false;; *) true;; esac'
+# no_wt <task>: neither git nor the disk has a worktree for the task in the repo the section is in
+# (its own folder, never $d: from "path / migrate" on, sections run in the migrated repo)
+no_wt() { [ ! -d "${PWD}__wt/$1" ] && [ ! -d "$PWD/.idleflow/worktrees/$1" ] && ! git worktree list --porcelain | grep -E "^worktree .*/$1\$" >/dev/null; }
+check "a task's temp folder is short and outside the repo" 't="$(bash "$RUN" exec TA -- sh -c "echo \$TMPDIR")"; [ "${#t}" -eq $(( ${#utmp} + 14 )) ] && [ -d "$t" ] && case "$t" in "$PWD"/*|"$(git rev-parse --show-toplevel)"/*) false;; *) true;; esac'
 if [ -n "$can_symlink" ]; then
   mkdir -p "$d-tmp/r2" "$d-tmp/elsewhere"; ln -s "$d-tmp/elsewhere" "$d-tmp/r2/idleflow-$(id -u)"
   check "a user folder under the temp root that is a symlink is refused" '! IDLEFLOW_TMP_ROOT="$d-tmp/r2" bash "$RUN" exec TA -- true 2>/dev/null && [ -z "$(ls -A "$d-tmp/elsewhere")" ]'
@@ -1123,24 +1126,32 @@ check "plan-check accepts uses: naming resources conventions or the plan declare
 check "a part of shared_resources that is not <name> — <what uses it> names nothing, and plan-check says so" '! echo "$pc" | has "uses they" && echo "$pc" | has -F "plan-check: shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'"'
 check "plan-check names a resource nothing declares, a bad name and uses: on lines of their own" 'echo "$pc" | has -F "plan-check: T4 uses ghost, which neither shared_resources in conventions nor the plan" && echo "$pc" | has -F "plan-check: T4 uses '"'"'Bad_Name'"'"', which is not a resource name" && echo "$pc" | has -F "plan-check: T5 lists its uses: on lines of their own"'
 for t in T1 T2 T3; do bash "$RUN" wt add "$t" >/dev/null 2>&1; done
-sr="$d-tmp/shared-order"; : > "$sr"
-bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; sleep 6; echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
-for _ in $(seq 1 50); do grep -q T1-start "$sr" && break; sleep 0.1; done
+# Each holder below keeps its resource until the test has seen the other side wait, never for a set
+# time: on a slow machine a fixed sleep ends before the waiter starts, and nothing is tested.
+# hold_until <file>: a command that holds until <file> exists (at most 60s); release <file> ends it
+hold_until() { printf 'n=0; while [ ! -e %q ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done' "$1"; }
+# seen <file> <pattern>: waits up to 60s for <pattern> in <file>
+seen() { local n=0; while ! grep -q "$2" "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done; grep -q "$2" "$1" 2>/dev/null; }
+sr="$d-tmp/shared-order"; : > "$sr"; rel="$d-tmp/shared-release"; rm -f "$rel"
+bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; $(hold_until "$rel"); echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
+seen "$sr" T1-start
 bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1
 bash "$RUN" exec T3 -- sh -c "echo T3 >> '$sr'" > /dev/null 2>&1
-t2err="$(bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" 2>&1)"; order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
-wait "$e1"
-check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
+bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" > /dev/null 2>&1 & e2=$!
+t2seen=0; seen .idleflow/runs/active/tasks/T2/jobs/1/log "waiting for the shared resource" && t2seen=1
+touch "$rel"; wait "$e2"; wait "$e1"
+order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
+check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$t2seen" = 1 ] && [ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
 check "a job's command file keeps the command as asked, without the hold" '! grep -q " lock " .idleflow/runs/active/tasks/T2/jobs/1/command'
 check "the resources are free once their commands end" '[ -z "$(ls -A "$utmp/resources" 2>/dev/null)" ]'
 mkdir -p "$utmp/resources/device/pids"; printf 'elsewhere\tr0\tT9\n' > "$utmp/resources/device/owner"; : > "$utmp/resources/device/pids/999999"
 check "a resource whose holder has died is taken" 'bash "$RUN" exec T2 -- true >/dev/null 2>&1 && [ ! -d "$utmp/resources/device" ]'
 bash "$RUN" exec T1 --limit 1 -- sleep 30 > /dev/null 2>&1
 check "a job stopped at its limit gives its resources back" 'bash "$RUN" lock --wait 1 integration-db -- true 2>/dev/null'
-bash "$RUN" lock device -- sleep 3 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+rm -f "$rel"; bash "$RUN" lock device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
 lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
-wait "$lk"
+touch "$rel"; wait "$lk"
 check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
@@ -1149,17 +1160,19 @@ for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
 bash "$RUN" finish "done" >/dev/null 2>&1
 printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
 bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
-bash "$RUN" lock scratch-dir -- sleep 3 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
-gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
-wait "$lk"
+rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+( seen .idleflow/runs/active/repo-gate-base.log "waiting for the shared resource" && sleep 10; touch "$rel" ) & rl=$!
+g0="$(date +%s)"; gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?; gwall=$(( $(date +%s) - g0 )); glog="$(cat .idleflow/runs/active/repo-gate-base.log 2>/dev/null)"
+wait "$rl"; wait "$lk"
 check "the gate holds every declared resource, so it waits for one another holds" '[ "$grc" = 0 ] && echo "$glog" | has "waiting for the shared resource scratch-dir" && echo "$glog" | has -x gate-ran'
-check "the time a gate waited is not counted as its own" '[ "$(bash "$RUN" get gate_seconds_max)" -lt 2 ]'
+gwaited="$(echo "$glog" | sed -n "s/.*holding .*scratch-dir.* after waiting \([0-9]*\)s.*/\1/p" | head -1)"
+check "the time a gate waited is not counted as its own" '[ "${gwaited:-0}" -ge 10 ] && [ "$(bash "$RUN" get gate_seconds_max)" -le $(( gwall - gwaited )) ]'
 bash "$RUN" custom set LOCK_WAIT_SECONDS 1 >/dev/null
-bash "$RUN" lock scratch-dir -- sleep 4 & lk=$!
-for _ in $(seq 1 50); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
+rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
 gout="$(bash "$RUN" repo-gate base 2>&1)"; grc=$?
-wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
+touch "$rel"; wait "$lk"; bash "$RUN" custom unset LOCK_WAIT_SECONDS >/dev/null
 check "a gate whose resource stays held is not run and exits 69, never as a red gate" '[ "$grc" = 69 ] && echo "$gout" | has "^repo gate base: not run, a shared resource stayed held (exit 69)"'
 bash "$RUN" finish "done" >/dev/null 2>&1; git config --local --unset idleflow.approved-gate
 check "LOCK_WAIT_SECONDS is a setting with a bound" 'grep -q "^LOCK_WAIT_SECONDS=1800$" "$HERE/../config/idleflow.conf" && grep -q "LOCK_WAIT_SECONDS)" "$HERE/conf.sh"'
@@ -1454,7 +1467,7 @@ check "extract reads a CRLF plan and keeps code fences in the task" '[ "$(cat "$
 printf '%s\n' '## Tasks' '### T1: first' 'blocked_until: none   # nothing to wait for' '### T2: waits' 'depends_on: [T1]' 'blocked_until: revision — the error code CI prints for T1' '```' 'blocked_until: none' '```' '### T3: plain' 'owns: [c]' > .idleflow/runs/active/plan.md
 check "plan-field reads a task's own field, not another's or a fenced one" '[ "$(bash "$RUN" plan-field T1 blocked_until)" = none ] && [ "$(bash "$RUN" plan-field T2 blocked_until)" = "revision — the error code CI prints for T1" ] && [ -z "$(bash "$RUN" plan-field T3 blocked_until)" ]'
 out="$(bash "$RUN" wt add T2 2>&1)"; rc=$?
-check "wt add refuses a task blocked until a revision, and creates nothing" '[ "$rc" = 8 ] && echo "$out" | has "T2 is blocked until a revision (revision — the error code CI prints for T1)" && [ ! -d "$(dirname "$d")/$(basename "$d")__wt/T2" ] && ! git rev-parse -q --verify "refs/heads/idleflow/$(bash "$RUN" get id)/T2" >/dev/null && [ -z "$(bash "$RUN" get tasks.T2 2>/dev/null)" ]'
+check "wt add refuses a task blocked until a revision, and creates nothing" '[ "$rc" = 8 ] && echo "$out" | has "T2 is blocked until a revision (revision — the error code CI prints for T1)" && no_wt T2 && ! git rev-parse -q --verify "refs/heads/idleflow/$(bash "$RUN" get id)/T2" >/dev/null && [ -z "$(bash "$RUN" get tasks.T2 2>/dev/null)" ]'
 # a plan longer than a pipe holds, with the field near its top: the reader must still exit 0
 { printf '%s\n' '## Tasks' '### T1: first' 'blocked_until: revision — the code CI prints for #47   # waits on T0'; for _ in $(seq 1 3000); do printf 'notes: %s\n' "a line of text that makes the plan long enough to fill a pipe"; done; } > .idleflow/runs/active/plan.md
 check "plan-field reads a long plan and keeps a # in the field's text" 'v="$(bash "$RUN" plan-field T1 blocked_until)" && [ "$v" = "revision — the code CI prints for #47" ]'
@@ -1517,7 +1530,7 @@ check "plan-check refuses a split file no sub-task owns, one two sub-tasks own, 
 printf '%s\n' '## Tasks' '### T2: part a' 'from: T1' 'owns: [src/sa/**]' '### T3: part b' 'from: `T1` # the split task' 'owns: [src/sb/**, src/sc/**]' '### T6: not owned yet' 'from: T1' 'owns: [src/se/**]' > .idleflow/runs/active/plan.md
 check "plan-check passes a split whose sub-tasks own every file it changed" '[ "$(bash "$RUN" plan-check 2>&1)" = "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file" ]'
 out="$(bash "$RUN" wt add T6 HEAD 2>&1)"; rc=$?
-check "wt add refuses a sub-task that owns nothing yet, and creates nothing (exit 9)" '[ "$rc" = 9 ] && echo "$out" | has -F "T6 has from: T1 but owns nothing yet; run.sh own T6 first" && [ ! -d "$(dirname "$d")/$(basename "$d")__wt/T6" ] && ! git rev-parse -q --verify "refs/heads/idleflow/$(bash "$RUN" get id)/T6" >/dev/null'
+check "wt add refuses a sub-task that owns nothing yet, and creates nothing (exit 9)" '[ "$rc" = 9 ] && echo "$out" | has -F "T6 has from: T1 but owns nothing yet; run.sh own T6 first" && no_wt T6 && ! git rev-parse -q --verify "refs/heads/idleflow/$(bash "$RUN" get id)/T6" >/dev/null'
 bash "$RUN" own T2 '["src/sa/**"]'; bash "$RUN" own T3 '["src/sb/**","src/sc/**"]'
 w2="$(bash "$RUN" wt add T2 HEAD 2> "$scratch/bring2.err")"
 w3="$(bash "$RUN" wt add T3 HEAD 2> "$scratch/bring3.err")"
@@ -1795,7 +1808,7 @@ prm_low="$(cd "$cr" && bash "$RUN" promote blitz 2>&1)"; prm_low_rc=$?
 check "promote refuses a care below the conventions' care, and one not on the ladder" '[ "$prm_low_rc" = 1 ] && echo "$prm_low" | has -F "blitz is below it" && ! (cd "$cr" && bash "$RUN" promote fast 2>/dev/null)'
 iss="$(cd "$cr" && bash "$RUN" promote normal)"
 pif="$cr/.idleflow/runs/active/issue.md"; cp "$pif" "$scratch/promote-issue.md" 2>/dev/null; pf0=$fails
-check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(native "$pif")" ] && has -x "# Promote this project to care: normal" "$pif"'
+check "promote prints the issue's path and gives it its title" '[ "$iss" = "$(top "$cr")/.idleflow/runs/active/issue.md" ] && has -x "# Promote this project to care: normal" "$pif"'
 check "the promotion issue lists the runs below the target with their files, and no run at or above it" 'has -x -- "- run r1 (care blitz, done): a.txt" "$pif" && has -x -- "- run r3 (care mvp, needs-human): files git cannot tell" "$pif" && has -x -- "- run r4 (care blitz, done): d.txt" "$pif" && ! has -F "run r2 " "$pif" && ! has -F "run r0 " "$pif"'
 check "the promotion issue names the open debt and leaves out a fenced or commented heading" 'has -x -- "- No test for the export — where: a.txt" "$pif" && ! has -F "an example" "$pif"'
 check "the promotion issue holds the bar from the lowest care built under up to the target, and no higher" 'has -F "main user flows" "$pif" && has -F "Edge-case tests" "$pif" && ! has -F "A test for every rule" "$pif"'
