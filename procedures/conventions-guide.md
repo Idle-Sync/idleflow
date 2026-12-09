@@ -143,6 +143,16 @@ How idleflow talks to the human (`procedures/talking.md` in the plugin).
   decided for the human, risks, size, what comes next) and asks Build it, Change something or Stop;
   `auto` shows the brief and starts building, as a run with no human present or under `autopilot`
   always does; under `pair` the brief is always asked about.
+- `scope_warning`: what a run does when its agreed scope grows. A run's scope (its tasks, estimated
+  lines and estimated minutes) is frozen when its plan is agreed, and a milestone's when its boxes in
+  `progress.md` are agreed; each later change is recorded in the work history with who asked and
+  what it added. `flag` (default, also when missing) stops once the estimated minutes or tasks grew
+  past `SCOPE_GROWTH_PCT` (25%) or after `SCOPE_CHANGES` (3) changes, shows the agreed scope against
+  the current one, and asks: accept the new scope, move the new parts to a new issue, or cut back to
+  the agreed scope; with no human present the run cuts back and files the new parts as an issue.
+  `quiet` never stops, still records each change and states the growth in the final report. `off`
+  keeps and reports nothing. The two thresholds live in `config/idleflow.conf` and are set with
+  `/idleflow:customize`.
 - `report`: `builder` (tasks, files, tests, commands) or `manager` (what changed for end users, what
   is left, risk, time and cost, with the commands in a closing section).
 - `learning`: `off`, `teach` (novice explanations and a learning note per run in the learning log)
