@@ -571,13 +571,13 @@ For a horizontal row, swap `to bottom` for `to right`, use `scroll(self inline)`
 
 ## Native rubber-banding, contained
 
-**What and why.** At a scroll edge the platform gives its own feedback: iOS and macOS bounce (rubber-banding), Android 12 and later stretches, and Firefox has done the same on macOS, Windows and Linux since versions 89, 113 and 130. The feedback says "this is the end" in the way end users know from every other app, so keep it. What goes wrong is chaining. A scroll that reaches the end of an inner area carries on into the next scroller out: a modal or drawer scrolls the page behind it, pull-to-refresh reloads from inside a chat panel, and a horizontal row swipes the browser back a page. `overscroll-behavior` stops the chain on the element where it is wrong, and leaves the bounce. Rubber-banding written in JavaScript fights the native scroll: it needs non-passive touch listeners, which slow every scroll. Chrome treats those listeners on the document as passive and ignores their `preventDefault()`, and Apple's guidelines ask custom scrolling to keep the elastic behaviour people expect.
+**What and why.** At a scroll edge the platform gives its own feedback: iOS and macOS bounce (rubber-banding), Android 12 and later stretches, and Firefox has done the same on macOS, Windows and Linux since versions 89, 113 and 130. The feedback says "this is the end" in the way end users know from every other app, so keep it. What goes wrong is chaining. A scroll that reaches the end of an inner area carries on into the next scroller out: a modal or drawer scrolls the page behind it, pull-to-refresh reloads from inside a chat panel, and a horizontal row swipes the browser back a page. `overscroll-behavior` stops the chain on the element where it is wrong, and leaves the bounce. Rubber-banding written in JavaScript fights the native scroll: it needs touch listeners that can cancel scrolling, which make every scroll wait on script. Chrome treats touch listeners on the document as passive unless they opt out with `{ passive: false }`, so a plain one cannot cancel anything, and Apple's guidelines ask custom scrolling to keep the elastic behaviour people expect.
 
 **Numbers.**
 - `overscroll-behavior: contain` on an inner scroller (a modal body, a drawer, a chat panel, a dropdown list) stops scroll chaining and keeps the bounce inside it. `none` also removes the bounce: use it only where a bounce would look broken, such as a full-screen canvas or a map.
 - `overscroll-behavior-x: contain` on a horizontal row keeps a swipe at its end from going back a page.
-- `overscroll-behavior-y: contain` on `body` turns off pull-to-refresh on a page that refreshes itself.
-- Support: `overscroll-behavior`, `-x` and `-y` since Chrome 65 (partial from 63), Firefox 59 and Safari 16. The `-inline` and `-block` longhands since Chrome 77, Firefox 73 and Safari 16.
+- `overscroll-behavior-y: contain` on `html` turns off pull-to-refresh on a page that refreshes itself. The page reads the property from `html`: Firefox and Safari always have, Chrome since 140. Set it on `body` as well for Chrome before 140.
+- Support: `overscroll-behavior`, `-x` and `-y` since Chrome 65 (partial from 63), Firefox 59 and Safari 16; the `-inline` and `-block` longhands since Chrome 77, Firefox 73 and Safari 16. On an area with nothing to scroll, the property works only from Chrome 144 and Firefox 150, and not yet in Safari: there, the scroll still chains to the page behind.
 - In Safari today: pull-to-refresh on iOS and the back-swipe on macOS ignore it (WebKit bugs 275947 and 240183). Design so that their firing does no harm.
 
 **Not when.** Never on the page itself with `none` "to make it feel like an app": the end user loses the edge feedback and pull-to-refresh with nothing in return. Never emulate a bounce with transforms on touch or wheel events. Leave alone a scroller whose chaining is wanted, such as a short section of an article that should hand the scroll on to the page.
@@ -601,7 +601,7 @@ export function ChatPanel({ messages }: { messages: { id: string; text: string }
 }
 
 export function CardRow({ children }: { children: React.ReactNode }) {
-  return <div className="flex gap-4 overflow-x-auto overscroll-x-contain snap-x">{children}</div>
+  return <div className="flex gap-4 overflow-x-auto overscroll-x-contain">{children}</div>
 }
 ```
 
@@ -620,7 +620,7 @@ export function CardRow({ children }: { children: React.ReactNode }) {
 
 **States.**
 - Scroll an inner area to its end and keep going: it bounces or stretches, and the page behind does not move.
-- A short inner area with nothing to scroll: the page behind stays put while the area is under the pointer or finger.
+- A short inner area with nothing to scroll: the page behind stays put while the area is under the pointer or finger (Chrome 144 and later, Firefox 150 and later; Safari still scrolls the page).
 - A horizontal row scrolled to its end, then swiped further: no back navigation (Chrome, Firefox; Safari does not honour it yet).
 - Pull down inside the inner area on a phone: no page reload (Chrome on Android).
 - The page itself still bounces or stretches at its top and bottom.
@@ -628,6 +628,8 @@ export function CardRow({ children }: { children: React.ReactNode }) {
 **Source.**
 - https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior
 - https://developer.chrome.com/blog/overscroll-behavior
+- https://chromestatus.com/feature/6210047134400512
+- https://chromestatus.com/feature/5129635997941760
 - https://developer.chrome.com/blog/scrolling-intervention
 - https://developer.apple.com/design/human-interface-guidelines/scroll-views
 - https://developer.android.com/develop/ui/views/touch-and-input/gestures/scroll
@@ -644,10 +646,10 @@ export function CardRow({ children }: { children: React.ReactNode }) {
 **Numbers.**
 - Thumb against track: at least 3:1 contrast (WCAG 2.2 1.4.11 applies once the author restyles it).
 - `scrollbar-width: thin` only on secondary panels. Keep `auto` on the main content: thin halves the target, and end users on a mouse drag it.
-- Colours from tokens: thumb from `muted-foreground` or `border`, track `transparent`.
+- Colours from tokens: thumb `muted-foreground`, track `transparent`. Measure it against the surfaces it sits on: a light token such as `border` gives a thumb near 1.3:1, which fails.
 - `scrollbar-gutter: stable` on a scroller whose content can start to overflow while it is shown.
-- Support: `scrollbar-color` since Chrome 121, Firefox 64 and Safari 26.2. `scrollbar-width` since Chrome 121, Firefox 64 and Safari 18.2. `scrollbar-gutter` since Chrome 94, Firefox 97 and Safari 18.2. `color-scheme` since Chrome 81, Firefox 96 and Safari 13.
-- Where `scrollbar-color` or `scrollbar-width` applies (inherited from an ancestor too), Chrome 121 and later and Safari ignore `::-webkit-scrollbar` styles. Use the standard properties and no `::-webkit-scrollbar` rules, unless an older Safari must match.
+- Support: `scrollbar-color` since Chrome 121, Firefox 64 and Safari 26.2. `scrollbar-width` since Chrome 121, Firefox 64 and Safari 18.2. `scrollbar-gutter` since Chrome 94, Firefox 97 and Safari 18.2. `color-scheme` since Chrome 81, Firefox 96 and Safari 13. `light-dark()` since Chrome 123, Firefox 120 and Safari 17.5; an older browser keeps its default scrollbar.
+- Where `scrollbar-color` or `scrollbar-width` applies, Chrome 121 and later and Safari ignore `::-webkit-scrollbar` styles. `scrollbar-color` is inherited, so a value on an ancestor counts too; `scrollbar-width` is not. Use the standard properties and no `::-webkit-scrollbar` rules, unless an older Safari must match.
 
 **Not when.**
 - `scrollbar-width: none` on anything an end user scrolls with a mouse: they lose the only drag target and the sign that there is more. Hide one only where another control scrolls the same content, such as a carousel with arrow buttons, and give the area `tabindex="0"` so the keyboard still reaches it.
