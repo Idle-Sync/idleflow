@@ -1,7 +1,5 @@
 # Design data
 
-Search this file for what you need; do not read it whole.
-
 Reference values for `procedures/design.md`. Starting points, not rules: the direction decides, and a value used here is recorded in the repo's design system with the reason. The product's category gives the first starting point (the next section); the platform the stack builds for decides which units and conventions apply ("Platforms other than the web").
 
 ## From product category to a starting system

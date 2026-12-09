@@ -1,7 +1,5 @@
 # UI slop: the catalogue and how it is used
 
-Search this file for what you need; do not read it whole.
-
 Read by `idleflow:slop-auditor` and `/idleflow:unslopify`, by the designer while it designs and by the design reviewer (`procedures/design.md` §9). The evidence for every pattern, with its sources, is in `docs/research/ui-slop.md`. Last reviewed: 2026-12-01. The patterns that mark a UI as generated move within about a year; when this date is more than six months old, the audit says so in its report and the catalogue is due a refresh from new research.
 
 ## What a pattern is

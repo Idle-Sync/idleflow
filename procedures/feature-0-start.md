@@ -11,6 +11,8 @@ bash "$RUN" modes                    # add --asking <mode> and --care <mode> whe
 LESSONS=$(bash "$RUN" path lessons)  # .idleflow/lessons.md, or docs/lessons.md under lessons_in: docs
 ```
 
+When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md` now, before any spawn.
+
 `new` parks a run left active, and refuses, changing nothing, while another session may still be building it: show its message and stop. Run `new --park` only when the human says that run is over.
 
 **A repo with no setup**, when `.idleflow/conventions.md` is missing and `bash "$RUN" purpose` prints `unset`: ask once, before any other question, **Just this fix** (**Just this change** under `/idleflow:feature`) — nothing of idleflow's reaches the repo and no setup question is asked / **Set idleflow up here** — the setup questions first, then the run. **Just this** → `bash "$RUN" purpose set oneoff`, then **The one-off way**. **Set idleflow up here** → follow `commands/setup.md` step 1 whole (the purpose, `bash "$RUN" purpose set <answer>`, and the settings that purpose fixes, written before any other setup question); `oneoff` goes the one-off way, any other answer goes on below as a repo being set up, with those settings already written. With no human present: **Just this**.

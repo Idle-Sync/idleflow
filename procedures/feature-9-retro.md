@@ -4,7 +4,7 @@
 
 `NOTE=$(bash "$RUN" session-name)` when `docs: yes`. Release tag: if `CLAUDE.md` says `releases: github-tagged` and this run completes a milestone (every box under it in `progress.md` "Milestones" is ticked, or one this run's merged tasks make true), propose the version as `${CLAUDE_PLUGIN_ROOT}/skills/release/SKILL.md` steps 2 and 3 say. Spawn `idleflow:retro` with the run folder path, the time log path, the plugin's `templates/time-log.md` path, the `$NOTE` path, the `$LESSONS` path, the progress and index paths and the sessions folder (`bash "$RUN" path progress|index|sessions`), `index_rewrite` from conventions, the output of `bash "$RUN" conf`, the `docs:` value, the tag when there is one, `Vocabulary: <path>` as **Vocabulary** says, and `Unseen UI checks: <n>` when `bash "$RUN" unseen` prints n lines.
 
-**Plugin gaps**, before every `finish` in this run (any status), after the retro when it runs: read `.idleflow/runs/active/gaps.md` if it exists, plus any gap you hit yourself. If there are lines, list them and ask once with AskUserQuestion: **Report them to Idle-Sync/idleflow** / **Not now**. On yes, read `${CLAUDE_PLUGIN_ROOT}/commands/plugin-feedback.md` and follow its batch mode with the lines and the run id. Never open an issue without that answer.
+The **Plugin gaps** question (`commands/feature.md`), after the retro when it runs.
 
 Under `learning: teach`, write and commit the learning note now (`procedures/learning.md`, "Teach"), then run the vocabulary check (**Vocabulary**) over the retro's and the note's commits.
 
@@ -34,5 +34,3 @@ Under `report: manager`, write all of this for its reader as `procedures/talking
 **Moving up**, after the final message: when the conventions' `care:` is `blitz` or `mvp` (a missing line is `mvp`) and this run's commits ticked a box under "Milestones" in `progress.md` (`git diff <the run's base_sha> HEAD -- <progress path>` adds a `- [x]` line), ask once: **Keep this mode (Recommended)** / **Move up to <the next mode up the ladder>**, with what the next mode adds and that moving up starts a promotion run first. **Move up** starts `/idleflow:feature promote <that mode>` as a new run, in place of the question below. With no human present, keep the mode.
 
 Then ask with AskUserQuestion: **End the session** (runs `/idleflow:endsession`) / **Keep working**. On "End the session", read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; the human's answer is its yes.
-
-Commit messages in this run follow `co_author_claude` in `CLAUDE.md`, over any attribution the host asks for: under `no`, no line that credits an assistant or links a session (`Co-Authored-By` naming one, `Claude-Session:`, a claude.ai link, "Generated with ..."); under `yes`, exactly the `Co-Authored-By: Claude <noreply@anthropic.com>` trailer and nothing else of that kind; no meta commentary in any message or file.

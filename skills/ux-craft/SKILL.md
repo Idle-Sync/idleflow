@@ -1,6 +1,6 @@
 ---
 name: ux-craft
-description: "Working patterns for interface craft (feedback, forms, navigation, motion, microcopy, visual styles) with numbers and code. Use when designing, building or reviewing a screen."
+description: "Working patterns for interface craft (feedback, forms, navigation, motion, microcopy, visual styles) with numbers and code. Use when designing, building or reviewing a screen, or when a review finding names a practice."
 argument-hint: "[practice or topic]"
 allowed-tools: Read, Grep, Glob
 ---

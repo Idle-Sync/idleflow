@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Propose the version tag, release notes and publish commands for a completed milestone, in a repo whose CLAUDE.md says releases: github-tagged."
+description: "Propose the version tag, release notes and publish commands for a completed milestone, in a repo whose CLAUDE.md says releases: github-tagged. Use when a progress milestone completes, at the end of a run or a session."
 argument-hint: "[milestone]"
 allowed-tools: Bash, Read, Write, Grep
 ---

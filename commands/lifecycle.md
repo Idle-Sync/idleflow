@@ -19,7 +19,7 @@ When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/pro
 
 `bash "$RUN" new --audit lifecycle`; keep the id it prints. When it parks an active run, repeat its line and that `/idleflow:feature resume <id>` brings it back. When it refuses (a job or preview of that run still runs), show its message and stop.
 
-`bash "$RUN" commands`; for each `unapproved` line among `worktree_setup`, `gate` and `services`, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). Then `WT=$(bash "$RUN" wt add HUNT)`. When it exits non-zero (no path printed): show the end of its message, run `bash "$RUN" wt rm HUNT`, `git branch -D idleflow/<the run id>/HUNT` (when the branch exists) and `bash "$RUN" finish needs-human`, and stop. Then `bash "$RUN" own HUNT '["**"]'` (the hunt may write probes anywhere in its worktree). When the repo has an approved `services:` check, run it as `commands/feature.md` step 0 **The services the tests need** says before the hunt.
+`bash "$RUN" commands`; for each `unapproved` line among `worktree_setup`, `gate` and `services`, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). Then `WT=$(bash "$RUN" wt add HUNT)`. When it exits non-zero (no path printed): show the end of its message, run `bash "$RUN" wt rm HUNT`, `git branch -D idleflow/<the run id>/HUNT` (when the branch exists) and `bash "$RUN" finish needs-human`, and stop. Then `bash "$RUN" own HUNT '["**"]'` (the hunt may write probes anywhere in its worktree). When the repo has an approved `services:` check, run it as `procedures/feature-0-start.md` **The services the tests need** says before the hunt.
 
 ## 2. The hunt
 

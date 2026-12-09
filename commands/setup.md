@@ -126,7 +126,7 @@ R6 commits the design-system file and `.idleflow/design-streamline.md`.
 
 Run **R6** (snapshot). Then the approvals from step 2b.5.
 
-**Plugin gaps** as in `commands/feature.md` step 9 (`procedures/feature-9-retro.md`), then `bash "$RUN" finish done`.
+**Plugin gaps** as `commands/feature.md` says, then `bash "$RUN" finish done`.
 
 Final message, nothing more: one line each for the purpose, readability mode, care mode, docs (and where lessons live), the design system file when step 5b wrote it and what the human chose (kept, proposed or mixed, and the `/idleflow:feature .idleflow/design-streamline.md` command when there is one), stack recorded, tooling installed (and the restart it needs, if any); the commit; `Next: /idleflow:feature "<the first item from prd.md or progress.md Next, or: describe the change>"`. Then ask: **Start a feature now** / **End the session** (read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; this answer is its yes) / **Stop here**.
 
