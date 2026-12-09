@@ -486,11 +486,11 @@ conventions_slim_words() {
   { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
     | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
 }
-# `trim conventions --auto`, which a run's start calls after the pull question: an old conventions
-# file rebuilt on the current template and committed alone; the slim keeps every setting and every
-# line of the repo's own (idleflow.py conventionsslim). Never during a run, a merge, a cherry-pick,
-# a revert or a rebase, and never over uncommitted changes to the file.
-conventions_slim_auto() {
+# `trim conventions --commit`, run when the human chose to slim: an old conventions file rebuilt on
+# the current template and committed alone; the slim keeps every setting and every line of the
+# repo's own (idleflow.py conventionsslim). Never during a run, a merge, a cherry-pick, a revert or
+# a rebase, and never over uncommitted changes to the file.
+conventions_slim_commit() {
   local cw cn gd
   read -r cw cn <<<"$(conventions_slim_words)" || true
   [ -n "${cw:-}" ] || return 0
@@ -5861,8 +5861,8 @@ Task: $tid")
     fi
 
     # an old conventions file still carries the template text whose explanations the guide now holds
-    read -r cw cn <<<"$(conventions_slim_words)" || true
-    if [ -n "${cw:-}" ]; then check_line suggest "trim conventions" ".idleflow/conventions.md has $cw words, $cn on the current template; every setting and every line of the repo's own stays" "run.sh trim conventions --write"; fi
+    cw=""; grep -qF -- "- declined: conventions -> slim " "$IDLE/suggestions.md" 2>/dev/null || read -r cw cn <<<"$(conventions_slim_words)" || true
+    if [ -n "${cw:-}" ]; then check_line suggest "trim conventions" ".idleflow/conventions.md has $cw words, $cn on the current template; every setting and every line of the repo's own stays" "run.sh trim conventions --commit"; fi
 
     # what the project's always-read text weighed at the last two `trim record`s
     if [ -f "$IDLE/trim.tsv" ]; then
@@ -5890,14 +5890,21 @@ Task: $tid")
     # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
     # which doctor compares with the line before.
     # `trim conventions` prints the conventions file rebuilt on the current template, writes it with
-    # --write (idleflow.py conventionsslim says what it keeps), and with --auto slims and commits it
-    # when that saves 300 words or more (conventions_slim_auto).
+    # --write (idleflow.py conventionsslim says what it keeps). A run's start asks the human first:
+    # --check prints one line when a slim would save 300 words or more and the repo never declined it,
+    # and --commit, on a yes, slims and commits that file alone (conventions_slim_commit).
     sub="${1:-measure}"
-    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write | --auto]]" >&2; exit 2;; esac
+    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write | --check | --commit]]" >&2; exit 2;; esac
     P="$(cd "$HERE/.." && pwd)"
     if [ "$sub" = conventions ]; then
-      # a run's start: quiet unless it slims; nothing to do without the file or the Python runtime
-      if [ "${2:-}" = --auto ]; then conventions_slim_auto; exit 0; fi
+      # quiet unless there is something to say; nothing to do without the file or the Python runtime
+      if [ "${2:-}" = --check ]; then
+        grep -qF -- "- declined: conventions -> slim " "$IDLE/suggestions.md" 2>/dev/null && exit 0
+        read -r cw cn <<<"$(conventions_slim_words)" || true
+        [ -z "${cw:-}" ] || echo "slim conventions: .idleflow/conventions.md has $cw words, $cn on the current template"
+        exit 0
+      fi
+      if [ "${2:-}" = --commit ]; then conventions_slim_commit; exit 0; fi
       [ -f "$CONVENTIONS" ] || { echo "no .idleflow/conventions.md in this repo" >&2; exit 1; }
       case "$(idleflow_rt_name | cut -d' ' -f1)" in
         node|*/node|*/node.exe|node.exe) echo "trim conventions needs Python 3.8 or newer; the Node runtime is being retired (#414)" >&2; exit 2;;
@@ -5905,7 +5912,7 @@ Task: $tid")
       case "${2:-}" in
         --write) idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS" write;;
         "") idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS";;
-        *) echo "usage: run.sh trim conventions [--write | --auto]" >&2; exit 2;;
+        *) echo "usage: run.sh trim conventions [--write | --check | --commit]" >&2; exit 2;;
       esac
       exit $?
     fi

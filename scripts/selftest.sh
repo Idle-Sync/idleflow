@@ -2975,25 +2975,30 @@ check "a slimmed conventions file slims to itself, and doctor no longer suggests
 cp "$tr0/before.md" "$tc"; (cd "$tr0" && git add -f .idleflow/conventions.md && commit -q -m "old conventions for migrate" -- .idleflow/conventions.md)
 tmo="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"
 check "migrate never slims the conventions file, so nothing is committed before the pull question" 'cmp -s "$tc" "$tr0/before.md" && ! echo "$tmo" | has "slim"'
-# trim conventions --auto, which a run's start calls after the pull question, slims an old committed file by itself and commits it alone
+tck="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"
+printf -- '- declined: conventions -> slim (run, 2026-12-09)\n' >> "$tr0/.idleflow/suggestions.md"
+tck2="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tcd3="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+rm -f "$tr0/.idleflow/suggestions.md"
+check "a run's start names a slim it would ask about, and never again once the repo declined it" 'echo "$tck" | has "^slim conventions: .idleflow/conventions.md has [0-9]* words, [0-9]* on the current template\$" && [ -z "$tck2" ] && ! echo "$tcd3" | has "^suggest trim conventions"'
+# a run's start asks first (trim conventions --check); on a yes, --commit slims the file and commits it alone
 cp "$tr0/before.md" "$tc"; printf 'x\n' > "$tr0/other.txt"
 (cd "$tr0" && git add -f .idleflow/conventions.md && { commit -q -m "old conventions" -- .idleflow/conventions.md || true; } && git add other.txt)
-tmg="$(cd "$tr0" && bash "$RUN" trim conventions --auto 2>&1)"
-check "a run start slims an old conventions file and commits it alone" 'echo "$tmg" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words" && cmp -s "$tc" "$tr0/once.md" && [ "$(git -C "$tr0" log -1 --format=%s)" = "chore: slim .idleflow/conventions.md to the current template" ] && [ "$(git -C "$tr0" show --name-only --format= HEAD)" = ".idleflow/conventions.md" ] && git -C "$tr0" diff --cached --name-only | has -x other.txt'
+tmg="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "the slim on a yes slims an old conventions file and commits it alone" 'echo "$tmg" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words" && cmp -s "$tc" "$tr0/once.md" && [ "$(git -C "$tr0" log -1 --format=%s)" = "chore: slim .idleflow/conventions.md to the current template" ] && [ "$(git -C "$tr0" show --name-only --format= HEAD)" = ".idleflow/conventions.md" ] && git -C "$tr0" diff --cached --name-only | has -x other.txt'
 (cd "$tr0" && git reset -q other.txt && rm -f other.txt)
-cp "$tr0/before.md" "$tc"; tmd="$(cd "$tr0" && bash "$RUN" trim conventions --auto 2>&1)"
-check "a run start leaves a conventions file with uncommitted changes as it is, and says so" 'echo "$tmd" | has "^conventions: .idleflow/conventions.md has uncommitted changes, so it was not slimmed" && cmp -s "$tc" "$tr0/before.md"'
+cp "$tr0/before.md" "$tc"; tmd="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "the slim on a yes leaves a conventions file with uncommitted changes as it is, and says so" 'echo "$tmd" | has "^conventions: .idleflow/conventions.md has uncommitted changes, so it was not slimmed" && cmp -s "$tc" "$tr0/before.md"'
 (cd "$tr0" && git checkout -q -- .idleflow/conventions.md)
 # never during a run, a merge or a cherry-pick; a refused commit puts the file back
 cp "$tr0/before.md" "$tc"; (cd "$tr0" && commit -q -m "old conventions again" -- .idleflow/conventions.md)
-mkdir -p "$tr0/.idleflow/runs/active"; (cd "$tr0" && bash "$RUN" trim conventions --auto >/dev/null 2>&1); tma=$?; rmdir "$tr0/.idleflow/runs/active"
+mkdir -p "$tr0/.idleflow/runs/active"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tma=$?; rmdir "$tr0/.idleflow/runs/active"
 gd="$(git -C "$tr0" rev-parse --absolute-git-dir)"
-git -C "$tr0" rev-parse HEAD > "$gd/MERGE_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --auto >/dev/null 2>&1); tmm=$?; rm -f "$gd/MERGE_HEAD"
-git -C "$tr0" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --auto >/dev/null 2>&1); tmc=$?; rm -f "$gd/CHERRY_PICK_HEAD"
-check "a run start leaves the conventions file alone during a run, a merge or a cherry-pick" '[ "$tma$tmm$tmc" = 000 ] && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+git -C "$tr0" rev-parse HEAD > "$gd/MERGE_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tmm=$?; rm -f "$gd/MERGE_HEAD"
+git -C "$tr0" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tmc=$?; rm -f "$gd/CHERRY_PICK_HEAD"
+check "the slim on a yes leaves the conventions file alone during a run, a merge or a cherry-pick" '[ "$tma$tmm$tmc" = 000 ] && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
 mkdir -p "$gd/hooks"; printf '#!/bin/sh\nexit 1\n' > "$gd/hooks/pre-commit"; chmod +x "$gd/hooks/pre-commit"; git -C "$tr0" config core.hooksPath "$gd/hooks"
-tmh="$(cd "$tr0" && bash "$RUN" trim conventions --auto 2>&1)"; tmhrc=$?; rm -f "$gd/hooks/pre-commit"; git -C "$tr0" config --unset core.hooksPath
-check "a run start puts the conventions file back when its commit is refused, and goes on" '[ "$tmhrc" = 0 ] && echo "$tmh" | has "^conventions: the commit of a slimmed .idleflow/conventions.md failed" && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+tmh="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"; tmhrc=$?; rm -f "$gd/hooks/pre-commit"; git -C "$tr0" config --unset core.hooksPath
+check "the slim on a yes puts the conventions file back when its commit is refused, and goes on" '[ "$tmhrc" = 0 ] && echo "$tmh" | has "^conventions: the commit of a slimmed .idleflow/conventions.md failed" && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
 ;;
 esac
 echo "--- scope: frozen when the plan is agreed, every change recorded, growth flagged"
