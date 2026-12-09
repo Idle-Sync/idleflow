@@ -118,7 +118,7 @@ check "base_sha empty before first commit" '[ "$(bash "$RUN" get base_sha)" = ""
 check "wt add refuses without a commit"   '! bash "$RUN" wt add T0 2>/dev/null'
 check "gate refuses without a base"       '! bash "$RUN" gate T0 2>/dev/null'
 check "new ignores runs/ locally until asked" 'grep -qxF ".idleflow/runs/" .git/info/exclude && [ ! -e .gitignore ]'
-check "new keeps a browser tool's screenshot folder out of git, and the agents that take screenshots keep them in the run folder" 'grep -qxF ".playwright-mcp/" .git/info/exclude && mkdir -p .playwright-mcp && touch .playwright-mcp/shot.png && [ -z "$(git status --porcelain --untracked-files=all -- .playwright-mcp)" ] && rm -r .playwright-mcp && bash "$RUN" doctor 2>/dev/null | has "^ok shots: "'
+check "new keeps a browser tool's screenshot folder out of git, and the agents that take screenshots keep them in the run folder" 'grep -qxF ".playwright-mcp/" .git/info/exclude && mkdir -p .playwright-mcp && touch .playwright-mcp/shot.png && [ -z "$(git status --porcelain --untracked-files=all -- .playwright-mcp)" ] && rm -r .playwright-mcp && { bash "$RUN" doctor 2>/dev/null; true; } | has "^ok shots: "'
 check "ignore defaults to info/exclude"   'bash "$RUN" ignore "scratch-a/" >/dev/null && bash "$RUN" ignore "scratch-a/" >/dev/null && [ "$(grep -cxF "scratch-a/" .git/info/exclude)" = "1" ] && [ ! -e .gitignore ]'
 printf '# proj\n' > README.md; mkdir -p .idleflow docs/research; printf 'mode: balanced\n' > .idleflow/conventions.md; printf 'r\n' > docs/research/x.md
 printf 'docs/\n' > .gitignore
@@ -477,8 +477,8 @@ bash "$RUN" finish test >/dev/null
 echo "--- runtime: Python only"
 check "idleflow.js is gone: Python is the one runtime" '[ ! -e "$HERE/idleflow.js" ]'
 check "IDLEFLOW_RUNTIME naming node is ignored, and Python runs" '[ "$(IDLEFLOW_RUNTIME=node idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=node idleflow_rt_name | has "^python"'
-check "doctor warns that IDLEFLOW_RUNTIME=node is ignored" 'IDLEFLOW_RUNTIME=node bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=node is ignored"'
-check "IDLEFLOW_RUNTIME pointing at nothing is passed over, so a guard still runs, and doctor names it" '[ "$(IDLEFLOW_RUNTIME=/no/such/bin idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=nodejs bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=nodejs is ignored" && ! bash "$RUN" doctor 2>/dev/null | has "^warn runtime"'
+check "doctor warns that IDLEFLOW_RUNTIME=node is ignored" 'IDLEFLOW_RUNTIME=node { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn runtime: IDLEFLOW_RUNTIME=node is ignored"'
+check "IDLEFLOW_RUNTIME pointing at nothing is passed over, so a guard still runs, and doctor names it" '[ "$(IDLEFLOW_RUNTIME=/no/such/bin idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=nodejs { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn runtime: IDLEFLOW_RUNTIME=nodejs is ignored" && ! { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn runtime"'
 nopy_bin="$(mktemp -d)"; for t in dirname head cat; do ln -s "$(command -v "$t")" "$nopy_bin/$t"; done
 nopy="$(PATH="$nopy_bin" "$BASH" -c 'source "$1"; idleflow_rt get x y; echo "rc=$?"' _ "$HERE/rt.sh" 2>&1)"
 rm -f "$nopy_bin"/*; rmdir "$nopy_bin"
@@ -532,11 +532,11 @@ check "migrate again is a no-op"          '[ "$(bash "$RUN" migrate)" = "migrate
 
 echo "--- a design system file only for a repo with a UI"
 cp .idleflow/conventions.md "$d-conv-ds.bak"
-check "a repo with no UI has no design line in the doctor" '[ "$(bash "$RUN" ui)" = no ] && ! bash "$RUN" doctor | has "^[a-z]* design:"'
+check "a repo with no UI has no design line in the doctor" '[ "$(bash "$RUN" ui)" = no ] && ! { bash "$RUN" doctor; true; } | has "^[a-z]* design:"'
 printf 'body { margin: 0 }\n' > site.css && git add site.css
-check "a tracked stylesheet is a UI, and the doctor asks for its design system file" '[ "$(bash "$RUN" ui)" = "yes site.css" ] && bash "$RUN" doctor | has -F "warn design: the repo has a UI (site.css) and no design system file (.idleflow/design-system.md) | fix: /idleflow:setup"'
+check "a tracked stylesheet is a UI, and the doctor asks for its design system file" '[ "$(bash "$RUN" ui)" = "yes site.css" ] && { bash "$RUN" doctor; true; } | has -F "warn design: the repo has a UI (site.css) and no design system file (.idleflow/design-system.md) | fix: /idleflow:setup"'
 printf '# x\n' > .idleflow/design-system.md
-check "the doctor passes a UI repo that has its design system file" 'bash "$RUN" doctor | has -F "ok design: .idleflow/design-system.md"'
+check "the doctor passes a UI repo that has its design system file" '{ bash "$RUN" doctor; true; } | has -F "ok design: .idleflow/design-system.md"'
 if grep -q '^docs:' .idleflow/conventions.md; then sed -i.bak 's#^docs: .*#docs: yes#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else echo 'docs: yes' >> .idleflow/conventions.md; fi
 check "with project docs on, the design system file lives with them" '[ "$(bash "$RUN" path --relative design-system)" = idleflow-docs/design-system.md ] && [ "$(bash "$RUN" path design-system)" = "$(native "$(git rev-parse --show-toplevel)")/idleflow-docs/design-system.md" ]'
 git rm -q --cached site.css && rm -f site.css .idleflow/design-system.md && cp "$d-conv-ds.bak" .idleflow/conventions.md && rm -f "$d-conv-ds.bak"
@@ -550,17 +550,17 @@ git rm -q --cached dist/app.css tests/fixtures/page.html docs/_templates/layout.
 rm -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt; rmdir dist tests/fixtures tests docs/_templates docs ProjectSettings 2>/dev/null || true
 cp .idleflow/conventions.md "$d-conv-cm.bak"; [ -f .idleflow/idleflow.conf ] && cp .idleflow/idleflow.conf "$d-conf-cm.bak"
 printf 'LARGE_REPO_LOC=1\n' >> .idleflow/idleflow.conf
-check "a large repo with no code map is told once" 'bash "$RUN" doctor | has "^suggest code_map: [0-9]* hand-written code lines (LARGE_REPO_LOC 1) and no code map | fix: /idleflow:setup researches the code-map options\$"'
+check "a large repo with no code map is told once" '{ bash "$RUN" doctor; true; } | has "^suggest code_map: [0-9]* hand-written code lines (LARGE_REPO_LOC 1) and no code map | fix: /idleflow:setup researches the code-map options\$"'
 if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: unset#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: unset\n' >> .idleflow/conventions.md; fi
-check "a code map left unset counts as none" 'bash "$RUN" doctor | has "^suggest code_map:"'
+check "a code map left unset counts as none" '{ bash "$RUN" doctor; true; } | has "^suggest code_map:"'
 printf -- '- declined: code_map -> none (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
-check "a declined code map suggestion stays quiet" '! bash "$RUN" doctor | has "^suggest code_map:"'
+check "a declined code map suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:"'
 sed -i.bak '/^- declined: code_map -> none/d' .idleflow/suggestions.md && rm -f .idleflow/suggestions.md.bak; [ -s .idleflow/suggestions.md ] || rm -f .idleflow/suggestions.md
 if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: ck#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: ck\n' >> .idleflow/conventions.md; fi
 printf 'code_map_query: ck --sem\n' >> .idleflow/conventions.md
 printf 'coverage: cov run\nmutation: mut run\n' >> .idleflow/conventions.md
 git add .idleflow/conventions.md && git commit -q -m 'test: a code map' && cm_committed=1
-check "a repo with a code map is not told, and its query command is approved like any repo command" '! bash "$RUN" doctor | has "^suggest code_map:" && bash "$RUN" commands | has -xF "unapproved code_map_query: ck --sem" && bash "$RUN" approve code_map_query >/dev/null && bash "$RUN" commands | has -xF "approved code_map_query: ck --sem"'
+check "a repo with a code map is not told, and its query command is approved like any repo command" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:" && bash "$RUN" commands | has -xF "unapproved code_map_query: ck --sem" && bash "$RUN" approve code_map_query >/dev/null && bash "$RUN" commands | has -xF "approved code_map_query: ck --sem"'
 check "coverage and mutation are repo commands, approved like the gate and asked again when they change" 'bash "$RUN" commands | has -xF "unapproved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run" && bash "$RUN" approve coverage >/dev/null && bash "$RUN" commands | has -xF "approved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run"'
 git config --local --unset idleflow.approved-code-map-query 2>/dev/null || true
 git config --local --unset idleflow.approved-coverage 2>/dev/null || true
@@ -568,14 +568,14 @@ git config --local --unset idleflow.approved-coverage 2>/dev/null || true
 cp "$d-conv-cm.bak" .idleflow/conventions.md && rm -f "$d-conv-cm.bak"; if [ -f "$d-conf-cm.bak" ]; then cp "$d-conf-cm.bak" .idleflow/idleflow.conf && rm -f "$d-conf-cm.bak"; else rm -f .idleflow/idleflow.conf; fi
 cp .idleflow/conventions.md "$d-conv-rel.bak"
 printf 'release: unreleased\nkept_data: no\n' >> .idleflow/conventions.md
-check "unreleased software with no release tag gets no release suggestion" '! bash "$RUN" doctor | has "^suggest release:"'
+check "unreleased software with no release tag gets no release suggestion" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
 git tag v0.1.0 >/dev/null 2>&1
-check "a release tag on unreleased software suggests switching to live" 'bash "$RUN" doctor | has -F "suggest release: conventions say release: unreleased, but the repo has a release tag (v0.1.0) | fix: set release: live in .idleflow/conventions.md once the software has end users or outside callers"'
+check "a release tag on unreleased software suggests switching to live" '{ bash "$RUN" doctor; true; } | has -F "suggest release: conventions say release: unreleased, but the repo has a release tag (v0.1.0) | fix: set release: live in .idleflow/conventions.md once the software has end users or outside callers"'
 git tag backup-1 >/dev/null 2>&1; git tag -d v0.1.0 >/dev/null 2>&1
-check "a tag that is not a release tag suggests nothing" '! bash "$RUN" doctor | has "^suggest release:"'
+check "a tag that is not a release tag suggests nothing" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
 rs_try() { # rs_try <file> <content>: commits the file, prints the doctor's release line, removes the file
   mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add -- "$1" && commit -q -m "sign $1"
-  bash "$RUN" doctor 2>/dev/null | grep "^suggest release:" || true
+  { bash "$RUN" doctor 2>/dev/null; true; } | grep "^suggest release:" || true
   git rm -q -- "$1" && commit -q -m "no sign $1"
 }
 rs1="$(rs_try package.json '{"name": "kit", "version": "1.2.0", "main": "index.js", "files": ["dist"]}')"
@@ -592,7 +592,7 @@ check "a published package, a production deploy, a publishing workflow or a prod
 check "what a new project writes by default, a private package, a staging job, a dry run and local or example API addresses suggest nothing" '[ -z "$rs2" ] && [ -z "$rs2b" ] && [ -z "$rs8b" ] && [ -z "$rs4" ] && [ -z "$rs6" ]'
 git tag -d backup-1 >/dev/null 2>&1; git tag v0.2.0 >/dev/null 2>&1; [ -f .idleflow/suggestions.md ] && cp .idleflow/suggestions.md "$d-sugg-rel.bak"
 printf -- '- declined: release -> live (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
-check "a declined release suggestion stays quiet" '! bash "$RUN" doctor | has "^suggest release:"'
+check "a declined release suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
 git tag -d v0.2.0 >/dev/null 2>&1; if [ -f "$d-sugg-rel.bak" ]; then cp "$d-sugg-rel.bak" .idleflow/suggestions.md && rm -f "$d-sugg-rel.bak"; else rm -f .idleflow/suggestions.md; fi
 cp "$d-conv-rel.bak" .idleflow/conventions.md && rm -f "$d-conv-rel.bak"
 
@@ -1793,11 +1793,11 @@ check "quick-check passes a small change, and stops a light run that grew or tou
 git switch -q "$from"; [ -z "$br" ] || git branch -q -D "$br"; git stash pop -q
 bash "$RUN" modes --care normal >/dev/null
 check "blitz refuses a run whose care is not below normal" '! bash "$RUN" blitz 2>"$scratch/blitz.err" && has -F "is not a light run" "$scratch/blitz.err"'
-check "with no debt file nothing is open" '[ "$(bash "$RUN" debt)" = 0 ] && bash "$RUN" doctor | has -x "ok debt: no open entries"'
+check "with no debt file nothing is open" '[ "$(bash "$RUN" debt)" = 0 ] && { bash "$RUN" doctor; true; } | has -x "ok debt: no open entries"'
 cp "$HERE/../templates/debt.md" debt.md
 check "the template's example is no entry" '[ "$(bash "$RUN" debt)" = 0 ]'
 printf '\n## No test for the export\n- where: src/keep.py\n\n## Errors swallowed\n- where: src/keep.py\n' >> debt.md
-check "the debt file counts its entries, and the doctor reports them" '[ "$(bash "$RUN" debt)" = 2 ] && bash "$RUN" doctor | has "^warn debt: 2 open entries in debt.md" && [ "$(bash "$RUN" path --relative debt)" = debt.md ]'
+check "the debt file counts its entries, and the doctor reports them" '[ "$(bash "$RUN" debt)" = 2 ] && { bash "$RUN" doctor; true; } | has "^warn debt: 2 open entries in debt.md" && [ "$(bash "$RUN" path --relative debt)" = debt.md ]'
 printf '\n```\n## inside a fence\n```\n' >> debt.md
 check "a heading inside a fenced block is no entry" '[ "$(bash "$RUN" debt)" = 2 ]'
 rm -f debt.md
@@ -2093,7 +2093,7 @@ check "merge keeps the project's edits"    'grep -q "planner for this repo" .cla
 bash "$RUN" custom restore planner >/dev/null 2>&1
 printf -- '- [r1] SIZE_S_MAX: 150 -> 200 because a; evidence: r1\n- [r2] SIZE_S_MAX: 150 -> 250 because b; evidence: r1 r2\n- [r2] MAX_RETRIES: 1 -> 2 because c; evidence: r2\n- [r2] DIFF_LIMIT: 1500 -> 3000 because d; evidence: r2\n' > .idleflow/runs/config-proposals.md
 printf -- '- declined: MAX_RETRIES -> 2 (r2, today)\n' > .idleflow/suggestions.md
-sug="$(bash "$RUN" doctor 2>/dev/null | grep '^suggest [A-Z]' || true)"
+sug="$({ bash "$RUN" doctor 2>/dev/null; true; } | grep '^suggest [A-Z]' || true)"
 check "doctor offers the newest open suggestion" '[ "$(echo "$sug" | wc -l | tr -d " ")" = "1" ] && echo "$sug" | has "^suggest SIZE_S_MAX: .*150 -> 250.*fix: /idleflow:customize SIZE_S_MAX 250"'
 a1="$(bash "$RUN" agent planner 2>/dev/null)"
 check "restore brings the built-in back"   '[ ! -e .claude/agents/idleflow-planner.md ] && echo "$a1" | has -x "agent: idleflow:planner"'
@@ -2130,7 +2130,7 @@ rm -rf "$f"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && printf '{"scripts":{"dev":"vite"}}' > package.json )
 det="$(cd "$f" && bash "$RUN" detect)"; det_rc=$?
 check "detect works before the first commit" '[ "$det_rc" = 0 ] && echo "$det" | has "^suggest preview: npm run dev —"'
-check "doctor works before the first commit" '(cd "$f" && bash "$RUN" doctor >/dev/null 2>&1)'
+check "doctor runs to its end before the first commit (exit 1 only for its fail lines)" '(cd "$f" && bash "$RUN" doctor >/dev/null 2>&1; [ $? -le 1 ])'
 mkdir -p "$f/db/migrations"; det_m="$(cd "$f" && bash "$RUN" detect)"
 check "a repo with migrations is told its preview should start the worktree's whole stack" 'echo "$det_m" | has -F "and the repo has migrations" && echo "$det_m" | has -F "\$IDLEFLOW_PORT_API, \$IDLEFLOW_PORT_DB and \$IDLEFLOW_DB" && ! echo "$det" | has -F "and the repo has migrations"'
 fj="$(mktemp -d)"; ( cd "$fj" && git init -q && printf 'dev:\n\tvite\n' > justfile )
@@ -2146,9 +2146,9 @@ fv="$(mktemp -d)"; ( cd "$fv" && git init -q && printf '| use | means | never wr
 docv="$(cd "$fv" && bash "$RUN" doctor 2>/dev/null)"
 check "the doctor reports docs that use a spelling the vocabulary file bans, and points to the backfill" 'echo "$docv" | has -F "warn vocab: 1 line(s) in the repo" && echo "$docv" | has -F "s Markdown use a spelling vocabulary.md bans | fix: /idleflow:vocab backfill"'
 printf 'Open the main checkout first.\n' > "$fv/notes.md"
-check "the doctor is quiet once the docs use the vocabulary" '! (cd "$fv" && bash "$RUN" doctor 2>/dev/null) | has "^warn vocab:"'
+check "the doctor is quiet once the docs use the vocabulary" '! (cd "$fv" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn vocab:"'
 printf '# Vocabulary\n' > "$fv/vocabulary.md"
-check "the doctor reports a vocabulary file it cannot check" '(cd "$fv" && bash "$RUN" doctor 2>/dev/null) | has "^warn vocab: vocabulary.md could not be checked"'
+check "the doctor reports a vocabulary file it cannot check" '(cd "$fv" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn vocab: vocabulary.md could not be checked"'
 rm -r -- "$fv"
 rm -rf "$f"
 
@@ -2179,9 +2179,9 @@ check "dependencies read from the manifest" 'echo "$idx" | has -xF -- "- \`react
 check "runs read from both merge formats"   'echo "$idx" | has "run \`run-old\`, 1 task" && echo "$idx" | has "run \`run-new\`, 1 task"'
 ( cd "$f" && bash "$RUN" docs --check >/dev/null 2>&1 ); rc=$?
 check "a second docs run changes nothing"   '[ "$rc" = 0 ] && [ "$(cd "$f" && bash "$RUN" docs)" = "docs: generated blocks are up to date" ]'
-cp "$f/package.json" "$f/package.json.keep"; printf '{"scripts":{"test":"vitest `run`","lint":"eslint"}}' > "$f/package.json"
+cp "$f/package.json" "$f/package.json.keep"; printf '{"scripts":{"test":"vitest `run`","lint":"eslint"},"dependencies":{"react":"^19.0.0"}}' > "$f/package.json"
 ( cd "$f" && bash "$RUN" docs --check >/dev/null 2>&1 ); rc=$?; mv "$f/package.json.keep" "$f/package.json"
-check "docs --check reads committed files only, never an uncommitted edit" '[ "$rc" = 0 ]'
+check "the commands block reads committed files only, never an uncommitted edit" '[ "$rc" = 0 ]'
 ( cd "$f" && git checkout -qb c && echo d > src/d.ts && git add -A && git commit -qm "d" && git checkout -q - && git merge -q --no-ff -m "Merge the d file" -m "Run: run-plain
 Task: T3" c && bash "$RUN" docs >/dev/null )
 check "runs are read from the Run trailer, whatever the subject" 'grep -q "run \`run-plain\`, 1 task" "$f/index.md" && grep -q "run \`run-old\`, 1 task" "$f/index.md"'
@@ -2328,7 +2328,7 @@ check "the attribution guard reads a message file named by its full path, and on
 check "the attribution guard refuses a credit line in release notes and tag messages, and lets plain ones through" '! attr "gh release create v1 --notes-file msg.txt" && ! attr "gh release edit v1 -F msg.txt" && ! attr "gh release create v1 --notes \"Claude-Session: abc\"" && ! attr "git tag -a v1 -F msg.txt" && ! attr "git tag -s v1 -m \"x\" -m \"Claude-Session: abc\"" && ! attr "git -C . tag -a v1 -F sess.txt" && ! attr "git tag -a v1 -m v1 && git push --tags && gh release create v1 --notes-file msg.txt" && ! attr "$(printf "git tag -a v1 -m v1\ngh release create v1 -F msg.txt")" && ! attr "gh release create v1 --notes \"\$(cat msg.txt)\"" && ! attr "git notes add -F msg.txt" && ! attr "gh api repos/o/r/releases -F body=@msg.txt" && ! attr "$(printf "gh release create v1 \\\\\n  --notes-file msg.txt")" && ! attr "$(printf "git commit \\\\\n  -F msg.txt")" && ! attr "N=\$(cat msg.txt); gh release create v1 --notes \"\$N\"" && ! attr "gh api repos/o/r/releases --input msg.txt" && ! attr "$(printf "git commit -F - <<\\047EOF\\047\\nfix a\\\\\\nClaude-Session: x\\nEOF")" && attr "gh release create v1 --notes-file ok.txt" && attr "git tag -a v1 -m \"v1: first release\"" && attr "git tag -l" && attr "gh release view v1"'
 check "the attribution guard lets through text that mentions a trailer, other commands, and a repo that allows credit" 'attr "git commit -F ok.txt" && attr "git commit -m \"fix: plain\"" && attr "echo Co-Authored-By: Claude" && attr "git commit -m \"fix\" -m \"Co-Authored-By: Claude Smith <claude@example.com>\"" && attr "git commit -m fix && tar -F msg.txt -c x" && printf "co_author_claude: yes\n" > "$ag/CLAUDE.md" && attr "git commit -F msg.txt"'
 cmx="$scratch/claudemdfx"; mkdir -p "$cmx/sub" && git -C "$cmx" init -q && cp "$HERE/../templates/CLAUDE.md" "$cmx/CLAUDE.md" && git -C "$cmx" add -A
-check "the doctor passes the current block and warns on capitals, an older block and a file over 200 lines" '(cd "$cmx" && bash "$RUN" doctor 2>/dev/null | has "^ok claude-md:" && printf "You MUST run the tests.\n" >> CLAUDE.md && bash "$RUN" doctor 2>/dev/null | has "^warn claude-md: CLAUDE.md has 1 lines of emphasis" && printf "<!-- idleflow start -->\n## Start of every session\n<!-- idleflow end -->\n" > sub/CLAUDE.md && git add sub/CLAUDE.md && bash "$RUN" doctor 2>/dev/null | has "^warn claude-md: the idleflow block in sub/CLAUDE.md holds procedures" && seq 1 210 >> CLAUDE.md && bash "$RUN" doctor 2>/dev/null | has "^warn claude-md: CLAUDE.md has 2[0-9][0-9] lines")'
+check "the doctor passes the current block and warns on capitals, an older block and a file over 200 lines" '(cd "$cmx" && { bash "$RUN" doctor 2>/dev/null; true; } | has "^ok claude-md:" && printf "You MUST run the tests.\n" >> CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: CLAUDE.md has 1 lines of emphasis" && printf "<!-- idleflow start -->\n## Start of every session\n<!-- idleflow end -->\n" > sub/CLAUDE.md && git add sub/CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: the idleflow block in sub/CLAUDE.md holds procedures" && seq 1 210 >> CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: CLAUDE.md has 2[0-9][0-9] lines")'
 check "each issue form's title hint is the form ISSUES.md gives its kind" '( for k in bug workflow idea pushback; do form="$(grep -o "^| \`$k\` | \`$k: <[^\`]*>\` |\$" "$HERE/../ISSUES.md" | sed "s/^| \`$k\` | \`//; s/\` |\$//")"; [ -n "$form" ] && grep -qF "Title: \"$form\"" "$HERE/../.github/ISSUE_TEMPLATE/$k.md" || exit 1; done ) && ! grep -qE "^\| \`(idea|pushback)\` \| \`[a-z]+: <what is wrong" "$HERE/../ISSUES.md"'
 # A frontmatter value is YAML: an unquoted one may not hold ": " or " #", nor start with a character
 # YAML reads as syntax, or GitHub (and any strict parser) refuses the file or reads it as a list.
@@ -2511,7 +2511,7 @@ check "a word matches the lesson text only as a whole word, never inside a longe
 check "with neither paths nor words the lookup lists every lesson, and none comes from the template text" '(cd "$lx" && [ "$(bash "$RUN" lessons | wc -l | tr -d " ")" = 9 ] && bash "$RUN" lessons | head -1 | has "\[r5\]")'
 check "the doctor reports unscoped lessons and scope paths that match no file" '(cd "$lx" && c="$(bash "$RUN" lessons --check)" && echo "$c" | has -x "old [0-9]*" && echo "$c" | has -x "stale [0-9]* src/gone/\*\*" && [ "$(echo "$c" | wc -l | tr -d " ")" = 2 ] && doc="$(bash "$RUN" doctor 2>/dev/null)" && echo "$doc" | has "^warn lessons-scope: 1 lessons" && echo "$doc" | has "^warn lessons-paths: .*src/gone/\*\* (line [0-9]*)")'
 printf '%s\n' '- [r8] (src/api/**) validate ids  at the boundary  (seen 2x)' >> "$lx/.idleflow/lessons.md"
-check "the doctor reports one lesson on two lines, as a union merge of two edits leaves it" '(cd "$lx" && bash "$RUN" lessons --check | has -x "dup [0-9]* [0-9]*" && bash "$RUN" doctor 2>/dev/null | has "^warn lessons-dup: ")'
+check "the doctor reports one lesson on two lines, as a union merge of two edits leaves it" '(cd "$lx" && bash "$RUN" lessons --check | has -x "dup [0-9]* [0-9]*" && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn lessons-dup: ")'
 ax="$scratch/auditfx"; mkdir -p "$ax" && git -C "$ax" init -q && git -C "$ax" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 check "an audit run and a blitz run may serve the main checkout and an ordinary run may not" '(cd "$ax" && bash "$RUN" new --audit unslopify >/dev/null && [ "$(bash "$RUN" get kind)" = audit ] && [ -d .idleflow/runs/active/slop ] && bash "$RUN" preview main start | has -x "preview: none" && bash "$RUN" finish done >/dev/null && bash "$RUN" new plain >/dev/null && ! bash "$RUN" preview main start 2>/dev/null && bash "$RUN" modes --care blitz >/dev/null && bash "$RUN" preview main start | has -x "preview: none"; r=$?; bash "$RUN" finish done >/dev/null; [ "$r" = 0 ])'
 check "the UI slop research file exists" '[ -s "$HERE/../docs/research/ui-slop.md" ]'
@@ -2772,7 +2772,7 @@ lmv="$(cd "$lm" && bash "$RUN" layout move 2>&1)"
 check "layout move moves them, rewrites links to them, points conventions at the new places, commits that alone, and leaves the team's own docs/ alone" '[ -f "$lm/idleflow-docs/prd.md" ] && [ -f "$lm/idleflow-docs/sessions/s_1.md" ] && [ ! -e "$lm/prd.md" ] && [ -f "$lm/docs/guide.md" ] && has -xF "See [the PRD](idleflow-docs/prd.md#scope)." "$lm/README.md" && has -F "[notes](sessions/), the [readme](../README.md)." "$lm/idleflow-docs/progress.md" && has -x "progress_file: idleflow-docs/progress.md" "$lm/.idleflow/conventions.md" && [ "$(git -C "$lm" log -1 --format=%s)" = "chore: move idleflow'"'"'s docs to idleflow-docs/ and its records to .idleflow/" ] && [ -z "$(git -C "$lm" status --porcelain)" ] && [ -z "$(cd "$lm" && bash "$RUN" layout)" ] && [ "$(cd "$lm" && bash "$RUN" path --relative prd)" = idleflow-docs/prd.md ]'
 lk="$(mktemp -d)"
 ( cd "$lk" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && bash "$RUN" layout keep >/dev/null )
-check "layout keep leaves the old places, the doctor only suggests the move, and the move still works later" 'has -x "layout: old" "$lk/.idleflow/conventions.md" && [ -z "$(cd "$lk" && bash "$RUN" layout)" ] && (cd "$lk" && bash "$RUN" doctor 2>/dev/null) | has "^suggest docs-place: kept in the old places .* | fix: run.sh layout move$" && [ "$(cd "$lk" && bash "$RUN" path --relative progress)" = progress.md ] && [ "$(cd "$lk" && bash "$RUN" path --relative docs)" = docs ] && (cd "$lk" && git add -A && commit -m kept && bash "$RUN" layout move >/dev/null) && [ -f "$lk/idleflow-docs/prd.md" ] && has -x "layout: new" "$lk/.idleflow/conventions.md"'
+check "layout keep leaves the old places, the doctor only suggests the move, and the move still works later" 'has -x "layout: old" "$lk/.idleflow/conventions.md" && [ -z "$(cd "$lk" && bash "$RUN" layout)" ] && (cd "$lk" && bash "$RUN" doctor 2>/dev/null; true) | has "^suggest docs-place: kept in the old places .* | fix: run.sh layout move$" && [ "$(cd "$lk" && bash "$RUN" path --relative progress)" = progress.md ] && [ "$(cd "$lk" && bash "$RUN" path --relative docs)" = docs ] && (cd "$lk" && git add -A && commit -m kept && bash "$RUN" layout move >/dev/null) && [ -f "$lk/idleflow-docs/prd.md" ] && has -x "layout: new" "$lk/.idleflow/conventions.md"'
 # docs the human kept out of git stay out; uncommitted work is never swept into the move's commit;
 # a second copy is refused; a link's title survives and a fenced example is left as written
 lp="$(mktemp -d)"
@@ -2785,7 +2785,7 @@ check "a moved folder the human kept out of git stays out, the lessons leave doc
 # a project's own files that share a name with idleflow's are never taken for idleflow's
 lf="$(mktemp -d)"
 ( cd "$lf" && git init -q && mkdir -p .idleflow docs/research && printf 'docs: no\n' > .idleflow/conventions.md && echo '# Site' > index.md && echo r > docs/research/notes.md && echo '# Our debts' > debt.md && git add -A && commit -m own )
-check "files of the project's own named like idleflow's are not moved or reported" '[ -z "$(cd "$lf" && bash "$RUN" layout)" ] && (cd "$lf" && bash "$RUN" doctor 2>/dev/null) | has "^ok docs-place" && [ "$(cd "$lf" && bash "$RUN" layout move)" = "layout: nothing to move" ]'
+check "files of the project's own named like idleflow's are not moved or reported" '[ -z "$(cd "$lf" && bash "$RUN" layout)" ] && (cd "$lf" && bash "$RUN" doctor 2>/dev/null; true) | has "^ok docs-place" && [ "$(cd "$lf" && bash "$RUN" layout move)" = "layout: nothing to move" ]'
 # docs/ kept local keeps the new places local, also for docs made after the move; the lessons are found mid-move
 check "after a move from a local docs/, a doc made later is still kept out of git, and lessons_in: docs finds the moved lessons file" 'mkdir -p "$lp/idleflow-docs/research" && echo x > "$lp/idleflow-docs/research/later.md" && git -C "$lp" check-ignore -q idleflow-docs/research/later.md && cp "$lp/.idleflow/conventions.md" "$scratch/lp-conv" && grep -v "^lessons_in:" "$scratch/lp-conv" > "$lp/.idleflow/conventions.md" && echo "lessons_in: docs" >> "$lp/.idleflow/conventions.md" && (cd "$lp" && bash "$RUN" path lessons) | has "[/\\\\]\.idleflow[/\\\\]lessons\.md$"; r=$?; cp "$scratch/lp-conv" "$lp/.idleflow/conventions.md"; [ "$r" = 0 ]'
 # the link rewrite works with mawk, the default awk of some Linux distributions
@@ -2799,7 +2799,7 @@ else skip "with mawk as awk the move rewrites the links" "mawk is not installed"
 lc="$(mktemp -d)"
 ( cd "$lc" && git init -q && mkdir -p .idleflow idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && echo old > prd.md && echo new > idleflow-docs/prd.md && git add -A && commit -m two )
 lcm="$(cd "$lc" && bash "$RUN" layout move 2>&1)"; lcm_rc=$?
-check "two copies of a moved file are reported and the move refuses them" '(cd "$lc" && bash "$RUN" doctor 2>/dev/null) | has "^warn docs-place: .*prd.md -> idleflow-docs/prd.md" && [ "$lcm_rc" = 1 ] && echo "$lcm" | has -F "both prd.md and idleflow-docs/prd.md exist" && [ -f "$lc/prd.md" ]'
+check "two copies of a moved file are reported and the move refuses them" '(cd "$lc" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn docs-place: .*prd.md -> idleflow-docs/prd.md" && [ "$lcm_rc" = 1 ] && echo "$lcm" | has -F "both prd.md and idleflow-docs/prd.md exist" && [ -f "$lc/prd.md" ]'
 echo "--- the work history, shared with the team, outlives the run folders it was told to remove"
 wh="$(mktemp -d)"
 ( cd "$wh" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init &&
@@ -2887,7 +2887,7 @@ check "a teammate's clone measures with the shared hook and its measurements sta
 # another hook of the human's in the same group stays when the context hook goes
 idleflow_rt set "$cx/.claude/settings.json" hooks.Stop "[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo mine\"},{\"type\":\"command\",\"command\":\"bash \\\"\$CLAUDE_PROJECT_DIR/.idleflow/hooks/context.sh\\\"\"}]}]"
 printf 'context_hook: local\n' > "$cx/.idleflow/conventions.md"
-check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
+check "doctor flags a hook registered where context_hook does not say" '(cd "$cx" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn context: the context hook is registered in the repo settings, but context_hook says local"'
 cxrm="$(cd "$cx" && bash "$RUN" context remove)"
 check "context remove unregisters it everywhere, keeps the human's own hooks, and deletes its copy" '[ "$cxrm" = "removed: context hook" ] && ! has -F "context.sh" "$cx/.claude/settings.json" && has -F "echo mine" "$cx/.claude/settings.json" && [ ! -e "$cx/.idleflow/hooks/context.sh" ] && [ "$(cd "$cx" && bash "$RUN" context remove)" = "absent: context hook" ]'
 echo "--- disk and memory: what uses them, and the cleanups offered"

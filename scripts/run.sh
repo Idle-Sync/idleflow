@@ -982,7 +982,7 @@ node_install() { # node_install <folder>
 # one clone holds uncommitted: the files it reads are taken from HEAD into a folder of their own.
 gen_commands() {
   local t f
-  t="$(mktemp -d)"
+  t="$(mktemp -d)" && [ -d "$t" ] || { echo "docs: no temporary folder for the commands block" >&2; return 1; }
   for f in pnpm-lock.yaml yarn.lock .yarnrc.yml bun.lock bun.lockb package-lock.json uv.lock poetry.lock requirements.txt Cargo.lock go.sum; do
     if "${G[@]}" cat-file -e "HEAD:$f" 2>/dev/null; then : > "$t/$f"; fi   # their presence is all it reads
   done
@@ -4027,6 +4027,10 @@ Task: $tid")
       exit 0
     fi
     paths=()
+    # A file the human had changed before the run (new wrote the list) is theirs to commit: it is never
+    # added, so their own staging of it stays as it was
+    mine=(); ex=()
+    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); ex+=(":(exclude,literal)${e:3}"); done < "$ACTIVE/dirty-before"; fi
     ensure_union_merge
     sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
     for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "${sysf[@]+"${sysf[@]}"}" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
@@ -4036,22 +4040,20 @@ Task: $tid")
         echo "snapshot: $f is ignored, not committed" >&2
         continue
       fi
-      "${G[@]}" add -A -- "$f"; paths+=("$f")
+      "${G[@]}" add -A -- "$f" ${ex[@]+"${ex[@]}"}; paths+=("$f")
     done
-    # A file the human had changed before the run (new wrote the list) is theirs to commit: it is left
-    # out. The commit names its files one by one, since `commit -- <path>` takes what is on disk.
-    mine=(); files=()
-    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); done < "$ACTIVE/dirty-before"; fi
+    # The commit names its files one by one (`commit -- <path>` takes what is on disk), the human's left out.
+    files=()
     if [ "${#paths[@]}" -gt 0 ]; then
       while IFS= read -r -d '' f; do
-        for m in ${mine[@]+"${mine[@]}"}; do
-          if [ "$m" = "$f" ]; then
-            "${G[@]}" reset -q -- "$f" 2>/dev/null || true
-            echo "snapshot: $f had changes of yours before this run, so it is left for you to commit"; continue 2
-          fi
-        done
+        for m in ${mine[@]+"${mine[@]}"}; do [ "$m" = "$f" ] && continue 2; done
         files+=("$f")
       done < <("${G[@]}" diff --cached -z --no-renames --name-only -- "${paths[@]}")
+      for m in ${mine[@]+"${mine[@]}"}; do
+        for f in "${paths[@]}"; do
+          if [ "$m" = "$f" ] || [ "${m#"$f"/}" != "$m" ]; then echo "snapshot: $m had changes of yours before this run, so it is left for you to commit"; break; fi
+        done
+      done
     fi
     if [ "${#files[@]}" -eq 0 ]; then
       echo "snapshot: nothing to commit"
