@@ -2940,7 +2940,11 @@ pusn="$(cd "$pu" && bash "$RUN" snapshot 2>&1)"; pusnrc=$?
 check "under solo the conventions this person keeps off git give the repo commands, still approved one by one" 'echo "$pug" | has "echo solo-gate" && [ "$puarc" = 0 ]'
 check "under a local purpose snapshot commits nothing, whatever else is changed in the checkout" '[ "$pusnrc" = 0 ] && echo "$pusn" | has -x "snapshot: purpose solo, nothing of idleflow'"'"'s is committed" && [ "$(git -C "$pu" rev-list --count HEAD)" = "$puc" ] && [ -n "$(git -C "$pu" status --porcelain -- README.md)" ]'
 check "under a local purpose snapshot still hands the run its repo commands" '[ -z "$pugb" ] && [ "$(cd "$pu" && bash "$RUN" get gate)" = "echo solo-gate" ]'
-(cd "$pu" && bash "$RUN" finish "done" >/dev/null 2>&1)
+puw="$(cd "$pu" && bash "$RUN" wt add T1 2>/dev/null)"
+check "under a local purpose a task worktree gets the conventions, kept out of git" '[ -n "$puw" ] && cmp -s "$pu/.idleflow/conventions.md" "$puw/.idleflow/conventions.md" && [ -z "$(git -C "$puw" status --porcelain)" ]'
+(cd "$pu" && bash "$RUN" wt rm T1 >/dev/null 2>&1; bash "$RUN" finish "done" >/dev/null 2>&1)
+printf 'history_in: repo\n' >> "$pu/.idleflow/conventions.md"; puh="$(cd "$pu" && bash "$RUN" new solo-hist >/dev/null 2>&1; bash "$RUN" finish "done" 2>&1)"
+check "under a local purpose the work history stays on this machine, whatever history_in says" '! echo "$puh" | has "history_in is repo" && [ -z "$(git -C "$pu" ls-files .idleflow)" ]'
 put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"

@@ -1068,7 +1068,9 @@ wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_
 # The files git ignores in a worktree, which removing it deletes (build output, local settings,
 # secrets), less idleflow's own marker folder; one per line, a folder once.
 wt_ignored() {
-  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+  # a local purpose's conventions copy (wt add) goes with the worktree like the marker folder
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' \
+    | { if purpose_local; then grep -vx '\.idleflow/'; else cat; fi; } || true
 }
 # A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
 # branch with no reflog counts as moved.
@@ -2025,7 +2027,8 @@ context_line() { # context_line [<session id>] -> prints "<log line>\t<own|newes
 # worktree, branch and run folder are gone. `history_in:` in conventions says whether it is committed
 # (repo) or kept on this machine (local, the default: listed in the clone's exclude file).
 history_file() { echo "$IDLE/idleflow-work-history.md"; }
-history_local() { [ "$(conventions_value history_in)" != repo ]; }
+# under a local purpose nothing of idleflow's is committed, whatever history_in says
+history_local() { purpose_local || [ "$(conventions_value history_in)" != repo ]; }
 history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 # the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
 # tracked file idleflow changes between the commits that record it
@@ -2775,6 +2778,9 @@ JSON
         mkdir -p "$p/.idleflow-run" "$ACTIVE/tasks/$tid"
         echo "$tid" > "$p/.idleflow-run/task-id"
         native_path "$REPO" > "$p/.idleflow-run/repo"   # lets the guard hook find the ownership map from inside the worktree
+        # under a local purpose the conventions are never committed, so a worktree made from a commit has
+        # none; agents read them there, so the task gets a copy, kept out of git by the shared exclude file
+        if purpose_local && [ -f "$CONVENTIONS" ]; then mkdir -p "$p/.idleflow" && cp "$CONVENTIONS" "$p/.idleflow/conventions.md"; fi
         # the task's own base: groups merged earlier move the branch, so gate/review must diff from here, not from the run start
         idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$("${G[@]}" rev-parse "$base")\""
         idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.worktree" "$(json_str "$(native_path "$p")")"
