@@ -480,8 +480,11 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
 # "<words now> <words after>" when rebuilding the conventions file on the current template
 # (`trim conventions`) saves at least 300 words; nothing otherwise, or without the Python runtime.
+# Nothing either under a local purpose (solo, oneoff) when git tracks the file: it is then the
+# team's file, which this human keeps as it is, and nothing of idleflow's is committed.
 conventions_slim_words() {
   [ -f "$CONVENTIONS" ] || return 0
+  if purpose_local && "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then return 0; fi
   case "$(idleflow_rt_name | cut -d' ' -f1)" in node|*/node|*/node.exe|node.exe|none) return 0;; esac
   { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
     | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
@@ -503,8 +506,8 @@ conventions_slim_commit() {
     return 0
   fi
   idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
-  # under a local purpose (solo, oneoff) nothing of idleflow's is committed, even a file git still tracks
-  if ! purpose_local && "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+  # a file kept off git (a local purpose) is slimmed in place; conventions_slim_words skips a tracked one there
+  if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
     if ! gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md; then
       # a commit hook or git refused: the file goes back to what was committed, and the run goes on
       "${G[@]}" checkout -q -- .idleflow/conventions.md

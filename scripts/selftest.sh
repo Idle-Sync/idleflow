@@ -2999,11 +2999,15 @@ check "the slim on a yes leaves the conventions file alone during a run, a merge
 mkdir -p "$gd/hooks"; printf '#!/bin/sh\nexit 1\n' > "$gd/hooks/pre-commit"; chmod +x "$gd/hooks/pre-commit"; git -C "$tr0" config core.hooksPath "$gd/hooks"
 tmh="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"; tmhrc=$?; rm -f "$gd/hooks/pre-commit"; git -C "$tr0" config --unset core.hooksPath
 check "the slim on a yes puts the conventions file back when its commit is refused, and goes on" '[ "$tmhrc" = 0 ] && echo "$tmh" | has "^conventions: the commit of a slimmed .idleflow/conventions.md failed" && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
-# under a local purpose the slim never commits, even a conventions file git still tracks
+# under a local purpose a conventions file git tracks is the team's: nothing offered, nothing written
 tsh="$(git -C "$tr0" rev-parse HEAD)"; (cd "$tr0" && bash "$RUN" purpose set solo >/dev/null 2>&1)
-tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
-check "under a local purpose the slim on a yes changes the file and commits nothing" 'echo "$tms" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words, every setting and the repo.s own lines kept\$" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ] && ! cmp -s "$tc" "$tr0/before.md"'
-rm -f "$tr0/.idleflow/purpose"; (cd "$tr0" && git checkout -q -- .idleflow/conventions.md)
+tlc="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "under a local purpose a tracked conventions file is neither offered a slim nor changed" '[ -z "$tlc" ] && [ -z "$tms" ] && cmp -s "$tc" "$tr0/before.md" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ]'
+# one kept off git is slimmed in place and never committed
+(cd "$tr0" && git rm -q --cached .idleflow/conventions.md && commit -q -m "conventions off git")
+tsh="$(git -C "$tr0" rev-parse HEAD)"; tlc="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
+check "under a local purpose a conventions file kept off git is offered, slimmed in place and never committed" 'echo "$tlc" | has "^slim conventions: " && echo "$tms" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words, every setting and the repo.s own lines kept\$" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ] && ! cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+rm -f "$tr0/.idleflow/purpose"
 ;;
 esac
 echo "--- purpose: what idleflow is set up for, and nothing of idleflow's in a repo it is only visiting"
