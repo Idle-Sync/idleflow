@@ -1053,11 +1053,11 @@ def is_implementer(payload):
     return "implementer" in str(payload.get("agent_type") or "")
 
 
-# idleflow's run.sh subcommands that approve, merge or change the run's state, called by the plugin's path
-# or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a task
+# run.sh subcommands that approve, merge or change the run's state, called by any path to a run.sh (a
+# guard fails closed: a project's own run.sh with these words is refused too) or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a task
 # branch. A word that only mentions one (a commit message, a project's own run.sh) is not a call.
 ORCHESTRATOR_RUN = re.compile(
-    r"""(idleflow[^\s"';&|]*/scripts/run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
+    r"""((^|[\s/"'=;&|(])run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
     r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
