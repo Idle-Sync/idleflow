@@ -392,12 +392,13 @@ Windows; paths in every form (`D:\x`, `D:/x`, `/d/x`) are normalised before comp
 bash scripts/selftest.sh                      # exercises every script against a scratch repo
 IDLEFLOW_RUNTIME=node   bash scripts/selftest.sh
 IDLEFLOW_RUNTIME=python bash scripts/selftest.sh
-bash scripts/shellcheck-new.sh origin/main    # shellcheck findings this branch adds
 ```
 
 `.github/workflows/checks.yml` runs the selftest on each runtime, under the newest bash and under bash 3.2, `claude plugin validate --strict`
-on `.`, `agents` and `commands`, and `shellcheck-new.sh` against the base on every pull request to
-`main` and every push to it, and the first two nightly on `main`.
+on `.`, `agents` and `commands`, and `shellcheck-new.sh` against the base on every pull request
+(stacked ones too) and every push to `main`, and the first two nightly on `main`. Shellcheck runs
+only there: on `run.sh` it can take half an hour and over a gigabyte of memory, so locally
+`shellcheck-new.sh` says it is skipped (`SHELLCHECK_LOCAL=1` runs it anyway).
 
 ## Per-repo state
 
