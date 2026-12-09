@@ -52,7 +52,7 @@ Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the r
 
 3b. **Debt.** When your prompt gives `Debt: <path>`, read and follow `<plugin root>/procedures/planner-debt.md` now.
 
-4. **Honest size estimates** per task, in hand-written lines and in minutes. For minutes, read the latest rows of the time log at the path in your prompt and estimate from similar tasks in this repo, naming them in the task's `notes`; with no rows or no similar ones, say once that the minute estimates have no history behind them. The diff limit you were given is per task, never a run total: split any task estimated over it now.
+4. **Honest size estimates** per task, in hand-written lines and in minutes. For minutes, read the latest rows of the time log at the path in your prompt and estimate from similar tasks in this repo, naming them in the task's `notes`; with no rows or no similar ones, say once that the minute estimates have no history behind them. When your prompt gives `Scope history: <lines>`, read and follow `<plugin root>/procedures/planner-scope.md` now. The diff limit you were given is per task, never a run total: split any task estimated over it now.
 
 4b. **API marking.** Mark `api: true` every task that adds, changes or removes a surface another program or developer calls and cannot change in the same commit (an HTTP, GraphQL or RPC operation, a library's public symbol, a CLI used from scripts, or an event or webhook payload), or a contract file describing one. Its acceptance names the surface and, when the repo keeps a machine-readable contract, says the contract and the docs match the code.
 

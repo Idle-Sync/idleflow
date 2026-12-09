@@ -2968,6 +2968,83 @@ put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"
 check "purpose set refuses an unknown purpose, and an unknown stored value reads as unset" '[ "$purc" = 2 ] && [ "$(cd "$pu" && bash "$RUN" purpose)" = unset ]'
+echo "--- scope: frozen when the plan is agreed, every change recorded, growth flagged"
+sc="$SUITE_ROOT-tmp/scope repo"; mkdir -p "$sc" && (
+  cd "$sc" && git init -q && mkdir -p .idleflow && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && printf 'x\n' > a.txt &&
+  git add -A && commit -q -m base && bash "$RUN" new scope >/dev/null 2>&1
+)
+# sw_set <value>: the repo's scope_warning line, whether the template has one or not
+sw_set() { if grep -q '^scope_warning:' "$sc/.idleflow/conventions.md"; then sed -i.bak "s/^scope_warning: .*/scope_warning: $1/" "$sc/.idleflow/conventions.md" && rm -f "$sc/.idleflow/conventions.md.bak"; else printf 'scope_warning: %s\n' "$1" >> "$sc/.idleflow/conventions.md"; fi; }
+# sc_plan <id:lines:minutes>...: the active plan's tasks
+sc_plan() { { echo "## Tasks"; for t in "$@"; do IFS=: read -r i l m <<< "$t"; printf '### %s: work\nowns: [%s/**]\nestimate_lines: %s\nestimate_minutes: %s\n' "$i" "$i" "$l" "$m"; done; } > "$sc/.idleflow/runs/active/plan.md"; }
+sch="$sc/.idleflow/idleflow-work-history.md"
+sw_set flag
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10
+sf="$(cd "$sc" && bash "$RUN" scope freeze 2>&1)"; sf2="$(cd "$sc" && bash "$RUN" scope freeze 2>&1)"
+check "scope freeze records the agreed tasks, lines and minutes once" 'echo "$sf" | has -x "scope: frozen at 4 tasks, 200 lines, 80 minutes" && echo "$sf2" | has -x "scope: frozen at 4 tasks, 200 lines, 80 minutes" && grep -qx -- "- scope frozen: 4 tasks, 200 lines, 80 minutes" "$sch"'
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5
+c1="$(cd "$sc" && bash "$RUN" scope change --by human "add an export button" 2>&1)"; c1rc=$?
+check "a change within the threshold is recorded with what it added, and the run goes on" '[ "$c1rc" = 0 ] && echo "$c1" | has -x "scope: 5 tasks, 210 lines, 85 minutes (+6% minutes, +25% tasks, 1 changes since agreed)" && grep -qx -- "- scope change 1: add an export button; by human; +1 tasks, +10 lines, +5 minutes" "$sch"'
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:30
+c2="$(cd "$sc" && bash "$RUN" scope change --by agent "split T1 after review" 2>&1)"; c2rc=$?
+show="$(cd "$sc" && bash "$RUN" scope show 2>&1)"
+check "a growth past the threshold flags (exit 3), and scope show gives the evidence" '[ "$c2rc" = 3 ] && echo "$c2" | has "^scope: grew past SCOPE_GROWTH_PCT=25 or SCOPE_CHANGES=3 since it was agreed (+43% minutes, +50% tasks, 2 changes)" && echo "$show" | has -x "scope agreed: 4 tasks, 200 lines, 80 minutes" && echo "$show" | has -x "scope now: 6 tasks, 270 lines, 115 minutes" && echo "$show" | has -x -- "- scope change 2: split T1 after review; by agent; +1 tasks, +60 lines, +30 minutes"'
+st="$(cd "$sc" && bash "$RUN" scope settle split 2>&1)"
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:31
+c3="$(cd "$sc" && bash "$RUN" scope change --by run "T6 estimate revised" 2>&1)"; c3rc=$?
+check "settling agrees the scope again, so the next small change goes on, while the history keeps the growth since first agreed" '[ "$c3rc" = 0 ] && echo "$st" | has -x "scope: settled (split), agreed again at 6 tasks, 270 lines, 115 minutes" && grep -qx -- "- scope settled 1: split; agreed again at 6 tasks, 270 lines, 115 minutes" "$sch" && grep -qx -- "- scope now: 6 tasks, 270 lines, 116 minutes; +45% minutes, +50% tasks since frozen; 3 changes" "$sch"'
+sc3=""; for _ in 1 2; do sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:3$((_ + 2)); sc3="$(cd "$sc" && bash "$RUN" scope change --by human "tweak $_" 2>&1)"; scrc=$?; done
+check "the third change since agreement flags whatever its size" '[ "$scrc" = 3 ] && echo "$sc3" | has "3 changes)"'
+(cd "$sc" && bash "$RUN" scope settle accept >/dev/null 2>&1)
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:34 T9:10:10
+(cd "$sc" && bash "$RUN" scope change --by human "one more" >/dev/null 2>&1)
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:34
+(cd "$sc" && bash "$RUN" scope settle cut >/dev/null 2>&1)
+hist="$(cd "$sc" && bash "$RUN" scope history 2>&1)"
+check "scope history gives each run's growth after agreement, from the plan as it stands after a cut back" 'echo "$hist" | has -x "$(cd "$sc" && bash "$RUN" get id): 6 tasks, 270 lines, 119 minutes; +48% minutes, +50% tasks since frozen; 6 changes"'
+same="$(cd "$sc" && bash "$RUN" scope change --by run "nothing really" 2>&1)"; samerc=$?
+sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32
+spl="$(cd "$sc" && bash "$RUN" scope change --by agent --split "the gate split T1" 2>&1)"; splrc=$?
+sx=(); for k in 1 2 3; do sx+=("T6s$k:0:0"); sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32 "${sx[@]}"; spk="$(cd "$sc" && bash "$RUN" scope change --by agent --split "split $k" 2>&1)"; spkrc=$?; done
+sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32
+(cd "$sc" && bash "$RUN" scope change --by agent --split "joined back" >/dev/null 2>&1)
+check "splits are recorded but never count toward SCOPE_CHANGES" '[ "$spkrc" = 0 ] && echo "$spk" | has "0 changes since agreed)"'
+so="$(cd "$sc" && bash "$RUN" scope split-off "a CSV export — human" "/idleflow:feature \"a CSV export\"" 2>&1)"
+check "a split-off part is kept in the work history, and scope show lists it" 'echo "$so" | has -x "scope: split off, kept in the work history: a CSV export — human" && (cd "$sc" && bash "$RUN" scope show) | has -x -- "- scope split off 1: a CSV export — human; to build later: /idleflow:feature \"a CSV export\""'
+check "a revision that changes nothing is not a change, and a split adds no task growth" '[ "$samerc" = 0 ] && echo "$same" | has "^scope: unchanged" && [ "$splrc" = 0 ] && echo "$spl" | has ", +0% tasks, 0 changes since agreed)" && grep -q -- "- scope change [0-9]*: the gate split T1; by agent (a split);" "$sch"'
+(cd "$sc" && bash "$RUN" scope change "no who" >/dev/null 2>&1); brc1=$?; (cd "$sc" && bash "$RUN" scope settle maybe >/dev/null 2>&1); brc2=$?
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:65; (cd "$sc" && bash "$RUN" scope settle accept >/dev/null 2>&1)
+sc_plan T1:100:40 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:103; e1="$(cd "$sc" && bash "$RUN" scope change --by human "just past" 2>&1)"; e1rc=$?
+check "a growth just past the share flags, though its rounded percent equals it" '[ "$e1rc" = 3 ] && echo "$e1" | has "(+25% minutes"'
+check "scope change needs who asked, and settle one of its three answers" '[ "$brc1" = 2 ] && [ "$brc2" = 2 ]'
+sw_set quiet
+sc_plan T1:50:20 T1b:50:20 T2:50:20 T3:30:10 T4:20:10 T5:10:5 T6:60:32 T7:500:300
+cq="$(cd "$sc" && bash "$RUN" scope change --by human "a whole new module" 2>&1)"; cqrc=$?
+check "under scope_warning: quiet a growth past the threshold is recorded and said, and never stops" '[ "$cqrc" = 0 ] && echo "$cq" | has "^scope: grew past" && grep -q -- "- scope change [0-9]*: a whole new module; by human" "$sch"'
+sw_set off
+co="$(cd "$sc" && bash "$RUN" scope change --by human "more" 2>&1)"; corc=$?
+check "under scope_warning: off nothing is recorded" '[ "$corc" = 0 ] && [ -z "$co" ] && ! grep -q -- "- scope change [0-9]*: more;" "$sch"'
+sw_set flag
+mkdir -p "$sc/idleflow-docs" && printf '%s\n' '# Progress' '## Milestones' '### Milestone 1: core' '- [ ] a' '- [ ] b' '- [x] c' '- [ ] d' '### Milestone 2: later' '- [ ] e' '- [ ] f' '- [ ] g' > "$sc/idleflow-docs/progress.md"
+mf="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" 2>&1)"; mg="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 2" --freeze 2>&1)"
+sc_box() { sed -i.bak "s/^### Milestone 2: later\$/- [ ] $1\\n### Milestone 2: later/" "$sc/idleflow-docs/progress.md" && rm -f "$sc/idleflow-docs/progress.md.bak"; }
+m0="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" 2>&1)"
+check "a milestone counted again with no new box records no change" 'echo "$m0" | has -x "scope: milestone Milestone 1: 4 boxes, 4 when agreed (+0%), 0 changes" && ! grep -q -- "- boxes change" "$sch"'
+sc_box h; m1="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" 2>&1)"; m1rc=$?
+sc_box i; m2="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" 2>&1)"; m2rc=$?
+check "a milestone's boxes are frozen at first count, under its own heading only" 'echo "$mf" | has -x "scope milestone: Milestone 1 frozen at 4 boxes" && echo "$mg" | has -x "scope milestone: Milestone 2 frozen at 3 boxes"'
+check "a milestone that gains boxes is counted against its agreed boxes, and flags past the threshold" '[ "$m1rc" = 0 ] && echo "$m1" | has -x "scope: milestone Milestone 1: 5 boxes, 4 when agreed (+25%), 1 changes" && [ "$m2rc" = 3 ] && echo "$m2" | has -F "milestone Milestone 1: 6 boxes, 4 when agreed (+50%), 2 changes" && grep -q -- "- boxes change 2: now boxes 6 (+1 since the last count)" "$sch"'
+msh="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" --show 2>&1)"; mshrc=$?; mss="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" --settle accept 2>&1)"
+sc_box j; m3="$(cd "$sc" && bash "$RUN" scope milestone "Milestone 1" 2>&1)"; m3rc=$?
+printf '%s\n' '### M1: one' '- [ ] a' '- [ ] b' '- [ ] c' '- [ ] d' '### M10: ten' '- [ ] x' >> "$sc/idleflow-docs/progress.md"
+mten="$(cd "$sc" && bash "$RUN" scope milestone "M1" 2>&1)"
+sc_box2() { sed -i.bak "s/^### M10: ten\$/- [ ] $1\n### M10: ten/" "$sc/idleflow-docs/progress.md" && rm -f "$sc/idleflow-docs/progress.md.bak"; }
+sc_box2 e; sc_box2 f; mpc="$(cd "$sc" && bash "$RUN" scope milestone "M1" 2>&1)"; mpcrc=$?
+check "a milestone name never matches a longer one, and growth just past the share flags" 'echo "$mten" | has -x "scope milestone: M1 frozen at 4 boxes" && [ "$mpcrc" = 3 ] && echo "$mpc" | has -F "M1: 6 boxes, 4 when agreed (+50%)"'
+mx="$(cd "$sc" && bash "$RUN" scope milestone "Milestone" 2>&1)"; mxrc=$?
+check "a milestone flag is settled by the human answer and counted again from there, --show only reads, and a name matches a heading from its start" '[ "$mshrc" = 0 ] && echo "$msh" | has "^scope: grew past" && echo "$mss" | has -x "scope milestone: Milestone 1 settled (accept), agreed again at 6 boxes" && [ "$m3rc" = 0 ] && echo "$m3" | has -x "scope: milestone Milestone 1: 7 boxes, 6 when agreed (+16%), 1 changes; 4 when first frozen" && [ "$mxrc" = 0 ]'
+(cd "$sc" && bash "$RUN" finish "done" >/dev/null 2>&1)
+check "SCOPE_GROWTH_PCT and SCOPE_CHANGES are settings with bounds" 'grep -qx "SCOPE_GROWTH_PCT=25" "$HERE/../config/idleflow.conf" && grep -qx "SCOPE_CHANGES=3" "$HERE/../config/idleflow.conf" && bash "$RUN" conf | grep -x "SCOPE_GROWTH_PCT=25" >/dev/null && (source "$HERE/conf.sh"; ! idleflow_conf_valid SCOPE_GROWTH_PCT 0 && idleflow_conf_valid SCOPE_CHANGES 100 && ! idleflow_conf_valid SCOPE_CHANGES 101)'
 echo "--- system track: invariants and budgets a task names, and the budgets a benchmark keeps"
 sy="$SUITE_ROOT-tmp/system repo"; mkdir -p "$sy" && (
   cd "$sy" && git init -q && mkdir -p .idleflow && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && printf 'x\n' > a.txt &&

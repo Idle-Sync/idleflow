@@ -88,6 +88,8 @@ Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market resea
 
 Paste only the PRD's "Must do (v1)" and "Two-year shape" sections and `progress.md`'s "Milestones" section. Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 
+**Milestone scope.** Once the PRD is approved, the milestones' boxes are agreed: for each `### M<n>:` heading in `progress.md` "Milestones", run `bash "$RUN" scope milestone "M<n>:" --freeze`. Later runs count each milestone's boxes against it.
+
 **How careful the build is.** Once the PRD is approved, ask in one AskUserQuestion which care mode the project starts in (`procedures/modes.md`). Give each option its pros, cons and a time estimate scaled from `progress.md`'s milestones and the "Must do (v1)" capabilities: a prototype in hours (3 to 5 for a small PRD, more as they grow); an MVP in days; a methodical build in weeks; a strict one longer.
 - **Prototype** (`blitz`): the fastest way to see the idea work and get the feel of it; bugs are accepted, little is tested, and correctness and structure come later.
 - **MVP (Recommended)** (`mvp`): ready for the first real end users, with each feature's main flows tested, every change reviewed for correctness, screens reviewed for design, and risky work through the whole pipeline; edge cases and polish wait in the debt file.
