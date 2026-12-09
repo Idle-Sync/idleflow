@@ -286,8 +286,9 @@ plan_field() { # plan_field <task-id> <key>
     task && index($0, ENVIRON["K"]) == 1 { v = substr($0, length(ENVIRON["K"]) + 1); sub(/[[:space:]][[:space:]]+#.*/, "", v); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); print v; exit }' "$ACTIVE/plan.md"
 }
 # The files a task's `new_files:` list names, one "<path>\t<the rest of its line>" each: the plan
-# lists every file a task creates as `- <path> — <its one job> — searched: <where> → <what was found>`.
-# Nothing for `new_files: none` or a task without the line.
+# lists every file a task creates as `- <path> — <its one job> — searched: <where> → <why no existing
+# file can take it>`. The path ends at the first " — " (or " - " when the line has no " — "), so it may
+# hold spaces. Nothing for `new_files: none` or a task without the line.
 plan_new_files() { # plan_new_files <task-id>
   [ -f "$ACTIVE/plan.md" ] || return 0
   H="### $1:" awk '
@@ -298,9 +299,10 @@ plan_new_files() { # plan_new_files <task-id>
     !task { next }
     /^new_files:/ { inl = 1; next }
     inl && /^[[:space:]]+- / {
-      x = $0; sub(/^[[:space:]]+- /, "", x); gsub(/`/, "", x)
-      p = x; sub(/[[:space:]]+(—|-)[[:space:]].*/, "", p); sub(/^\.\//, "", p); gsub(/\\/, "/", p)
-      r = x; if (!sub(/^[^[:space:]]+[[:space:]]+(—|-)[[:space:]]+/, "", r)) r = ""
+      x = $0; sub(/^[[:space:]]+- /, "", x); gsub(/`/, "", x); sub(/[[:space:]]+$/, "", x)
+      if (match(x, /[[:space:]]+—[[:space:]]+/) || match(x, /[[:space:]]+-[[:space:]]+/)) { p = substr(x, 1, RSTART - 1); r = substr(x, RSTART + RLENGTH) }
+      else { p = x; r = "" }
+      gsub(/\\/, "/", p); sub(/^\.\//, "", p)
       print p "\t" r; next }
     inl && /^[a-z_]+:/ { inl = 0 }' "$ACTIVE/plan.md"
 }
@@ -2977,12 +2979,28 @@ JSON
     p="$(wt_path "$tid")"; base="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha")"
     if [ ! -d "$p" ] || [ -z "$base" ] || [ "$base" = null ]; then echo "task $tid has no worktree or base sha (run.sh wt add $tid first)" >&2; exit 1; fi
     listed="$(plan_new_files "$tid")"
+    # read whole before the loop: a git that fails must fail this command, never read as "nothing added"
+    added="$(mktemp)"; brought="$(mktemp)"
+    git -C "$p" diff -z --no-renames --name-only --diff-filter=A "$base" HEAD > "$added" \
+      || { rm -f "$added" "$brought"; echo "new-files: git could not list what $tid adds (base $base)" >&2; exit 1; }
+    # a split's sub-task starts with the files its split task created (wt add brings them over); they
+    # are the split task's, judged as such, so this task need not list them
+    from="$(split_from "$tid")"
+    case "$from" in
+      ""|none) ;;
+      *) fbase="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$from.base_sha" 2>/dev/null || true)"
+         if [ -n "$fbase" ] && [ "$fbase" != null ]; then
+           { "${G[@]}" diff-tree -r -z --no-renames --name-only --diff-filter=A "$fbase" "refs/heads/idleflow/$(active_id)/$from" 2>/dev/null || true; } | tr '\0' '\n' > "$brought"
+         fi;;
+    esac
     while IFS= read -r -d '' f; do
       [ -n "$f" ] || continue
       # awk reads the whole list: a reader that stops early would leave printf on a broken pipe
       r="$(printf '%s\n' "$listed" | F="$f" awk -F'\t' '$1 == ENVIRON["F"] && !found { print $2; found = 1 } END { exit !found }')" && { echo "$f — listed — $r"; continue; }
+      if grep -qxF -- "$f" "$brought"; then echo "$f — brought over from $from"; continue; fi
       echo "$f — unlisted"
-    done < <(git -C "$p" diff -z --no-renames --name-only --diff-filter=A "$base" HEAD)
+    done < "$added"
+    rm -f "$added" "$brought"
     ;;
   exec)
     tid="${1:?task-id}"; check_task_id "$tid"; shift
@@ -3464,13 +3482,21 @@ JSON
       esac
       # Every file a task creates is listed under new_files: with its one job and the search that found
       # no existing file to extend; it must not exist yet, and the task owns it like any file it names.
+      # A task that has merged made its files: they are in the checkout now, and its entry stays true.
+      tmerged=""; [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = merged ] && tmerged=1
       while IFS=$'\t' read -r nf rest; do
         [ -n "$nf" ] || continue
-        case "$rest" in
-          *[![:space:]]*" searched: "?*|*[![:space:]]*" searched:"?*) ;;
-          *) echo "plan-check: $tid lists the new file $nf without its job and the search for an existing file; write - $nf — <its one job> — searched: <where> → <what was found>" >> "$problems";;
-        esac
-        if grep -qxF -- "$nf" "$tracked"; then echo "plan-check: $tid lists $nf under new_files:, but it already exists; the task changes it, so drop it from new_files:" >> "$problems"; fi
+        # <its one job> — searched: <where> → <why>, each part with words in it
+        if ! printf '%s\n' "$rest" | awk '{
+            if (!match($0, /[[:space:]]+(—|-)[[:space:]]+searched:/)) exit 1
+            job = substr($0, 1, RSTART - 1); s = substr($0, RSTART + RLENGTH)
+            gsub(/—|-|[[:space:]]/, "", job); if (job == "") exit 1
+            if (!match(s, /(→|->)/)) exit 1
+            where = substr(s, 1, RSTART - 1); why = substr(s, RSTART + RLENGTH)
+            gsub(/[[:space:]]/, "", where); gsub(/[[:space:]]/, "", why); if (where == "" || why == "") exit 1 }'; then
+          echo "plan-check: $tid lists the new file $nf without its job, the search for an existing file and why none can take it; write - $nf — <its one job> — searched: <where> → <why no existing file can take it>" >> "$problems"
+        fi
+        if [ -z "$tmerged" ] && grep -qxF -- "$nf" "$tracked"; then echo "plan-check: $tid lists $nf under new_files:, but it already exists; the task changes it, so drop it from new_files:" >> "$problems"; fi
         named="$named"$'\n'"new_files"$'\t'"$nf"
       done < <(plan_new_files "$tid")
       while IFS=$'\t' read -r where path; do
