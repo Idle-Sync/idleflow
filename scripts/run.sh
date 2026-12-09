@@ -486,6 +486,35 @@ conventions_slim_words() {
   { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
     | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
 }
+# `trim conventions --auto`, which a run's start calls after the pull question: an old conventions
+# file rebuilt on the current template and committed alone; the slim keeps every setting and every
+# line of the repo's own (idleflow.py conventionsslim). Never during a run, a merge, a cherry-pick,
+# a revert or a rebase, and never over uncommitted changes to the file.
+conventions_slim_auto() {
+  local cw cn gd
+  read -r cw cn <<<"$(conventions_slim_words)" || true
+  [ -n "${cw:-}" ] || return 0
+  [ ! -d "$RUNS/active" ] || return 0
+  gd="$("${G[@]}" rev-parse --absolute-git-dir)"
+  # a merge, cherry-pick, revert or rebase in progress: a commit now would refuse or land inside it
+  [ ! -e "$gd/MERGE_HEAD" ] && [ ! -e "$gd/CHERRY_PICK_HEAD" ] && [ ! -e "$gd/REVERT_HEAD" ] && [ ! -d "$gd/rebase-merge" ] && [ ! -d "$gd/rebase-apply" ] || return 0
+  if [ -n "$("${G[@]}" status --porcelain -- .idleflow/conventions.md)" ]; then
+    echo "conventions: .idleflow/conventions.md has uncommitted changes, so it was not slimmed ($cw words, $cn on the current template; run.sh trim conventions --write)"
+    return 0
+  fi
+  idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
+  if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
+    if ! gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md; then
+      # a commit hook or git refused: the file goes back to what was committed, and the run goes on
+      "${G[@]}" checkout -q -- .idleflow/conventions.md
+      echo "conventions: the commit of a slimmed .idleflow/conventions.md failed, so the file was left as it was (run.sh trim conventions --write)"
+      return 0
+    fi
+    echo "conventions: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept; committed $("${G[@]}" rev-parse --short HEAD)"
+  else
+    echo "conventions: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept"
+  fi
+}
 # set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
 set_conventions_value() {
   [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
@@ -4355,38 +4384,10 @@ Task: $tid")
     esac
     ;;
   migrate)
-    # An old conventions file is rebuilt on the current template and committed alone: the slim keeps
-    # every setting and every line of the repo's own (idleflow.py conventionsslim). Never during a
-    # run or a merge, and never over uncommitted changes to the file.
-    migrate_slim() {
-      local cw cn
-      read -r cw cn <<<"$(conventions_slim_words)" || true
-      [ -n "${cw:-}" ] || return 0
-      [ ! -d "$RUNS/active" ] || return 0
-      local gd; gd="$("${G[@]}" rev-parse --absolute-git-dir)"
-      # a merge, cherry-pick, revert or rebase in progress: a commit now would refuse or land inside it
-      [ ! -e "$gd/MERGE_HEAD" ] && [ ! -e "$gd/CHERRY_PICK_HEAD" ] && [ ! -e "$gd/REVERT_HEAD" ] && [ ! -d "$gd/rebase-merge" ] && [ ! -d "$gd/rebase-apply" ] || return 0
-      if [ -n "$("${G[@]}" status --porcelain -- .idleflow/conventions.md)" ]; then
-        echo "migrate: .idleflow/conventions.md has uncommitted changes, so it was not slimmed ($cw words, $cn on the current template; run.sh trim conventions --write)"
-        return 0
-      fi
-      idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
-      if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
-        if ! gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md; then
-          # a commit hook or git refused: the file goes back to what was committed, and the run goes on
-          "${G[@]}" checkout -q -- .idleflow/conventions.md
-          echo "migrate: the commit of a slimmed .idleflow/conventions.md failed, so the file was left as it was (run.sh trim conventions --write)"
-          return 0
-        fi
-        echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept; committed $("${G[@]}" rev-parse --short HEAD)"
-      else
-        echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept"
-      fi
-    }
     moves=()
     [ -e "$REPO/.claude/conventions.md" ] && moves+=(".claude/conventions.md:.idleflow/conventions.md")
     [ -e "$REPO/.claude/lessons.md" ] && moves+=(".claude/lessons.md:.idleflow/lessons.md")
-    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then echo "migrate: nothing to move"; migrate_slim; exit 0; fi
+    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then echo "migrate: nothing to move"; exit 0; fi
     # a run started by the old version must finish on it: its scripts and agents expect the old paths
     [ -d "$REPO/.claude/runs/active" ] && { echo "migrate: a run is still active in .claude/runs/active; finish it on the idleflow version that started it, then run this again" >&2; exit 1; }
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "migrate: a merge is in progress; finish or abort it first" >&2; exit 1; }
@@ -4425,7 +4426,6 @@ Task: $tid")
       gcommit -m "chore: move idleflow files to .idleflow/" -- "${paths[@]}"
       echo "migrate: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
-    migrate_slim
     ;;
   session-name)
     # Named by time and author, not by a running number: two people writing a note on the same
@@ -5865,12 +5865,15 @@ Task: $tid")
     # agents read (CLAUDE.md, AGENTS.md, .idleflow/*.md) and its tracked code by top folder. Tokens are
     # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
     # which doctor compares with the line before.
-    # `trim conventions` prints the conventions file rebuilt on the current template, and writes it
-    # with --write (idleflow.py conventionsslim says what it keeps).
+    # `trim conventions` prints the conventions file rebuilt on the current template, writes it with
+    # --write (idleflow.py conventionsslim says what it keeps), and with --auto slims and commits it
+    # when that saves 300 words or more (conventions_slim_auto).
     sub="${1:-measure}"
-    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write]]" >&2; exit 2;; esac
+    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write | --auto]]" >&2; exit 2;; esac
     P="$(cd "$HERE/.." && pwd)"
     if [ "$sub" = conventions ]; then
+      # a run's start: quiet unless it slims; nothing to do without the file or the Python runtime
+      if [ "${2:-}" = --auto ]; then conventions_slim_auto; exit 0; fi
       [ -f "$CONVENTIONS" ] || { echo "no .idleflow/conventions.md in this repo" >&2; exit 1; }
       case "$(idleflow_rt_name | cut -d' ' -f1)" in
         node|*/node|*/node.exe|node.exe) echo "trim conventions needs Python 3.8 or newer; the Node runtime is being retired (#414)" >&2; exit 2;;
@@ -5878,7 +5881,7 @@ Task: $tid")
       case "${2:-}" in
         --write) idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS" write;;
         "") idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS";;
-        *) echo "usage: run.sh trim conventions [--write]" >&2; exit 2;;
+        *) echo "usage: run.sh trim conventions [--write | --auto]" >&2; exit 2;;
       esac
       exit $?
     fi

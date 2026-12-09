@@ -1,7 +1,7 @@
 # Step 0 of /idleflow:feature: start the run. The rules in `commands/feature.md` apply.
 
 ```
-bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/ and slims an old conventions file; a no-op otherwise
+bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/; a no-op otherwise
 bash "$RUN" update-check             # one line when a newer idleflow is out, nothing otherwise
 bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current or offline
 bash "$RUN" conf                     # note every value; you pass them to agents
@@ -34,7 +34,7 @@ When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature
 
 **`gate_runs: once`** (conventions "Repo fit", for a slow gate): skip the baseline. Tasks use `gate_quick`: implementers and `review-correct` get `Repo gate (quick): <command>` (`bash "$RUN" get gate_quick`) in place of the `Repo gate` line, or `Repo gate: none (the full gate runs once, after the merge)` when it is empty; you run it with `bash "$RUN" repo-gate <task-id> --quick`. The group's gate (step 8) runs `gate_quick` too, and skips when it is empty. The full gate runs once, after the last merge (`repo-gate main`); only when that fails, run `bash "$RUN" repo-gate base` and count as the run's failures only those the base does not have.
 
-If `migrate` exits non-zero, show its message and stop; never move files by hand. When it moved or slimmed something, repeat its lines to the human. Repeat an `update-check` line once as it is; never update the plugin during the run. When `behind` prints a number, ask before anything else: **Pull first (Recommended)** (`git pull --ff-only`) / **Run on this base**; on a failed pull, show the error and stop. Ensure `$LESSONS` exists (copy `templates/lessons.md` if not) and the time log at `bash "$RUN" path time-log` (copy `templates/time-log.md` if not). Run **R1** (readability mode, ignore file and commit subjects) from `procedures/repo-setup.md` if it applies. Tell the human: `Run <ID> started on idleflow <PLUGIN_VERSION> (mode: <mode>, asking: <asking>, care: <care>). Exploring.`
+If `migrate` exits non-zero, show its message and stop; never move files by hand. When it moved something, repeat its lines to the human. Repeat an `update-check` line once as it is; never update the plugin during the run. When `behind` prints a number, ask before anything else: **Pull first (Recommended)** (`git pull --ff-only`) / **Run on this base**; on a failed pull, show the error and stop. Then `bash "$RUN" trim conventions --auto`: an old conventions file is slimmed to the current template and committed alone, keeping every setting and the repo's own lines; repeat its line when it prints one. Ensure `$LESSONS` exists (copy `templates/lessons.md` if not) and the time log at `bash "$RUN" path time-log` (copy `templates/time-log.md` if not). Run **R1** (readability mode, ignore file and commit subjects) from `procedures/repo-setup.md` if it applies. Tell the human: `Run <ID> started on idleflow <PLUGIN_VERSION> (mode: <mode>, asking: <asking>, care: <care>). Exploring.`
 
 Under `care: blitz`, write `issue.md` now and decide as **Blitz** in `procedures/modes.md` says; a run that goes the light way runs nothing below.
 
