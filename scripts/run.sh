@@ -162,7 +162,7 @@
 #                                            them from, as "<old> -> <new>" lines (none: nothing printed); `move` moves them,
 #                                            rewrites links to them and commits that alone; `keep` records `layout: old`
 #   run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
-#   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each
+#   run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each; exits 1 when a line is a fail
 #   run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
 #   run.sh session-name                   -> the path for a new session note (time-author, numbered or per-person, from conventions)
 #   run.sh behind                         -> commits the upstream has that this branch lacks (fetches first; empty offline)
@@ -4043,11 +4043,11 @@ Task: $tid")
       "${G[@]}" add -A -- "$f" ${ex[@]+"${ex[@]}"}; paths+=("$f")
     done
     # The commit names its files one by one (`commit -- <path>` takes what is on disk), the human's left out.
-    files=()
+    commit_files=()
     if [ "${#paths[@]}" -gt 0 ]; then
       while IFS= read -r -d '' f; do
         for m in ${mine[@]+"${mine[@]}"}; do [ "$m" = "$f" ] && continue 2; done
-        files+=("$f")
+        commit_files+=("$f")
       done < <("${G[@]}" diff --cached -z --no-renames --name-only -- "${paths[@]}")
       for m in ${mine[@]+"${mine[@]}"}; do
         for f in "${paths[@]}"; do
@@ -4055,10 +4055,10 @@ Task: $tid")
         done
       done
     fi
-    if [ "${#files[@]}" -eq 0 ]; then
+    if [ "${#commit_files[@]}" -eq 0 ]; then
       echo "snapshot: nothing to commit"
     else
-      gcommit -m "docs: project conventions and run inputs" -- "${files[@]}"
+      gcommit -m "docs: project conventions and run inputs" -- "${commit_files[@]}"
       echo "snapshot: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
     # setup is over: the run now uses the conventions it just committed
