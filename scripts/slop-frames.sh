@@ -37,10 +37,10 @@ done
 [ -n "$ok" ] || { echo "slop-frames: $video is not a video container the audit reads (${fmt:-unknown})" >&2; exit 2; }
 
 # the length as decoded: the last frame's time, counted from the first frame as ffmpeg's filters count
-# it, plus one frame. Each frame's own time is read (ffprobe), since a progress clock reads the end of
+# it, plus one frame. Each packet's own time is read (ffprobe, no decoding), since a progress clock reads the end of
 # the last frame on some ffmpeg versions and its start on others; a container's duration differs by format.
-span="$(ffprobe -v error "${SAFE[@]}" -select_streams v:0 -show_entries frame=pts_time,best_effort_timestamp_time -of csv=p=0 -- "$video" 2>/dev/null \
-  | tr -d '\r' | awk -F, '{ v = $1; if (v !~ /^-?[0-9.]+$/) v = $2; if (v ~ /^-?[0-9.]+$/) { if (first == "") first = v; last = v } } END { if (last != "") printf "%.6f", last - first }' || true)"
+span="$(ffprobe -v error "${SAFE[@]}" -select_streams v:0 -show_entries packet=pts_time,dts_time -of csv=p=0 -- "$video" 2>/dev/null \
+  | tr -d '\r' | awk -F, '{ v = $1; if (v !~ /^-?[0-9.]+$/) v = $2; if (v ~ /^-?[0-9.]+$/) { v += 0; if (n++ == 0 || v < lo) lo = v; if (n == 1 || v > hi) hi = v } } END { if (n) printf "%.6f", hi - lo }' || true)"
 rate="$(ffprobe -v error "${SAFE[@]}" -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 -- "$video" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
 dur="$(awk -v s="$span" -v r="$rate" 'BEGIN { if (s !~ /^[0-9.]+$/) exit; f = 0; n = split(r, q, "/"); if (n == 2 && q[2] + 0 > 0 && q[1] + 0 > 0) f = q[2] / q[1]; printf "%.3f", s + f }')"
 case "$dur" in ""|*[!0-9.]*) echo "slop-frames: $video has no video stream with a duration" >&2; exit 2;; esac

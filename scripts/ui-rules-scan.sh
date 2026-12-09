@@ -116,8 +116,9 @@ FNR == 1 {
   if (imgwin > 0) {
     imgwin--
     if (line ~ /(^|[^-a-z])width[ \t]*:/) imgw = 1
-    if (line ~ /(^|[^-a-z])height[ \t]*:/) imgh = 1
+    if (line ~ /(^|[^-a-z])height[ \t]*:/ && line !~ /height[ \t]*:[ \t]*auto/) imgh = 1
     if (line ~ /aspect-ratio/ || (imgw && imgh)) { print "imgcss"; imgwin = 0 }
+    if (line ~ /\}/) imgwin = 0
   }
   if (line ~ /<head[ >]|<svelte:head|name=["'"'"']viewport["'"'"']|export const (viewport|metadata)/) printf "head\t%s\t%d\n", FILENAME, FNR
   s = line
