@@ -386,7 +386,7 @@ scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at
 scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
-.github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings
+.github/workflows/checks.yml    CI: selftest on Linux and Windows, plugin validate, new shellcheck findings
 config/idleflow.conf            every number the workflow uses
 config/routing.conf             the default routing map: each kind of work's model tier and effort, plain and risky
 config/models.conf              model tiers, weakest first, and what each is on each harness: selectors resolved when idleflow runs

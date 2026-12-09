@@ -5,8 +5,9 @@
 #   idleflow_rt <subcommand> [args...]
 #
 # Runs scripts/idleflow.py on Python >= 3.8, the one runtime idleflow has:
-#   1. $IDLEFLOW_RUNTIME if set: python | python3, or a full path to the binary. A value naming node
-#      (the runtime idleflow had before) is ignored, so a machine that still sets it keeps working.
+#   1. $IDLEFLOW_RUNTIME if set: python | python3, or a full path to the binary. A value that is not
+#      a Python >= 3.8 (node, the runtime idleflow had before) is ignored, so a machine that still
+#      sets it keeps working.
 #   2. python3, then python  (must be >= 3.8; the Windows Store stub fails the check)
 # Exit 127 with what to install when there is none. The caller decides whether that is fatal: the
 # hooks allow, everything else stops.
@@ -35,11 +36,9 @@ _idleflow_python() {
   local py rt="${IDLEFLOW_RUNTIME:-}"   # usually unset, and every caller runs under set -u
   [ "$_IDLEFLOW_PY_FOR" = "set:$rt:$PATH" ] && return 0
   _IDLEFLOW_PY_FOR="set:$rt:$PATH"; _IDLEFLOW_PY=""
-  # a Windows path with backslashes still has to be recognised as node
-  case "${rt//\\//}" in
-    ""|node|*/node|*/node.exe|node.exe) ;;
-    *) _IDLEFLOW_PY="$rt"; return 0;;
-  esac
+  # a value that is not a Python >= 3.8 (node, the runtime idleflow had before; a path to nothing; a
+  # Python too old for -I) is passed over, so a hook never fails on it; doctor says it was ignored
+  if [ -n "$rt" ] && _idleflow_py_ok "$rt"; then _IDLEFLOW_PY="$rt"; return 0; fi
   for py in python3 python; do
     if command -v "$py" >/dev/null 2>&1 && _idleflow_py_ok "$py"; then _IDLEFLOW_PY="$py"; return 0; fi
   done
@@ -60,3 +59,6 @@ idleflow_rt_name() {
   if [ -z "$_IDLEFLOW_PY" ]; then echo "none"; return; fi
   echo "$_IDLEFLOW_PY ($("$_IDLEFLOW_PY" --version 2>&1 | head -1))"
 }
+
+# found once here, so every $(...) a script runs inherits it instead of checking the version again
+_idleflow_python

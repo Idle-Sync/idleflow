@@ -5597,10 +5597,11 @@ Task: $tid")
   doctor)
     rt="$(idleflow_rt_name)"
     if [ "$rt" = none ]; then check_line fail runtime "no Python >= 3.8" "install Python 3.8 or newer, or set IDLEFLOW_RUNTIME to one"; else check_line ok runtime "$rt"; fi
-    # the runtime idleflow had before Python only (#414): the setting is ignored, so say so once here
-    case "${IDLEFLOW_RUNTIME:-}" in
-      node|*/node|*/node.exe|node.exe|*\\node|*\\node.exe) check_line warn runtime "IDLEFLOW_RUNTIME=$IDLEFLOW_RUNTIME is ignored: idleflow runs on Python only" "unset IDLEFLOW_RUNTIME, or set it to a Python 3.8 or newer";;
-    esac
+    # rt.sh passes over an IDLEFLOW_RUNTIME that is not a Python >= 3.8 (node, the runtime idleflow had
+    # before #414, among them), so the hooks never fail on it; say so once here
+    if [ -n "${IDLEFLOW_RUNTIME:-}" ] && [ "${_IDLEFLOW_PY:-}" != "$IDLEFLOW_RUNTIME" ]; then
+      check_line warn runtime "IDLEFLOW_RUNTIME=$IDLEFLOW_RUNTIME is ignored: it is not a Python 3.8 or newer, and idleflow runs on Python only" "unset IDLEFLOW_RUNTIME, or set it to a Python 3.8 or newer"
+    fi
 
     installed="$(plugin_version)"; latest="$(newest_release)"
     if [ -n "${IDLEFLOW_NO_UPDATE_CHECK:-}" ]; then check_line ok update "check skipped (IDLEFLOW_NO_UPDATE_CHECK), installed $installed"

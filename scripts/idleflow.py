@@ -340,7 +340,7 @@ def orchestrator_file(rel):
 def cmd_detach(cwd, log, pidfile, command):
     # A new session: a caller that exits (a command substitution, a hook) must not take the server with it.
     # bash is looked up on PATH: on Windows, Popen's own search tries System32 first, where WSL's bash is,
-    # not Git Bash's (node's spawn searches PATH only)
+    # not Git Bash's
     import shutil
     import subprocess
     with open(log, "w", encoding="utf-8") as out:
@@ -1915,7 +1915,7 @@ def cmd_routereport(plugin, project, run_path, harness="claude"):
     if baseline == 0:
         print("saved: 0%")
         return
-    # rounded half up in whole numbers, so both runtimes print the same percent
+    # rounded half up in whole numbers: Python's round() rounds half to even
     print("saved: %d%%" % ((200 * (baseline - units) + baseline) // (2 * baseline)))
 
 

@@ -468,6 +468,7 @@ echo "--- runtime: Python only"
 check "idleflow.js is gone: Python is the one runtime" '[ ! -e "$HERE/idleflow.js" ]'
 check "IDLEFLOW_RUNTIME naming node is ignored, and Python runs" '[ "$(IDLEFLOW_RUNTIME=node idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=node idleflow_rt_name | has "^python"'
 check "doctor warns that IDLEFLOW_RUNTIME=node is ignored" 'IDLEFLOW_RUNTIME=node bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=node is ignored"'
+check "IDLEFLOW_RUNTIME pointing at nothing is passed over, so a guard still runs, and doctor names it" '[ "$(IDLEFLOW_RUNTIME=/no/such/bin idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=nodejs bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=nodejs is ignored" && ! bash "$RUN" doctor 2>/dev/null | has "^warn runtime"'
 nopy_bin="$(mktemp -d)"; for t in dirname head cat; do ln -s "$(command -v "$t")" "$nopy_bin/$t"; done
 nopy="$(PATH="$nopy_bin" "$BASH" -c 'source "$1"; idleflow_rt get x y; echo "rc=$?"' _ "$HERE/rt.sh" 2>&1)"
 rm -f "$nopy_bin"/*; rmdir "$nopy_bin"
