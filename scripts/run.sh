@@ -3483,7 +3483,8 @@ JSON
       # Every file a task creates is listed under new_files: with its one job and the search that found
       # no existing file to extend; it must not exist yet, and the task owns it like any file it names.
       # A task that has merged made its files: they are in the checkout now, and its entry stays true.
-      tmerged=""; [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = merged ] && tmerged=1
+      # (merge records merge_sha; the status stays approved)
+      tmerged=""; case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.merge_sha" 2>/dev/null || true)" in ""|null) ;; *) tmerged=1;; esac
       while IFS=$'\t' read -r nf rest; do
         [ -n "$nf" ] || continue
         # <its one job> — searched: <where> → <why>, each part with words in it

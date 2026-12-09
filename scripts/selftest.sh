@@ -1501,7 +1501,7 @@ printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' "  - $trk" 'new_fi
 bash "$RUN" plan-check > "$scratch/pcn.txt" 2>&1; rc=$?
 check "plan-check names a new file with no job or search, one the task does not own, and one that exists already" '[ "$rc" = 1 ] && grep -qF "plan-check: T1 lists the new file src/a/bare.py without its job, the search for an existing file and why none can take it" "$scratch/pcn.txt" && grep -qF "plan-check: T1 does not own src/b/other.py, which its new_files: names" "$scratch/pcn.txt" && grep -qF "plan-check: T1 lists $trk under new_files:, but it already exists" "$scratch/pcn.txt" && ! grep -q "src/a/new.py" "$scratch/pcn.txt" && grep -qF "the new file src/a/nojob.py without" "$scratch/pcn.txt" && grep -qF "the new file src/a/noarrow.py without" "$scratch/pcn.txt" && ! grep -q "my file.py" "$scratch/pcn.txt" && ! grep -q "win.py" "$scratch/pcn.txt"'
 printf '%s\n' '## Tasks' '### T7: made it' 'owns:' "  - $trk" 'new_files:' "  - $trk — the file it made — searched: here → nothing did its job" 'acceptance:' '  - A1: it works → verify: true' > .idleflow/runs/active/plan.md
-bash "$RUN" set tasks.T7.status '"merged"' >/dev/null 2>&1; bash "$RUN" plan-check > "$scratch/pcm.txt" 2>&1
+bash "$RUN" set tasks.T7.merge_sha "\"$(git rev-parse HEAD)\"" >/dev/null 2>&1; bash "$RUN" plan-check > "$scratch/pcm.txt" 2>&1
 check "plan-check lets a merged task list a file it made, which now exists" '! grep -qF "already exists" "$scratch/pcm.txt"'
 # a file git ignores is in no worktree and no merge: a task may not change it, but a criterion may name
 # a build output the task's commands write
