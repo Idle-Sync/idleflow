@@ -12,7 +12,7 @@ Check and report first; change nothing until the human picks a fix.
 RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
 ```
 
-1. `bash "$RUN" doctor`. Each line is `ok|warn|fail|suggest <check>: <detail>`, with `| fix: <how>` when there is a fix. Outside a git repo it fails: say `Not a git repo: idleflow needs one (git init).` and stop. Then `bash "$RUN" space` with a Bash timeout of 600 seconds; its lines have the same form and join the others.
+1. `bash "$RUN" doctor`. Each line is `ok|warn|fail|suggest <check>: <detail>`, with `| fix: <how>` when there is a fix. It exits 1 when a line is a `fail`; that is a result to show, not an error. Outside a git repo it prints no lines and fails: say `Not a git repo: idleflow needs one (git init).` and stop. Then `bash "$RUN" space` with a Bash timeout of 600 seconds; its lines have the same form and join the others.
 2. Show the lines as a short checklist: `fail`, then `warn`, then `suggest`, then a one-line count of `ok`. Do not paraphrase the details.
 3. If nothing is `warn`, `fail` or `suggest`, reply `idleflow: all <N> checks pass` and stop.
 4. Ask once with AskUserQuestion, `multiSelect: true`: one option per `warn` or `fail` line with a fix, and one for a `suggest models-probe` line (its description says it sends one short request per model to the harness, costing a few tokens). Label = the check name; description = the detail and the fix. Leave out an `update` fix while `.idleflow/runs/active/` exists. Selected means fix it.
