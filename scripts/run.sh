@@ -2211,6 +2211,18 @@ signed() { if [ "$1" -ge 0 ]; then echo "+$1"; else echo "$1"; fi; }
 grown_pct() { if [ "$2" -gt 0 ]; then echo $(( ($1 - $2) * 100 / $2 )); else echo 0; fi; }
 # 0 when <now> grew by more than <pct> percent of <base> (exactly, not the rounded percent)
 past_pct() { [ "$2" -gt 0 ] && [ $(( ($1 - $2) * 100 )) -gt $(( $3 * $2 )) ]; }
+# 0 while the scope stop is open: under scope_warning: flag, the run grew past SCOPE_GROWTH_PCT or
+# SCOPE_CHANGES since its scope was last agreed, and no `scope settle` answered it.
+scope_stop_open() {
+  local k v m0 t0 m t c
+  case "$(conventions_value scope_warning)" in quiet|off) return 1;; esac
+  for k in scope_minutes0 scope_tasks0 scope_minutes scope_tasks scope_changes; do
+    v="$(idleflow_rt get "$ACTIVE/run.json" "$k" 2>/dev/null || true)"; case "$v" in ''|*[!0-9]*) v=0;; esac
+    case "$k" in scope_minutes0) m0=$v;; scope_tasks0) t0=$v;; scope_minutes) m=$v;; scope_tasks) t=$v;; *) c=$v;; esac
+  done
+  [ "$t0" -gt 0 ] || return 1
+  past_pct "$m" "$m0" "${SCOPE_GROWTH_PCT:-25}" || past_pct "$t" "$t0" "${SCOPE_GROWTH_PCT:-25}" || [ "$c" -ge "${SCOPE_CHANGES:-3}" ]
+}
 # the boxes of a milestone in the progress file: its heading names it, its boxes follow until the next heading
 milestone_boxes() { # milestone_boxes <name>
   NAME="$1" awk 'index($0, "#") == 1 { h = $0; sub(/^#+[[:space:]]*/, "", h); nx = substr(h, length(ENVIRON["NAME"]) + 1, 1); f = (index(h, ENVIRON["NAME"]) == 1 && nx !~ /[A-Za-z0-9]/); next } f && /^[[:space:]]*- \[[ xX]\]/ { n++ } END { print n + 0 }' "$REPO/$(progress_rel)" 2>/dev/null || echo 0
@@ -2853,6 +2865,8 @@ JSON
         # starts from a section with placeholders in it
         blocked="$(plan_field "$tid" blocked_until)"
         case "$(printf '%s' "$blocked" | tr '[:upper:]' '[:lower:]')" in ""|none) ;; *) echo "wt add: $tid is blocked until a revision ($blocked); have the planner revise its section first, which sets blocked_until: none" >&2; exit 8;; esac
+        # the scope stop, in code: no task starts while growth past the threshold waits for an answer
+        if scope_stop_open; then echo "wt add: the scope grew past its threshold since it was agreed and is not answered yet; run.sh scope show, then scope settle" >&2; exit 10; fi
         p="$(wt_path "$tid")"; br="idleflow/$id/$tid"
         from="$(split_from "$tid")"
         # a kept sub-task's branch already holds what bring_split brought over
@@ -3288,6 +3302,11 @@ JSON
     # together, and `merge` merges exactly that commit or refuses.
     tid="${1:?task-id}"; check_task_id "$tid"; id="$(active_id)"
     sha="$("${G[@]}" rev-parse -q --verify "refs/heads/idleflow/$id/$tid^{commit}")" || { echo "approved: $tid has no branch idleflow/$id/$tid" >&2; exit 1; }
+    # approval follows the reviews, in code: the correctness review always runs, and none may reject
+    cv="$({ sed -n 's/^verdict: *//p' "$ACTIVE/review/$tid-correct.md" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//')"
+    [ "$cv" = approve ] || { echo "approved: $tid has no approving correctness review (review/$tid-correct.md: ${cv:-none})" >&2; exit 4; }
+    rj="$(rejecting_reviews "$tid")"
+    [ -z "$rj" ] || { echo "approved: $tid's reviews still reject: ${rj% }" >&2; exit 4; }
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"approved"'
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" "\"$sha\""
     echo "approved $tid at ${sha:0:12}"
@@ -3442,9 +3461,15 @@ JSON
         done
       done
     fi
+    # The implementer cap, in code: no group runs more tasks at once than the run's size allows
+    # (SIZE_M_IMPLEMENTERS at size M, MAX_IMPLEMENTERS otherwise).
+    psize="$(tr -d '\r' < "$ACTIVE/plan.md" | sed -n 's/^size:[[:space:]]*\([SML]\).*/\1/p' | head -1)"
+    cap="${MAX_IMPLEMENTERS:-4}"; [ "$psize" = M ] && cap="${SIZE_M_IMPLEMENTERS:-$cap}"
+    for tid in $(printf '%s\n' "$facts" | cut -f1 | awk 'NF && !seen[$0]++'); do printf '%s\t%s\n' "$(plan_field "$tid" group)" "$tid"; done \
+      | awk -F'\t' -v cap="$cap" '$1 != "" { n[$1]++; ids[$1] = ids[$1] " " $2 } END { for (g in n) if (n[g] > cap) print "plan-check: group " (g == "" ? "(none)" : g) " runs " n[g] " tasks at once (" substr(ids[g], 2) "); the cap for this run is " cap " (MAX_IMPLEMENTERS, SIZE_M_IMPLEMENTERS at size M): move some to a later group" }' >> "$problems"
     shared="$(shared_files)"
-    # the guard folds case only on Windows, where file names do
-    fold() { if command -v cygpath >/dev/null 2>&1; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
+    # the guard folds case on Windows and macOS, whose file systems ignore it
+    fold() { if command -v cygpath >/dev/null 2>&1 || [ "$(uname -s)" = Darwin ]; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
     as_json() { awk 'NF' | while IFS= read -r g; do json_str "$g"; echo; done | paste -sd, -; }
     for tid in $(printf '%s\n' "$facts" | cut -f1 | awk 'NF && !seen[$0]++'); do
       owned="$(printf '%s\n' "$facts" | awk -F'\t' -v t="$tid" '$1 == t && $2 == "own" { print $3 }')"
@@ -3672,6 +3697,11 @@ JSON
       n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
       case "$n" in ''|*[!0-9]*) n=0;; esac
       [ "$n" -lt "${MAX_RETRIES:-1}" ] || { echo "round: $tid has used its $n of MAX_RETRIES (${MAX_RETRIES:-1}) retries" >&2; exit 4; }
+    elif [ "$kind" != message ]; then
+      # two fix rounds per task; after them the rejection takes the rebuild path (step 7)
+      n="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || true)"
+      case "$n" in ''|*[!0-9]*) n=0;; esac
+      [ "$n" -lt 2 ] || { echo "round: $tid has used its 2 fix rounds; answer this rejection with round $tid rebuild" >&2; exit 4; }
     fi
     # the round is recorded before it is counted: a stop between the two counts one round too few, never two
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
@@ -3870,6 +3900,8 @@ JSON
     out="$(bash "$HERE/diff-gate.sh" "$(wt_path "$tid")" "$base" ${2:+"$2"})" || { echo "gate $tid failed: $out" >&2; exit 1; }
     mkdir -p "$ACTIVE/tasks/$tid"
     echo "$out" > "$ACTIVE/tasks/$tid/gate.json"
+    # an auditor's accept answers one gate: a new gate asks again
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.gate_audit" null
     # only a retry that rewrote the worktree report refreshes the run copy; a newer run copy is kept
     if [ "$(report_src "$tid")" -nt "$ACTIVE/tasks/$tid/report.md" ]; then copy_report "$tid" >/dev/null; fi
     echo "$out"
@@ -3890,6 +3922,19 @@ JSON
     now="$("${G[@]}" rev-parse -q --verify "refs/heads/$br^{commit}" || true)"
     case "$asha" in ""|null) echo "refusing to merge $tid: its approval names no commit (approve it with run.sh approved $tid after its reviews)" >&2; exit 4;; esac
     [ "$asha" = "$now" ] || { echo "refusing to merge $tid: its branch is at ${now:0:12}, not at ${asha:0:12}, the commit its reviewers approved; gate and review it again" >&2; exit 4; }
+    # the gate's verdict, in code: a split never merges, and an audit only once the auditor accepted it
+    gv="$(idleflow_rt get "$ACTIVE/tasks/$tid/gate.json" verdict 2>/dev/null || true)"
+    case "$gv" in
+      ok) ;;
+      audit) [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.gate_audit" 2>/dev/null || true)" = accept ] \
+               || { echo "refusing to merge $tid: its gate asked for an audit, and no accept is recorded (run.sh set tasks.$tid.gate_audit '\"accept\"')" >&2; exit 4; };;
+      *) echo "refusing to merge $tid: its gate verdict is '${gv:-missing}', not ok or an accepted audit" >&2; exit 4;;
+    esac
+    # what a task changed through Bash is not seen by the ownership hook: the merge checks every path
+    if [ -d "$p" ]; then
+      un="$(bash "$0" unowned "$tid")" || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
+      [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
+    fi
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos
     # often check every subject in CI); the ids live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
@@ -4639,7 +4684,9 @@ Task: $tid")
         # <time> <event> <pct>% (<tokens> tokens, window <window>, <model>)
         read -r at _ p tok _ _ win m _ <<< "$l"
         p="${p%\%}"; tok="${tok#(}"; win="${win%,}"; m="${m%)}"
-        printf '%s%% used (%s%% remaining), %s of %s tokens, model %s, measured %s' "$p" "$((100 - p))" "$tok" "$win" "$m" "$at"
+        # the log is a file in the repo, so its fields are data: only digits reach arithmetic, which would run $(...)
+        case "$p" in ''|*[!0-9]*) echo "context: the newest measurement line cannot be read: $l" >&2; exit 1;; esac
+        printf '%s%% used (%s%% remaining), %s of %s tokens, model %s, measured %s' "$p" "$((100 - 10#$p))" "$tok" "$win" "$m" "$at"
         if [ "$which" = newest ]; then printf ' (the newest measurement in this repo: no session id, so it may be another session)'; fi
         echo
         ;;

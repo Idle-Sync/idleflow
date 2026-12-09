@@ -19,7 +19,15 @@
 # The guards must never brick a session; run.sh and the selftest still stop with the message.
 # IDLEFLOW_TEST_BASH_MAJOR lets the selftest act as an old bash, since BASH_VERSINFO is read-only.
 if [ "${IDLEFLOW_TEST_BASH_MAJOR:-${BASH_VERSINFO[0]:-0}}" -lt 4 ]; then
-  [ "${IDLEFLOW_HOOK:-}" = 1 ] && exit 0
+  if [ "${IDLEFLOW_HOOK:-}" = 1 ]; then
+    # allowed, and said once a day where the human sees it (a hook's JSON systemMessage): the guards
+    # being off is never silent
+    _m="${TMPDIR:-/tmp}/idleflow-old-bash-$(id -u 2>/dev/null || echo 0)-$(date +%Y%m%d)"
+    if [ ! -e "$_m" ] && : > "$_m" 2>/dev/null; then
+      printf '{"systemMessage":"idleflow: its guards are off, since this is bash %s and idleflow needs 4 or newer. On macOS: brew install bash, then open a new terminal."}\n' "${BASH_VERSION:-old}"
+    fi
+    exit 0
+  fi
   echo "idleflow: needs bash 4 or newer; this is bash ${BASH_VERSION:-unknown}. On macOS: brew install bash, then open a new terminal so bash --version shows 4 or newer" >&2
   exit 2
 fi
