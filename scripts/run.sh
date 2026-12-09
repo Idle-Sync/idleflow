@@ -2800,6 +2800,11 @@ lesson_path() { # a path given to the lookup, as a path from the root of the che
 }
 
 cmd="${1:-}"; shift || true
+# Approving, merging and changing the run's state are the orchestrator's, run from the main checkout:
+# from inside a task worktree they are refused (the Bash hook refuses them from an implementer too)
+if [ -n "$_run_checkout" ]; then
+  case "$cmd" in approved|merge|own|set|inc|round|finish|wt|scope) echo "run.sh $cmd: refused inside a task worktree; the orchestrator runs it from the main checkout" >&2; exit 2;; esac
+fi
 case "$cmd" in
   new)
     # --audit: a run that only looks (/idleflow:unslopify): no task, and it may serve the main checkout
@@ -3930,11 +3935,13 @@ JSON
                || { echo "refusing to merge $tid: its gate asked for an audit, and no accept is recorded (run.sh set tasks.$tid.gate_audit '\"accept\"')" >&2; exit 4; };;
       *) echo "refusing to merge $tid: its gate verdict is '${gv:-missing}', not ok or an accepted audit" >&2; exit 4;;
     esac
-    # what a task changed through Bash is not seen by the ownership hook: the merge checks every path
-    if [ -d "$p" ]; then
-      un="$(bash "$0" unowned "$tid")" || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
-      [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
-    fi
+    # what a task changed through Bash is not seen by the ownership hook: the merge checks every path of
+    # the commit it merges, worktree or not, and refuses when it cannot check
+    obase="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
+    case "$obase" in ""|null) echo "refusing to merge $tid: it has no base sha to check its files against" >&2; exit 4;; esac
+    un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid")" \
+      || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
+    [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos
     # often check every subject in CI); the ids live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
