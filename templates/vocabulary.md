@@ -1,18 +1,15 @@
 # Vocabulary
 
-One term per concept in this repo's docs. Agents and people find things by exact text (grep,
-search and replace), so a concept with two names is one that a search half misses. Each row names
-the term to use, what it means here, and the other spellings never to write for it. Write those
-spellings in backticks: the check skips code, so this file never flags itself.
+One term per concept in this repo's docs. Each row names the term to use, what it means here, and
+the spellings never to write for it, in backticks (the check skips code, so this file never flags
+itself).
 
-`run.sh vocab` (idleflow's run script) checks every Markdown file a run changes against this
-table. It matches whole words, ignores case, and skips code.
+`run.sh vocab` checks every Markdown file a run changes against this table: whole words, any case,
+code skipped.
 
-The first rows are idleflow's own terms that show up in this repo's docs (session notes,
-`progress.md`, the index). Under them, add a row for each term of this project's that has more
-than one spelling in use. A word inside a term to use is that term, so one row can use a phrase
-such as `end user` while another bans `user`. A line that has to quote a banned word ends with
-`<!-- vocab: allow -->`.
+The first rows are idleflow's own terms. Under them, add a row for each project term with more than
+one spelling in use. A word inside a term to use is that term, so one row can use `end user` while
+another bans `user`. A line that has to quote a banned word ends with `<!-- vocab: allow -->`.
 
 | use | means | never write |
 |---|---|---|

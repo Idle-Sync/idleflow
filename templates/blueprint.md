@@ -6,39 +6,39 @@ Written: <date>. What it needs from the software around it: <each need, by role>
 
 ## End users
 
-Who uses it, what each kind of end user comes to do with it, and what they already know.
+Each kind of end user, what they come to do, what they already know.
 
 ## Flows
 
-Each journey an end user takes through it, step by step: where it starts, what they do, what they see, how they know it worked, and where it can end other than as planned.
+Each end-user journey, step by step: start, actions, what they see, how they know it worked, and where it can end other than planned.
 
 ## Rules
 
-What it holds to at all times: limits, permissions, what must stay consistent, what may never happen. One rule per line.
+What always holds: limits, permissions, what must stay consistent, what may never happen. One rule per line.
 
 ## States and time
 
-The things that change over time: the states each passes through, what moves it from one to the next, and what happens when time passes, a step repeats, or a step stops partway.
+What changes over time: each thing's states, what moves it between them, and what happens when time passes, a step repeats or a step stops partway.
 
 ## Edge cases
 
-The unusual inputs, conditions and sequences it handles, and how.
+Unusual inputs, conditions and sequences it handles, and how.
 
 ## What it keeps
 
-The kinds of information it stores and relates, in plain words: what each is, what it belongs to, how long it is kept, and who may see it.
+Each kind of information it stores, in plain words: what it is, what it belongs to, how long it is kept, who may see it.
 
 ## Outside services
 
-Each service it depends on, by the role it plays, never by name: what it is used for and what happens when it is unavailable.
+Each service it depends on, by role, never by name: what it is used for and what happens when it is unavailable.
 
 ## Lessons from building it
 
-What was learned the hard way: decisions that were reversed, approaches that failed, and what turned out to matter.
+What was learned the hard way: reversed decisions, failed approaches, what turned out to matter.
 
 ## Test cases
 
-Plain-language cases a rebuild must pass, one per line: given a situation, when an end user or the software does something, then what must be true.
+Plain-language cases a rebuild must pass, one per line: given a situation, when an end user or the software acts, then what must be true.
 
 ## Open questions
 

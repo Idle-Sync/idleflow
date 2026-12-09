@@ -2378,7 +2378,7 @@ conventions_to_run() {
 }
 run_has_tasks() { [ "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || echo '{}')" != "{}" ]; }
 
-# CI evidence (commands/feature.md step 5, a task blocked_until a CI job). Every push goes to the
+# CI evidence (procedures/feature-5-ci.md, a task blocked_until a CI job). Every push goes to the
 # run's own branch, so the default branch and the human's branches are never touched, and gh reads
 # the job from the repository that branch went to. The branch, the remote and the repository are
 # worked out again on every call, never read back from run.json, which an agent can write. A job is named as GitHub shows it,
@@ -5731,6 +5731,63 @@ Task: $tid")
     if [ "$(conventions_value release)" = unreleased ] && ! grep -qF -- "- declined: release -> live " "$IDLE/suggestions.md" 2>/dev/null; then
       sign="$(release_sign)"
       if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
+    fi
+
+    # what the project's always-read text weighed at the last two `trim record`s
+    if [ -f "$IDLE/trim.tsv" ]; then
+      trend="$(awk -F'\t' 'NR > 1 && $1 != "" { p = c; c = $0 } END { if (c != "") print p "\n" c }' "$IDLE/trim.tsv")"
+      was="$(printf '%s\n' "$trend" | sed -n 1p)"; now="$(printf '%s\n' "$trend" | sed -n 2p)"
+      if [ -n "$now" ]; then
+        # the file is committed, so a field is data: only digits reach arithmetic, which would run $(...)
+        nd="$(printf '%s' "$now" | cut -f1)"; nw="$(printf '%s' "$now" | cut -f3)"
+        case "$nw" in ''|*[!0-9]*) nw=0;; esac; nw=$(( 10#$nw ))
+        if [ -n "$was" ]; then
+          wd="$(printf '%s' "$was" | cut -f1)"; ww="$(printf '%s' "$was" | cut -f3)"
+          case "$ww" in ''|*[!0-9]*) ww=0;; esac; ww=$(( 10#$ww ))
+          line="the project's docs agents read: $nw words on $nd, $ww on $wd"
+          # a quarter more since the last record: worth a look, never a limit
+          if [ "${ww:-0}" -gt 0 ] && [ $(( nw * 4 )) -ge $(( ww * 5 )) ]; then check_line suggest trim "$line" "/idleflow:trim"; else check_line ok trim "$line"; fi
+        else
+          check_line ok trim "the project's docs agents read: $nw words on $nd"
+        fi
+      fi
+    fi
+    ;;
+  trim)
+    # What agents read, measured: the plugin's prompts by area and by agent, the project's docs that
+    # agents read (CLAUDE.md, AGENTS.md, .idleflow/*.md) and its tracked code by top folder. Tokens are
+    # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
+    # which doctor compares with the line before.
+    sub="${1:-measure}"
+    case "$sub" in measure|record) ;; *) echo "usage: run.sh trim [measure | record]" >&2; exit 2;; esac
+    P="$(cd "$HERE/.." && pwd)"
+    tok() { echo $(( ($1 * 4 + 2) / 3 )); }
+    pw=0
+    for area in commands agents procedures skills templates; do
+      [ -d "$P/$area" ] || continue
+      w="$(find "$P/$area" -type f -name '*.md' -exec cat {} + 2>/dev/null | wc -w | tr -d ' ')"
+      pw=$(( pw + w ))
+      echo "prompts $area: $w words, ~$(tok "$w") tokens"
+    done
+    echo "prompts total: $pw words, ~$(tok "$pw") tokens"
+    (cd "$P/agents" && wc -w -- *.md 2>/dev/null) | awk '$2 != "total" { sub(/\.md$/, "", $2); print $1 "\t" $2 }' | sort -rn \
+      | while IFS=$'\t' read -r w a; do echo "agent $a: $w words, ~$(tok "$w") tokens"; done
+    dw=0
+    while IFS= read -r f; do
+      [ -f "$REPO/$f" ] || continue
+      w="$(wc -w < "$REPO/$f" | tr -d ' ')"; dw=$(( dw + w ))
+      echo "docs $f: $w words, ~$(tok "$w") tokens"
+    done < <({ git -C "$REPO" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md'; (cd "$REPO" && ls .idleflow/*.md 2>/dev/null); } | sort -u)
+    echo "docs total: $dw words, ~$(tok "$dw") tokens"
+    code="$({ git -C "$REPO" grep -I -c -e '' -- . 2>/dev/null || true; } | awk -F: '{ n = $NF; p = substr($0, 1, length($0) - length(n) - 1); d = p; if (index(p, "/")) d = substr(p, 1, index(p, "/") - 1) "/"; s[d] += n; t += n } END { for (d in s) print s[d] "\t" d; print t + 0 "\ttotal" }' | sort -rn)"
+    cl="$(printf '%s\n' "$code" | awk -F'\t' '$2 == "total" { print $1 }')"
+    printf '%s\n' "$code" | awk -F'\t' '$2 != "total" && $1 != "" { print "code " $2 ": " $1 " lines" }'
+    echo "code total: ${cl:-0} lines"
+    if [ "$sub" = record ]; then
+      mkdir -p "$IDLE"
+      [ -s "$IDLE/trim.tsv" ] || printf 'date\tprompt_words\tdocs_words\tcode_lines\n' > "$IDLE/trim.tsv"
+      printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%d)" "$pw" "$dw" "${cl:-0}" >> "$IDLE/trim.tsv"
+      echo "recorded in $(native_path "$IDLE/trim.tsv")"
     fi
     ;;
   conf)

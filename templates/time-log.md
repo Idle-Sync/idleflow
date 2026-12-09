@@ -1,9 +1,11 @@
 # Time log
 
-How long each idleflow task took against its estimate, and why, one row per task, appended by the
-retro after each run. The planner reads the latest rows to estimate the next plan from this repo's
-own history. Times come from `run.json` (task start to report, epoch seconds); tokens only when the
-harness reported them, otherwise `unknown`. Rows are not rewritten afterwards.
+Search this file for what you need; do not read it whole.
+
+Each idleflow task's time against its estimate, and why, one row per task, appended by the retro
+after each run; the planner reads the latest rows to estimate. Times come from `run.json` (task
+start to report, epoch seconds); tokens only when the harness reported them, else `unknown`. Rows
+are never rewritten.
 
 | Date | Run | Task | Model | Lines est / actual | Minutes est / actual | Tokens | Why they differ |
 |---|---|---|---|---|---|---|---|
