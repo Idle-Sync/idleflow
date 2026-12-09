@@ -65,8 +65,8 @@ def save(path, obj):
 
 class locked:
     """Holds <path>.lock, a folder (mkdir is atomic on every platform), while one read-modify-write of
-    the file runs, so parallel set and inc calls never lose a write. A lock older than 30 s was left
-    by a process that died, and is taken over."""
+    the file runs, so parallel set and inc calls never lose a write. A write takes milliseconds, so a
+    lock older than 10 s was left by a process that died, and is taken over well before a waiter gives up."""
     def __init__(self, path):
         self.d = path + ".lock"
 
@@ -78,7 +78,7 @@ class locked:
                 return self
             except FileExistsError:
                 try:
-                    if time.time() - os.path.getmtime(self.d) > 30:
+                    if time.time() - os.path.getmtime(self.d) > 10:
                         os.rmdir(self.d)
                         continue
                 except OSError:
@@ -318,7 +318,7 @@ def cmd_guard():
     # through run.sh, and a task that could rewrite ownership.json, run.json or a worktree
     # marker could grant itself globs, approve itself, or make this guard find no map.
     name = os.path.basename(path)
-    if "/.idleflow/runs/" in path and is_implementer(payload):
+    if "/.idleflow/runs/" in fold(path) and is_implementer(payload):
         sys.stderr.write("[idleflow] BLOCKED: an implementer writes only inside its worktree; %s is the run's record "
                          "(reviews, reports and state are written by the reviewers and the orchestrator).\n" % name)
         sys.exit(2)
@@ -1053,8 +1053,13 @@ def is_implementer(payload):
     return "implementer" in str(payload.get("agent_type") or "")
 
 
-# run.sh subcommands that approve, merge or change the run's state; called by path or through a variable
-ORCHESTRATOR_RUN = re.compile(r"""(run\.sh|\$\{?RUN\}?)["']?\s+(approved|merge|own|set|inc|round|finish|wt|scope)\b""")
+# idleflow's run.sh subcommands that approve, merge or change the run's state, called by the plugin's path
+# or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a task
+# branch. A word that only mentions one (a commit message, a project's own run.sh) is not a call.
+ORCHESTRATOR_RUN = re.compile(
+    r"""(idleflow[^\s"';&|]*/scripts/run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
+    r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
+    r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
 
 def cmd_killguard():

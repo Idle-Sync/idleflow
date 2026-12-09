@@ -3467,9 +3467,9 @@ JSON
       done
     fi
     # The implementer cap, in code: no group runs more tasks at once than the run's size allows
-    # (SIZE_M_IMPLEMENTERS at size M, MAX_IMPLEMENTERS otherwise).
+    # (one at size S, SIZE_M_IMPLEMENTERS at M, MAX_IMPLEMENTERS otherwise).
     psize="$(tr -d '\r' < "$ACTIVE/plan.md" | sed -n 's/^size:[[:space:]]*\([SML]\).*/\1/p' | head -1)"
-    cap="${MAX_IMPLEMENTERS:-4}"; [ "$psize" = M ] && cap="${SIZE_M_IMPLEMENTERS:-$cap}"
+    cap="${MAX_IMPLEMENTERS:-4}"; [ "$psize" = M ] && cap="${SIZE_M_IMPLEMENTERS:-$cap}"; [ "$psize" = S ] && cap=1
     for tid in $(printf '%s\n' "$facts" | cut -f1 | awk 'NF && !seen[$0]++'); do printf '%s\t%s\n' "$(plan_field "$tid" group)" "$tid"; done \
       | awk -F'\t' -v cap="$cap" '$1 != "" { n[$1]++; ids[$1] = ids[$1] " " $2 } END { for (g in n) if (n[g] > cap) print "plan-check: group " (g == "" ? "(none)" : g) " runs " n[g] " tasks at once (" substr(ids[g], 2) "); the cap for this run is " cap " (MAX_IMPLEMENTERS, SIZE_M_IMPLEMENTERS at size M): move some to a later group" }' >> "$problems"
     shared="$(shared_files)"
@@ -3937,8 +3937,7 @@ JSON
     esac
     # what a task changed through Bash is not seen by the ownership hook: the merge checks every path of
     # the commit it merges, worktree or not, and refuses when it cannot check
-    obase="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.base_sha" 2>/dev/null || true)"
-    case "$obase" in ""|null) echo "refusing to merge $tid: it has no base sha to check its files against" >&2; exit 4;; esac
+    obase="$(task_base "$tid")" || { echo "refusing to merge $tid: it has no base to check its files against" >&2; exit 4; }
     un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid")" \
       || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
     [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }

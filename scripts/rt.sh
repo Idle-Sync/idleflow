@@ -23,7 +23,7 @@ if [ "${IDLEFLOW_TEST_BASH_MAJOR:-${BASH_VERSINFO[0]:-0}}" -lt 4 ]; then
     # allowed, and said once a day where the human sees it (a hook's JSON systemMessage): the guards
     # being off is never silent
     _m="${TMPDIR:-/tmp}/idleflow-old-bash-$(id -u 2>/dev/null || echo 0)-$(date +%Y%m%d)"
-    if [ ! -e "$_m" ] && : > "$_m" 2>/dev/null; then
+    if [ "${IDLEFLOW_HOOK_QUIET:-}" != 1 ] && [ ! -e "$_m" ] && : > "$_m" 2>/dev/null; then
       printf '{"systemMessage":"idleflow: its guards are off, since this is bash %s and idleflow needs 4 or newer. On macOS: brew install bash, then open a new terminal."}\n' "${BASH_VERSION:-old}"
     fi
     exit 0
