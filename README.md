@@ -457,6 +457,7 @@ Older Claude Code: `claude plugin marketplace add Idle-Sync/idleflow` then `clau
 
 ## Known gaps
 
+- The guards stop an agent's mistakes, not a determined agent. The ownership hook sees Edit and Write; a file written through Bash is caught by `merge`, which refuses any change outside the task's globs. An implementer is refused `run.sh`'s approving and state commands by the Bash hook (by its `agent_type`, which older Claude Code does not send) and inside its worktree, but a command that leaves the worktree and writes run files through Bash is not stopped.
 - Token counts per phase aren't captured; `/cost` after a run is the stopgap. OTEL export is planned.
 - `${CLAUDE_PLUGIN_ROOT}` in command files assumes plugin install; Option B in setup.md rewrites it.
 - In ownership globs `*` and `?` are the only wildcards and both cross `/`; every other character is literal, so `src/pages/[slug].astro` names that file. `src/**` is the usual shape. The guard hook, both reviewers (through `run.sh unowned`) and the plan check (`run.sh plan-check`) use the same matcher. Diff-gate excludes use git pathspec globs and are all `**/`-prefixed so they match at any depth.
