@@ -35,7 +35,7 @@ The examples use shadcn/ui as their language, not a requirement: its Radix varia
 
 | Topic | File | Practices, in file order |
 |---|---|---|
-| Visual details | `reference/visual-details.md` | Tabular numbers; Optical centering; Concentric radius; Alpha borders; Layered shadows; Balanced headlines and pretty body text; Masked scroll edges |
+| Visual details | `reference/visual-details.md` | Tabular numbers; Optical centering; Concentric radius; Alpha borders; Layered shadows; Balanced headlines and pretty body text; Masked scroll edges; Native rubber-banding, contained; Themed scrollbars |
 | Space and colour | `reference/space-and-colour.md` | One spacing scale from a 4px base; About 8px between a label and its field; About 32px between sections; About three spacing values per screen; Grouping by proximity with consistent spacing; The 60:30:10 colour split; One dominant hue with tinted neutrals |
 | Feedback | `reference/feedback.md` | Typing and progress indicators; Tactile press; Dimmed backdrop behind modals; Origin-aware popovers and menus; The strong ease-out curve; Optimistic updates; Skeletons shaped like the content; Designed empty states; Visible focus; Contextual help; Destructive actions, tier 1: reversible, with undo; Destructive actions, tier 2: confirm in an AlertDialog; Destructive actions, tier 3: type to confirm |
 | Forms | `reference/forms.md` | Labels above fields; Placeholders hint, they never label; Help text for rules and instructions; Errors next to the field, input kept; The right input type, autocomplete and inputmode; Validate on blur, not on every keystroke; Required and optional marking |
