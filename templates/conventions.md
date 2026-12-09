@@ -91,11 +91,13 @@ tone: plain
 explain: unset
 asking: normal
 plan_review: ask
+scope_warning: flag
 report: builder
 learning: off
 
 How idleflow talks to the human: `procedures/talking.md` in the plugin; options: procedures/conventions-guide.md §Talking to the human.
 Internal ids (T2, R3, C1) are never shown on their own in any tone.
+- `scope_warning`: once the plan is agreed, every change to it is recorded against the agreed scope; `flag` stops and asks when it grows past the project's threshold, `quiet` only reports it, `off` keeps nothing.
 
 ## Repo fit
 
