@@ -842,7 +842,7 @@ union_merge_targets() {
 # idleflow's merge rules go where its ignore rules go (ignore_in): the committed .gitattributes,
 # or .git/info/attributes when nothing about idleflow may appear in a committed file.
 attributes_file() {
-  if grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
+  if ! purpose_local && grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
     echo "$REPO/.gitattributes"
   else
     local f; f="$(exclude_file)"; echo "${f%/exclude}/attributes"
@@ -1079,7 +1079,9 @@ wt_split() { wt_state="${1%% *}"; wt_rest="${1#* }"; wt_br="${wt_rest%% *}"; wt_
 # The files git ignores in a worktree, which removing it deletes (build output, local settings,
 # secrets), less idleflow's own marker folder; one per line, a folder once.
 wt_ignored() {
-  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' || true
+  # a local purpose's conventions copy (wt add) goes with the worktree like the marker folder
+  wg "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null | grep -v '^\.idleflow-run/$' \
+    | { if purpose_local; then grep -vx '\.idleflow/'; else cat; fi; } || true
 }
 # A branch whose reflog records only its creation: no commit, merge or reset has moved it yet. A
 # branch with no reflog counts as moved.
@@ -1296,9 +1298,12 @@ checkout_of() { # checkout_of <absolute physical path>
 # Repo commands come from whoever pushed the repo: they run only as committed at HEAD, and only once
 # this person approved that exact text (a hash in local git config; any change asks again).
 REPO_COMMANDS="worktree_setup gate gate_quick preview services services_start code_map_query code_map_status coverage mutation bench component_add"
+# Under a local purpose (solo, oneoff) the conventions are never committed: they are this person's own
+# file, kept out of git, so the file in the checkout is read; approval still pins the exact text.
 repo_command() { # the committed value of a command key, empty when unset
   local v
-  v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
+  if purpose_local; then v="$({ cat "$CONVENTIONS" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"
+  else v="$({ "${G[@]}" show "HEAD:.idleflow/conventions.md" 2>/dev/null || true; } | sed -n "s/^$1: *//p" | head -1 | tr -d '\r' | sed 's/ *$//')"; fi
   case "$v" in unset|none) v="";; esac
   echo "$v"
 }
@@ -2028,7 +2033,8 @@ context_line() { # context_line [<session id>] -> prints "<log line>\t<own|newes
 # worktree, branch and run folder are gone. `history_in:` in conventions says whether it is committed
 # (repo) or kept on this machine (local, the default: listed in the clone's exclude file).
 history_file() { echo "$IDLE/idleflow-work-history.md"; }
-history_local() { [ "$(conventions_value history_in)" != repo ]; }
+# under a local purpose nothing of idleflow's is committed, whatever history_in says
+history_local() { purpose_local || [ "$(conventions_value history_in)" != repo ]; }
 history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 # the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
 # tracked file idleflow changes between the commits that record it
@@ -2175,10 +2181,17 @@ history_task_line() { # history_task_line <task id> (right after its merge commi
     "$tid" "$title" "$model" "$sha" "$n" "$([ "$n" = 1 ] || echo s)" "${shown:-none}" "$more" "${reviews:-none}"
 }
 
+# What idleflow is set up for in this repo, kept in .idleflow/purpose: solo (one person on a repo others
+# own), team (shared through git), own (the person's own project), oneoff (fixes only, no setup). solo
+# and oneoff keep all of .idleflow/ out of git through the clone's exclude file, so nothing of idleflow's
+# reaches the repo; unset until a first run or /idleflow:setup decides.
+purpose_value() { local v=""; [ -f "$IDLE/purpose" ] && v="$(head -1 "$IDLE/purpose" | tr -d '\r' | sed 's/ *$//')"; case "$v" in solo|team|own|oneoff) echo "$v";; *) echo unset;; esac; }
+purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1;; esac; }
+
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
-# so nothing about the tooling reaches a committed file unasked.
+# so nothing about the tooling reaches a committed file unasked; never under a local purpose.
 ignore_file() {
-  if grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
+  if ! purpose_local && grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
     echo "$REPO/.gitignore"
   else
     exclude_file
@@ -2795,6 +2808,9 @@ JSON
         mkdir -p "$p/.idleflow-run" "$ACTIVE/tasks/$tid"
         echo "$tid" > "$p/.idleflow-run/task-id"
         native_path "$REPO" > "$p/.idleflow-run/repo"   # lets the guard hook find the ownership map from inside the worktree
+        # under a local purpose the conventions are never committed, so a worktree made from a commit has
+        # none; agents read them there, so the task gets a copy, kept out of git by the shared exclude file
+        if purpose_local && [ -f "$CONVENTIONS" ]; then mkdir -p "$p/.idleflow" && cp "$CONVENTIONS" "$p/.idleflow/conventions.md"; fi
         # the task's own base: groups merged earlier move the branch, so gate/review must diff from here, not from the run start
         idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$("${G[@]}" rev-parse "$base")\""
         idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.worktree" "$(json_str "$(native_path "$p")")"
@@ -3865,6 +3881,13 @@ Task: $tid")
     # Commit them so worktrees (branched from HEAD) see them. Only these paths are committed,
     # never other staged work; ignored paths (a docs/ kept local) are skipped, never forced.
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
+    # a repo idleflow only visits gets no commit of idleflow's, whatever is changed in the checkout
+    if purpose_local; then
+      echo "snapshot: purpose $(purpose_value), nothing of idleflow's is committed"
+      # setup is over all the same: the run now uses the conventions this human keeps off git
+      if [ -f "$ACTIVE/run.json" ] && ! run_has_tasks; then conventions_to_run; fi
+      exit 0
+    fi
     paths=()
     ensure_union_merge
     sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
@@ -5578,7 +5601,11 @@ Task: $tid")
       else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
     fi
 
-    if [ ! -f "$CONVENTIONS" ]; then
+    # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check
+    unset_ok=""; if [ ! -f "$CONVENTIONS" ] && [ "$(purpose_value)" = oneoff ]; then unset_ok=1; fi
+    if [ -n "$unset_ok" ]; then
+      check_line ok conventions "purpose $(purpose_value): no setup, nothing of idleflow's is committed; /idleflow:setup sets it up"
+    elif [ ! -f "$CONVENTIONS" ]; then
       check_line fail conventions ".idleflow/conventions.md is missing" "/idleflow:setup"
     else
       missing=()
@@ -5591,7 +5618,8 @@ Task: $tid")
     fi
 
     lessons="$(lessons_path)"; lessons_rel="${lessons#"$REPO"/}"
-    if [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
+    if [ ! -f "$lessons" ] && [ -n "$unset_ok" ]; then :
+    elif [ ! -f "$lessons" ]; then check_line warn lessons "$lessons_rel is missing" "/idleflow:setup"
     elif [ "$lessons_rel" = docs/lessons.md ] && [ -f "$IDLE/lessons.md" ]; then check_line warn lessons "two lessons files: docs/lessons.md (in use) and .idleflow/lessons.md" "merge .idleflow/lessons.md into docs/lessons.md, then git rm .idleflow/lessons.md"
     else check_line ok lessons "$lessons_rel"; fi
     if [ -f "$lessons" ]; then
@@ -5610,7 +5638,7 @@ Task: $tid")
 
     # the care in force, the runs recorded under each care, and a promotion owed by the runs built below it
     care_now="$(care_conventions 2>/dev/null)"
-    case "$(conventions_value care)" in ""|unset)
+    case "$unset_ok$(conventions_value care)" in ""|unset)
       check_line suggest care "no care: line, so runs use $CARE_DEFAULT (before this version: normal)" "set care: in .idleflow/conventions.md or run /idleflow:setup";;
     esac
     care_rows_now="$(care_rows)"
@@ -5623,7 +5651,8 @@ Task: $tid")
 
     for f in .idleflow/conventions.md "$lessons_rel"; do
       [ -f "$REPO/$f" ] || continue
-      if "${G[@]}" check-ignore -q --no-index -- "$f"; then check_line warn shared "$f is ignored, so the team never sees it" "remove the rule that ignores it"
+      if "${G[@]}" check-ignore -q --no-index -- "$f" && purpose_local; then check_line ok shared "$f stays on this machine (purpose $(purpose_value))"
+      elif "${G[@]}" check-ignore -q --no-index -- "$f"; then check_line warn shared "$f is ignored, so the team never sees it" "remove the rule that ignores it"
       elif ! "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then check_line warn shared "$f is not committed yet" "run.sh snapshot"
       else check_line ok shared "$f is committed"; fi
     done
@@ -5879,6 +5908,32 @@ Task: $tid")
       printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%d)" "$pw" "$dw" "${cl:-0}" >> "$IDLE/trim.tsv"
       echo "recorded in $(native_path "$IDLE/trim.tsv")"
     fi
+    ;;
+  purpose)
+    # get: solo | team | own | oneoff | unset. set <purpose>: kept in .idleflow/purpose; solo and oneoff
+    # put /.idleflow/ in the clone's exclude file, team and own take that line out again and list what
+    # of .idleflow/ git would then see, for the caller to show before it commits anything.
+    case "${1:-get}" in
+      get) purpose_value;;
+      set)
+        p="${2:-}"; case "$p" in solo|team|own|oneoff) ;; *) echo "usage: run.sh purpose set <solo|team|own|oneoff>" >&2; exit 2;; esac
+        mkdir -p "$IDLE"; x="$(exclude_file)"
+        if [ "$p" = solo ] || [ "$p" = oneoff ]; then
+          add_ignore "$x" "/.idleflow/"
+          echo "$p" > "$IDLE/purpose"
+          echo "purpose: $p; .idleflow/ stays out of git (in $(native_path "$x"))"
+        else
+          if [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "/.idleflow/" >/dev/null; then
+            { tr -d '\r' < "$x" | grep -vxF -- "/.idleflow/" || true; } > "$x.$$.tmp" && mv "$x.$$.tmp" "$x"
+          fi
+          echo "$p" > "$IDLE/purpose"
+          echo "purpose: $p"
+          # what of .idleflow/ git now sees: shown to the human before anything of it is committed
+          "${G[@]}" status --porcelain --untracked-files=all -- .idleflow 2>/dev/null | sed 's/^.. /would be committed: /'
+        fi
+        ;;
+      *) echo "usage: run.sh purpose [get | set <solo|team|own|oneoff>]" >&2; exit 2;;
+    esac
     ;;
   scope)
     # freeze | change --by <human|agent|run> [--split] <what> | settle <accept|split|cut> | show |
