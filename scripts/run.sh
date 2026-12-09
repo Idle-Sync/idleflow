@@ -467,6 +467,14 @@ version_newer() { # version_newer <installed> <candidate>: true when candidate i
 
 # A missing conventions file or key reads as empty; under set -e a failing lookup must not end the script.
 conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true; } | head -1 | tr -d '\r' | sed 's/ *$//'; }
+# "<words now> <words after>" when rebuilding the conventions file on the current template
+# (`trim conventions`) saves at least 300 words; nothing otherwise, or without the Python runtime.
+conventions_slim_words() {
+  [ -f "$CONVENTIONS" ] || return 0
+  case "$(idleflow_rt_name | cut -d' ' -f1)" in node|*/node|*/node.exe|node.exe|none) return 0;; esac
+  { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
+    | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
+}
 # set_conventions_value <key> <value>: replaces the key's first line, or adds the line at the end
 set_conventions_value() {
   [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
@@ -5733,6 +5741,10 @@ Task: $tid")
       if [ -n "$sign" ]; then check_line suggest release "conventions say release: unreleased, but the repo has $sign" "set release: live in .idleflow/conventions.md once the software has end users or outside callers"; fi
     fi
 
+    # an old conventions file still carries the template text whose explanations the guide now holds
+    read -r cw cn <<<"$(conventions_slim_words)" || true
+    if [ -n "${cw:-}" ]; then check_line suggest "trim conventions" ".idleflow/conventions.md has $cw words, $cn on the current template; every setting and every line of the repo's own stays" "run.sh trim conventions --write"; fi
+
     # what the project's always-read text weighed at the last two `trim record`s
     if [ -f "$IDLE/trim.tsv" ]; then
       trend="$(awk -F'\t' 'NR > 1 && $1 != "" { p = c; c = $0 } END { if (c != "") print p "\n" c }' "$IDLE/trim.tsv")"
@@ -5758,9 +5770,23 @@ Task: $tid")
     # agents read (CLAUDE.md, AGENTS.md, .idleflow/*.md) and its tracked code by top folder. Tokens are
     # estimated at four per three words. `trim record` also adds one dated line to .idleflow/trim.tsv,
     # which doctor compares with the line before.
+    # `trim conventions` prints the conventions file rebuilt on the current template, and writes it
+    # with --write (idleflow.py conventionsslim says what it keeps).
     sub="${1:-measure}"
-    case "$sub" in measure|record) ;; *) echo "usage: run.sh trim [measure | record]" >&2; exit 2;; esac
+    case "$sub" in measure|record|conventions) ;; *) echo "usage: run.sh trim [measure | record | conventions [--write]]" >&2; exit 2;; esac
     P="$(cd "$HERE/.." && pwd)"
+    if [ "$sub" = conventions ]; then
+      [ -f "$CONVENTIONS" ] || { echo "no .idleflow/conventions.md in this repo" >&2; exit 1; }
+      case "$(idleflow_rt_name | cut -d' ' -f1)" in
+        node|*/node|*/node.exe|node.exe) echo "trim conventions needs Python 3.8 or newer; the Node runtime is being retired (#414)" >&2; exit 2;;
+      esac
+      case "${2:-}" in
+        --write) idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS" write;;
+        "") idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS";;
+        *) echo "usage: run.sh trim conventions [--write]" >&2; exit 2;;
+      esac
+      exit $?
+    fi
     tok() { echo $(( ($1 * 4 + 2) / 3 )); }
     pw=0
     for area in commands agents procedures skills templates; do
@@ -5779,6 +5805,8 @@ Task: $tid")
       echo "docs $f: $w words, ~$(tok "$w") tokens"
     done < <({ git -C "$REPO" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md'; (cd "$REPO" && ls .idleflow/*.md 2>/dev/null); } | sort -u)
     echo "docs total: $dw words, ~$(tok "$dw") tokens"
+    read -r cw cn <<<"$(conventions_slim_words)" || true
+    [ -z "${cw:-}" ] || echo "slim conventions: .idleflow/conventions.md has $cw words, $cn on the current template (run.sh trim conventions)"
     code="$({ git -C "$REPO" grep -I -c -e '' -- . 2>/dev/null || true; } | awk -F: '{ n = $NF; p = substr($0, 1, length($0) - length(n) - 1); d = p; if (index(p, "/")) d = substr(p, 1, index(p, "/") - 1) "/"; s[d] += n; t += n } END { for (d in s) print s[d] "\t" d; print t + 0 "\ttotal" }' | sort -rn)"
     cl="$(printf '%s\n' "$code" | awk -F'\t' '$2 == "total" { print $1 }')"
     printf '%s\n' "$code" | awk -F'\t' '$2 != "total" && $1 != "" { print "code " $2 ": " $1 " lines" }'

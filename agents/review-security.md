@@ -49,4 +49,4 @@ Reply with only: `security <task-id>: approve (<n> findings)` or `security <task
 
 - No meta commentary in what you write.
 - **Processes.** Other sessions share this machine. Give a command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
-- **Plugin gaps.** If this plugin lacked something you needed, append one line (never overwrite) to `<repo>/.idleflow/runs/active/gaps.md`: `plugin_gap: review-security — <what> — <why>`.
+- **Plugin gaps.** If this plugin lacked something you needed, append one line (`printf '%s\n' ... >> gaps.md`, never overwrite) to the active run's `gaps.md` in the main checkout (`<repo>/.idleflow/runs/active/gaps.md`, when that folder exists; never a project doc, never inside a worktree): `plugin_gap: review-security — <what> — <why it was needed>`. Never work around it silently.

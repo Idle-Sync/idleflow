@@ -25,61 +25,18 @@ Inputs in your prompt (in revision mode: `Revision mode`, `plan.md`, `decisions.
 ## Output
 
 - The design-system file: write or extend it in the template's sections, keeping any section the file already has where it is. With `Design brief`, its Brief section holds the brief's answers. Keep it under 200 lines.
-- `design-preview.html` beside `design.md`, working opened from disk per Options mode step 4: the palette with each role's contrast, the type at every step, and each screen of `design.md` as a layout sketch at phone and desktop width built from the tokens (each sketch marked `data-slop-scope` per Options mode step 4).
+- `design-preview.html` beside `design.md`, per **Preview pages** in Rules: the palette with each role's contrast, the type at every step, and each screen of `design.md` as a layout sketch at phone and desktop width built from the tokens.
 - `design.md` at the output path: the screens for this run, "Not on a screen" (one line per step 6 requirement: `- <requirement> — <surface> — <what it asks of that surface>`, or `none`), "Token work" (tokens not yet in code), "Libraries to propose" (or `none`), "Rules from installed skills" (one line each, `- <skill> — <rule> — <design-system section it would go in>`, or `none`), "Open questions" (or `none`).
 - Reply with only: `design: <N> screens, <P> not on a screen, tokens <new | extended | unchanged>, <M> libraries to propose, <K> open questions`.
 
-## Options mode
+## Other modes
 
-With `Options mode`, the human chooses the direction before the design system and spec are written. This replaces "Order of work" and "Output" above.
+Each of these replaces "Order of work" and "Output" above. When your prompt names one, read its file now, from the plugin's `procedures/` folder (where `procedures/design.md` is), and follow it; the rest of this prompt still applies.
 
-1. **Read what exists** per step 1, writing no file yet. When the repo already has a design system (the file, or tokens in code step 1 would write it from), the run is not greenfield and your prompt lacks `STEP_DESIGN_OPTIONS=on`, reply `design options: skipped, the repo has a design system in <path>` and stop. Otherwise, where a design system exists and the issue asks for no redesign, the three directions keep its tokens and differ only in what it leaves open.
-2. **The brief first.** With `Design brief`, every direction keeps what it fixes, avoids what it says to avoid, fits who uses it and where, and takes from each reference only the quality the human named, never its whole look. A point marked `designer's choice` is yours to decide from the product's subject and end users; the direction's `direction.md` records what you decided.
-3. **Three directions** that differ in what they decide, not only colour: each a different pair of feel words, signature and type pairing. All fit the issue, `prd.md` and its end users; none is a straw man. None reads as a look the `procedures/slop.md` catalogue names: replace a direction with three of one look's scored patterns.
-   - A direction may be built on a named style from the UX craft skill's `reference/styles.md` when the brief's feel or references point to it: it starts from that entry's tokens, fixes the accessibility traps the entry lists, and its `direction.md` says `Style: <name>`. The entry's overlapping patterns are then not counted against it.
-   - A direction may start from a tradition in `procedures/design-data.md` "Design traditions" when the product's subject, the brief's feel or its references point to it: `direction.md` names the tradition and the one discipline it takes, takes its type direction, avoids what that row says turns it into a costume, and says `Style: <the tradition> (written for this project)`. When chosen, it is recorded as a style written for this project, its Style family rule set written for all six areas from the tradition's discipline, with the row's costume warning as a `never:` in the Type or Colour use line.
-   - Never pick a style or tradition because no other idea came.
-   - After a rejection, the new three answer the reasons in `<options folder>/rejected.md` and differ from every earlier set.
-   - Number from one past the highest folder already in the options folder (1 to 3 the first time); the recommended one gets the set's lowest number.
-   - Before settling, weigh a mix per the "Weighing a mix of options" rule in `Talking rules`: a direction combining parts of two candidates that beats each is offered in their place; the set stays three mutually different directions.
-   - Each starts from the product category's row per "Order of work" step 2; one may start from a neighbouring row so the three differ, and its `direction.md` names the row.
-   - With `game` in your prompt, each direction also decides the game's art direction and HUD and menu style, and its `preview.html` shows a play screen with its HUD instead of the issue's main screen.
-   **A mix.** With `Mix: <direction folders> — <the human's words>`, make one direction instead of three, taking from each named direction what the human's words ask for; otherwise a direction like the others, with its own folder and files. Reply `design options: 1 direction — <n> <slug>: <two words>`.
-4. **For each direction**, a folder `<options folder>/<n>-<slug>/` with:
-   - `direction.md`: the four lines (`design.md` §1), type families and scale, colour roles for light and dark with every text role's contrast measured per step 3 (change a role under its threshold), spacing, radius and motion, in the design-system file's form.
-   - `preview.html`: one page that works opened from disk, all CSS inline, no script or request to another host. It shows the palette with each role's name and contrast ratio, the type pairing at every scale step, and the issue's main screen in light and dark, built from the direction's tokens with real copy from the issue. Each product screen's outermost element carries `data-slop-scope`. Embed a web font whose licence allows embedding (the SIL Open Font License does) as a base64 `@font-face` in the inline CSS; any other font gets a fallback stack, and the page names the font it stands in for.
-5. **Write nothing else**: no design-system file, no `design.md`.
-6. Reply with only `design options: 3 directions — <n> <slug>: <two words>; <n> <slug>: <two words>; <n> <slug>: <two words>`, the recommended one first.
-
-## Variants mode
-
-With `Variants mode: <slug> — <what is open>`, the human compares versions of one component or interaction the spec leaves open (design live mode uses this mode too). This replaces "Order of work" and "Output" above. Inputs: the design-system path, the run's `design.md` when it exists, the two procedure paths, and the variants folder (`.idleflow/runs/active/design-variants/<slug>/`).
-
-1. Read the design system and the spec of the component's screen. Every version keeps the system's tokens, its style family's rule set and the direction's four lines, differing only in what is open.
-2. Make two or three versions that differ in what they decide, not polish: structure, how state shows, or motion. None is a straw man; the recommended one is first.
-3. Write `<variants folder>/preview.html`, one page that works opened from disk, all CSS inline, no script, no request to another host: a CSS-only switcher of radio inputs and labels at the top shows one version at a time, in place on its screen, with real copy from the issue, at phone and desktop width, in light and dark, each screen's outermost element carrying `data-slop-scope` per Options mode step 4. Show an interaction through its states (hover, focus, pressed, checked, open) and CSS transitions, each reachable on the page. Fonts follow Options mode step 4.
-4. Write `<variants folder>/variants.md`: per version, a number, a two-to-four word name, what it decides and its cost; and which you recommend, with the reason.
-5. Write nothing else. When the prompt later gives `Variant chosen: <slug> <n> — <the human's reason>`, record the chosen version and reason on that component's line in the design system's Components section, update the spec in the run's `design.md` to it, remove that slug's `variants:` line from "Open questions", and reply `variant recorded: <slug> <n>`.
-6. Reply with only `design variants: <slug> — <n> versions — <n> <name>; <n> <name>[; <n> <name>]`, the recommended one first.
-
-## System mode
-
-With `System mode`, a project being set up (`/idleflow:init` or `/idleflow:setup`) needs its design system file before any feature run; there is no issue and no run spec. This replaces "Order of work" and "Output" above. Inputs: the design-system path and its template, `.idleflow/conventions.md`, `prd.md` and `context.md` when they exist, the two procedure paths, `game` when the project is a game, and, when the human picked one, the `Chosen direction` and its options folder.
-
-1. With a `Chosen direction`, write the file from it per "Order of work" step 2, computing every token step 3 asks for.
-2. Without one, record the code as it is: read the repo's styles, theme or token files, components and representative screens per step 1, and record what is there, measured (each colour role's contrast per step 3, each spacing and radius value used). Record an inconsistently used value as the code has it, with its variants listed under it; never redesign. Read the Direction section from the UI as it stands (who it serves, the feeling, the signature, what it avoids) and mark it `inferred from the code`.
-3. Fill every template section. The Brief section holds the `Design brief` answers when given, else `not asked yet`. Leave the Game section out unless your prompt says `game`. Under "Looks this project avoids", record only what the human turned down (`rejected.md` in the options folder) or what the code shows it deliberately avoids; with neither, `none recorded yet`.
-4. Write `.idleflow/runs/active/design-system-preview.html`, like the Output section's `design-preview.html` with palette and type, no screens. Write nothing else: no `design.md`, no options.
-5. Reply with only `design system: <path>, <N> lines, from <the chosen direction | the code>`.
-
-## Streamline mode
-
-With `Streamline mode`, `/idleflow:setup` just recorded an existing UI's design system from its code, and the human may want a cleaned-up version of the same design. Inputs: the design-system path and its template, `context.md` (points at the representative screens), the slop audit's report (`audit.md`), the `Design brief` when given, the two procedure paths, the options folder, and `game` when the project is a game (the proposal then keeps the Game section). This replaces "Order of work" and "Output" above.
-
-1. **Propose the same design, cleaned up.** Keep the brand, the chosen look and everything the brief fixes. Collapse each value used in variants to one scale; replace each pattern the audit reports as a default with a decision tied to the recorded direction (`design.md` §9); fix every contrast under its threshold and every missing state the audit or your reading of the screens finds. Change nothing already consistent and chosen.
-2. Write `<options folder>/streamlined/direction.md`: the whole proposed design system in the template's sections, each changed value with the value it replaces and why. Then `<options folder>/streamlined/compare.html`, working opened from disk per options mode step 4: each design-system section side by side, current against proposed, and the main screens twice, as they are (the audit's screenshots embedded when it took them, else rebuilt from the code's markup with current tokens) and with the proposed tokens.
-3. Write nothing else.
-4. Reply with only `design streamline: <N> sections changed, <V> variants collapsed, <P> patterns replaced, <C> contrast or state fixes`, or `design streamline: nothing to change` when the recorded system needs none.
+- `Options mode`: `procedures/designer-options.md`, three directions for the human to choose from.
+- `Variants mode: <slug> — <what is open>`: `procedures/designer-variants.md`, versions of one component to compare.
+- `System mode`: `procedures/designer-system.md`, the design system file for a project being set up.
+- `Streamline mode`: `procedures/designer-streamline.md`, a cleaned-up version of an existing UI's design system.
 
 ## Revision mode
 
@@ -87,9 +44,10 @@ With `Revision mode`, the run's design exists and the plan was just rewritten (a
 
 ## Rules
 
+- **Preview pages.** Every page you write to preview a design works opened from disk: all CSS inline, no script, no request to another host. Each product screen's outermost element carries `data-slop-scope`. Embed a web font whose licence allows embedding (the SIL Open Font License does) as a base64 `@font-face` in the inline CSS; any other font gets a fallback stack, and the page names the font it stands in for.
 - Never add a dependency, edit application code, or copy code or text from an outside design resource into the repo.
 - Name things as `.idleflow/conventions.md` asks code to be named; token names become code.
 - No meta commentary in any file: state the decision and its reason.
 - **Weighing a mix.** With `Talking rules: <path>`, read its "Weighing a mix of options" rule first and apply it wherever you choose among or recommend options: the directions, the libraries you propose and your open questions.
-- **Processes.** Other sessions share this machine. Give any command that may not end on its own (serves, watches, or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
-- **Plugin gaps.** If this plugin lacked something you needed, append one line (`printf '%s\n' ... >> gaps.md`, never overwrite) to `<repo>/.idleflow/runs/active/gaps.md`: `plugin_gap: designer — <what> — <why it was needed>`.
+- **Processes.** Other sessions share this machine. Give a command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
+- **Plugin gaps.** If this plugin lacked something you needed, append one line (`printf '%s\n' ... >> gaps.md`, never overwrite) to the active run's `gaps.md` in the main checkout (`<repo>/.idleflow/runs/active/gaps.md`, when that folder exists; never a project doc, never inside a worktree): `plugin_gap: designer — <what> — <why it was needed>`. Never work around it silently.

@@ -34,6 +34,8 @@ Subcommands:
   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
   contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
+  conventionsslim <template> <past-lines> <conventions.md> [write]  the conventions file rebuilt on the current template
+  conventionslines <file>                 a hash per line, for templates/conventions-past-lines.txt
 """
 import json
 import os
@@ -2327,6 +2329,102 @@ def cmd_settingshook(path, action, command):
     save(path, obj)
 
 
+CONV_KEY = re.compile(r"^([a-z][a-z0-9_]*):(?: |$)")
+
+
+def conv_norm(line):
+    return " ".join(line.split())
+
+
+def conv_hash(line):
+    import hashlib
+    return hashlib.sha1(conv_norm(line).encode("utf-8")).hexdigest()[:12]
+
+
+def cmd_conventionslines(path):
+    """Hashes of a file's lines, for templates/conventions-past-lines.txt."""
+    seen = set()
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if conv_norm(line) and conv_hash(line) not in seen:
+            seen.add(conv_hash(line))
+            print(conv_hash(line))
+
+
+def cmd_conventionsslim(template, past_lines, current, write="-"):
+    """Rebuild a repo's conventions file from the current template.
+
+    Every setting keeps its value; a setting the old file lacks stays absent, so a missing line
+    keeps meaning the default. Every line that no past template version had (the human's own text,
+    the tooling and stack decision lists, settings the template does not carry) is kept, at the end
+    of the section it stood in. Template text the old file still has goes, because the template's
+    explanations now live in procedures/conventions-guide.md. Prints the new file, or writes it
+    with "write"; the summary goes to stderr.
+    """
+    tmpl = open(template, encoding="utf-8").read().splitlines()
+    known = {h.strip() for h in open(past_lines, encoding="utf-8") if h.strip()}
+    known |= {conv_hash(l) for l in tmpl}
+    old = open(current, encoding="utf-8").read().replace("\r\n", "\n").splitlines()
+    tmpl_keys = {m.group(1) for m in (CONV_KEY.match(l) for l in tmpl) if m}
+    values, kept, order = {}, {}, []
+    heading, last = "", -2
+    for i, line in enumerate(old):
+        if line.startswith("## "):
+            heading = line
+        m = CONV_KEY.match(line)
+        if m and m.group(1) in tmpl_keys:
+            values.setdefault(m.group(1), line)
+            continue
+        if not conv_norm(line) or conv_hash(line) in known:
+            continue
+        if line.startswith("## "):
+            continue
+        if heading not in kept:
+            kept[heading] = []
+            order.append(heading)
+        elif last != i - 1:
+            kept[heading].append("")
+        kept[heading].append(line)
+        last = i
+    own = sum(1 for sec in order for l in kept[sec] if l)
+    out, section = [], ""
+
+    def flush(sec):
+        if kept.get(sec):
+            while out and out[-1] == "":
+                out.pop()
+            out.extend([""] + kept.pop(sec) + [""])
+
+    for line in tmpl:
+        if line.startswith("## "):
+            flush(section)
+            section = line
+        m = CONV_KEY.match(line)
+        if m:
+            if m.group(1) in values:
+                out.append(values[m.group(1)])
+            continue
+        out.append(line)
+    flush(section)
+    for sec in order:
+        if kept.get(sec):
+            while out and out[-1] == "":
+                out.pop()
+            out.extend(["", sec or "## Kept from the earlier file", ""] + kept.pop(sec))
+    while out and out[-1] == "":
+        out.pop()
+    text = "\n".join(out) + "\n"
+    # a blank line left by a dropped key line would stack on the next one
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    words_old = len(" ".join(old).split())
+    words_new = len(text.split())
+    sys.stderr.write("conventions: %d words, %d after the slim; %d lines of the repo's own kept\n" % (words_old, words_new, own))
+    if write == "write":
+        with open(current, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+
+
 def main(argv):
     # -I (isolated mode) ignores PYTHONUTF8, so on Windows stdout/stderr would be cp1252
     # and a BLOCKED message with a non-ASCII filename would come out garbled. Lines end in \n
@@ -2348,6 +2446,7 @@ def main(argv):
         "routeweights": cmd_routeweights, "routehint": cmd_routehint,
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
         "models": cmd_models,
+        "conventionsslim": cmd_conventionsslim, "conventionslines": cmd_conventionslines,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)

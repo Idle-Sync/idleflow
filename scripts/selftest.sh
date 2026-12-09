@@ -2271,7 +2271,17 @@ pc_vline=" $(printf '%s\n' "$pc_verbs" | tr '\n' ' ') "
 pc_badverb="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(bash "\$RUN"|run\.sh) [a-z][a-z0-9-]+' 2>/dev/null | awk '{print $NF}' | sort -u | while read -r v; do case "$pc_vline" in *" $v "*) ;; *) echo "$v";; esac; done)"
 pc_badfile="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE '(^|[^./A-Za-z0-9_-]|[}>]/)(commands|agents|procedures|skills|templates|scripts|hooks|config)/[A-Za-z0-9_./-]+\.(md|sh|json|conf|mjs|js|py)' 2>/dev/null | sed -E 's/^([}>]\/|[^a-z])//' | sort -u | while read -r f; do [ -e "$HERE/../$f" ] || echo "$f"; done)"
 pc_badname="$(pc_docs | tr '\n' '\0' | xargs -0 grep -ohE 'idleflow:[a-z][a-z0-9-]+' 2>/dev/null | sort -u | sed 's/^idleflow://' | grep -vxE 'generated|end' | while read -r n; do [ -f "$HERE/../agents/$n.md" ] || [ -f "$HERE/../commands/$n.md" ] || [ -f "$HERE/../skills/$n/SKILL.md" ] || echo "$n"; done)"
-pc_badkey="$(grep -oE 'conventions_value [a-z_]+' "$RUN" | awk '{print $2}' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
+# keys read by name, through record_path or unset_key, from the LAYOUT_MOVES table, and from a `for k in` list whose loop reads conventions_value "$k"
+pc_keys() {
+  grep -oE '(conventions_value|record_path|unset_key) [a-z_]+' "$1" | awk '{print $2}'
+  sed -n '/^LAYOUT_MOVES="/,/"$/p' "$1" | awk '{print $2}'
+  awk '/for k in / { buf = $0; while (buf ~ /\\$/ && (getline l) > 0) buf = buf " " l; list = buf; getline nxt; if (nxt ~ /conventions_value "\$k"/ || list ~ /conventions_value "\$k"/) { sub(/.*for k in /, "", list); sub(/;.*/, "", list); gsub(/\\/, "", list); print list } }' "$1" | tr ' ' '\n'
+}
+pc_kf="$(mktemp)"
+printf 'record_path fake_one x\nfor k in fake_two mode; do v="$(conventions_value "$k")"; done\n' > "$pc_kf"
+check "the conventions key check finds a key read through record_path or a loop" '[ "$(pc_keys "$pc_kf" | grep -xE "fake_one|fake_two" | sort | tr "\n" " ")" = "fake_one fake_two " ]'
+rm -f "$pc_kf"
+pc_badkey="$(pc_keys "$RUN" | grep -xE '[a-z_]+' | sort -u | while read -r k; do grep -q "^$k:" "$HERE/../templates/conventions.md" || grep -qE "set_conventions_value $k " "$RUN" || echo "$k"; done)"
 check "every run.sh subcommand a prompt or doc calls exists" '[ -n "$pc_verbs" ] && [ -z "$pc_badverb" ]'
 check "every plugin file a prompt or doc names exists" '[ -z "$pc_badfile" ]'
 check "every idleflow: name a prompt or doc uses is an agent, a command or a skill" '[ -z "$pc_badname" ]'
@@ -2930,6 +2940,36 @@ printf '1\t1\t09\t1\n2\t1\t08\t1\n' >> "$tr0/.idleflow/trim.tsv"; tdz="$(cd "$tr
 check "doctor reads trim.tsv as data, never as code, and a leading zero as decimal" '[ ! -e "$tr0/injected" ] && echo "$tdz" | has "^ok trim: the project.s docs agents read: 8 words on 2, 9 on 1$"'
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
+
+# trim conventions is Python only; the Node runtime is being retired (#414)
+case "$(idleflow_rt_name | cut -d' ' -f1)" in
+  node|*/node|*/node.exe|node.exe) echo "  skip  trim conventions: Python only (#414)";;
+  *)
+check "every line of the conventions template is listed in its past lines" '[ -z "$(idleflow_rt conventionslines "$HERE/../templates/conventions.md" | grep -vxF -f "$HERE/../templates/conventions-past-lines.txt")" ]'
+# an old conventions file: the current template, some settings changed or missing, the repo's own
+# lines, and text an earlier template had
+tc="$tr0/.idleflow/conventions.md"
+awk -v old="Read by the planner, every implementer and the conformance reviewer at the start of every" '
+  /^mode: / { print "mode: explicit"; next }
+  /^care: / { print "care: strict"; next }
+  /^gate: / { next }
+  /^debt_file: / { print; print "layout: old"; next }
+  /^## Code style/ { print; for (i = 0; i < 40; i++) print old; next }
+  /^## Tooling/ { print "Our team reviews every pull request twice."; print ""; print; next }
+  /^<!-- tooling start -->/ { print; print ""; print "- lint-kit (skill): lints the shell scripts"; next }
+  { print }' "$HERE/../templates/conventions.md" > "$tc"
+cp "$tc" "$tr0/before.md"
+tcm="$(cd "$tr0" && bash "$RUN" trim measure 2>&1)"; tcd="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+tcp="$(cd "$tr0" && bash "$RUN" trim conventions 2>/dev/null)"
+check "an old conventions file is measured and suggested for a slim, and trim conventions alone changes nothing" 'echo "$tcm" | has "^slim conventions: .idleflow/conventions.md has [0-9]* words, [0-9]* on the current template" && echo "$tcd" | has "^suggest trim conventions: " && cmp -s "$tc" "$tr0/before.md" && [ -n "$tcp" ]'
+(cd "$tr0" && bash "$RUN" trim conventions --write >/dev/null 2>&1)
+check "the slim keeps every setting as it was, a missing one missing, and drops the old template text" 'has -x "mode: explicit" < "$tc" && has -x "care: strict" < "$tc" && ! has "^gate:" < "$tc" && has -x "layout: old" < "$tc" && ! has "^Read by the planner, every implementer" < "$tc" && [ "$(wc -w < "$tc")" -lt "$(wc -w < "$tr0/before.md")" ]'
+check "the slim keeps the repo's own lines in their section and the tooling list after its marker" 'awk "/^## Pushback/ { p = 1 } /^## Tooling/ { p = 0 } p && /^Our team reviews every pull request twice.\$/ { f = 1 } END { exit !f }" "$tc" && awk "/^<!-- tooling start -->/ { m = 1 } m && /^- lint-kit \\(skill\\)/ { f = 1 } END { exit !f }" "$tc"'
+cp "$tc" "$tr0/once.md"; (cd "$tr0" && bash "$RUN" trim conventions --write >/dev/null 2>&1)
+tcd2="$(cd "$tr0" && bash "$RUN" doctor 2>&1)"
+check "a slimmed conventions file slims to itself, and doctor no longer suggests it" 'cmp -s "$tc" "$tr0/once.md" && ! echo "$tcd2" | has "^suggest trim conventions"'
+;;
+esac
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
