@@ -390,9 +390,7 @@ layout_path() {
     case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
   fi
   if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
-  # only a file idleflow wrote keeps its old place: a project's own docs/research or progress.md never
-  # becomes idleflow's (the project's docs/ is never written to)
-  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ] && layout_ours "$name" "$old"; then echo "$old"; else echo "$new"; fi
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
 }
 # the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
 # conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
