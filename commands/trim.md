@@ -49,4 +49,4 @@ On a failure, restore that cut and report it. Then `bash "$RUN" trim record`, an
 
 ## 5. Report
 
-Words before and after per file and in total (from `trim measure`), each applied cut in one line, each check run and its result, each check not run and why, and the proposals left.
+Words before and after (from `trim measure`): per file for the docs it lists (`CLAUDE.md`, `AGENTS.md`, `.idleflow/*.md`), and in total per area; a cut in another file of the project is weighed with `wc -w` before and after, each applied cut in one line, each check run and its result, each check not run and why, and the proposals left.

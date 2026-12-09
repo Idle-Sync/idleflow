@@ -137,6 +137,17 @@ api_docs: unset
 - `api_docs`: every run keeps the reference in that folder true to the code.
 - `component_add`: adds one component through the component library's own installer, `<name>` where its name goes; runs in a task's worktree.
 
+## System track
+
+track: app
+bench: unset
+licence: unset
+
+Options: procedures/conventions-guide.md §System track.
+- `track: system`: the system docs in the folder `run.sh path system` prints bind every plan and review; `app`: none of this applies.
+- `bench`: runs the committed benchmark suite and prints one `BUD-<n> <number> <unit>` line per budget it measures; approved like `gate`.
+- `licence`: the SPDX id chosen at init, or `none` for proprietary; `LICENSE` matches it.
+
 ## Ignore rules
 
 ignore_in: unset

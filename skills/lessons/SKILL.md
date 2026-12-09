@@ -1,6 +1,6 @@
 ---
 name: lessons
-description: "Find and apply the lessons for the files at hand, or add a lesson without duplicating one. Use before changing files in a repo with an idleflow lessons file."
+description: "Find and apply the lessons for the files at hand, or add a lesson without duplicating one. Use before changing files in a repo with an idleflow lessons file, when adding a lesson, and when doctor reports lessons with no scope or stale paths."
 argument-hint: "[find <files or words> | add <lesson> | backfill]"
 allowed-tools: Bash, Read, Edit, Grep, Glob, AskUserQuestion
 ---

@@ -1,6 +1,6 @@
 ---
 name: vocab
-description: "Keep one term per concept in a repo's Markdown. Use when writing Markdown in a repo with a vocabulary file, or to check, fix or add terms."
+description: "Keep one term per concept in a repo's Markdown. Use when writing Markdown in a repo with a vocabulary file, when run.sh vocab reports hits, or to check, fix or add terms."
 argument-hint: "[check | fix | backfill | add <term>] [files]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---

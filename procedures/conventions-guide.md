@@ -261,6 +261,28 @@ without.
   Agents use it to find where to look and confirm every hit with a text search or by reading the
   file; when it fails, they search without it. Its index stays out of git.
 
+## System track
+
+How idleflow treats a project whose end users are programs and developers. Set by `/idleflow:init` and
+`/idleflow:setup`; `procedures/system-track.md` says how the docs, licence and CI pieces are made.
+
+- `track`: `app` (the default; a missing line means `app`) adds nothing to any run. `system` is for
+  an engine, library, backend runtime, database layer, protocol or other infrastructure: six docs in
+  the folder `run.sh path system` prints (`design.md`, `invariants.md`, `decisions.md`, `budgets.md`,
+  `stability.md`, `threat-model.md`, from `templates/system/`) bind every run. Each plan task names
+  the invariants (`INV-<n>`) and budgets (`BUD-<n>`) its change could touch, and `run.sh plan-check`
+  requires both fields; test design adds property, fuzz or simulation cases for named invariants
+  and end-to-end and packaging cases for API tasks; the correctness reviewer blocks on a broken
+  invariant or a budget over its limit; the API reviewer judges breaking changes by `stability.md`;
+  the security reviewer checks against `threat-model.md`; doc-keeper keeps the six docs true to the
+  code; the retro appends the run's system decisions to `decisions.md`.
+- `bench`: the command that runs the committed benchmark suite and prints one
+  `BUD-<n> <number> <unit>` line per budget it measures. Asked and approved like `coverage` and
+  `mutation`. Set and approved, the correctness reviewer runs it for a task that names budgets and
+  checks the output with `run.sh budget-check`; unset, those budgets are reported unverified.
+- `licence`: the licence chosen at init, as its SPDX identifier, or `none` for proprietary code.
+  `LICENSE` at the repo root matches it.
+
 ## Ignore rules
 
 **`ignore_in`** (default `unset`)
