@@ -16,40 +16,31 @@ permissions:
 
 jobs:
   selftest:
-    # one job per runtime, each on its own machine: two selftests at once on one machine interfere
-    name: selftest (${{ matrix.runtime }})
+    name: selftest
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: [python, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # not idleflow's runtime (Python is, #414): the selftest uses Node to check the routing mod,
+      # which runs inside Claude Code, and the page script a browser tool evaluates
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
       - name: scripts/selftest.sh
-        env:
-          IDLEFLOW_RUNTIME: ${{ matrix.runtime }}
         run: bash scripts/selftest.sh
 
   selftest-windows:
     # Git Bash: jobs and their process groups behave differently there (#143), and native programs
-    # (python.exe, node.exe) are not Git Bash processes
-    name: selftest (windows, ${{ matrix.runtime }})
+    # (python.exe) are not Git Bash processes
+    name: selftest (windows)
     runs-on: windows-latest
     # Starting a process costs tens of milliseconds under Git Bash, so the suite runs about six times
     # slower here than on Linux (42 minutes against 7 on main at 14262ec). 90 leaves room while #382
     # splits the suite and cuts process starts; a job cancelled at 90 is a hang, not a slow runner.
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: [python, node]
     defaults:
       run:
         shell: bash
@@ -58,12 +49,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "20"
       - name: scripts/selftest.sh
-        env:
-          IDLEFLOW_RUNTIME: ${{ matrix.runtime }}
         run: |
           bash --version | head -1
           bash scripts/selftest.sh

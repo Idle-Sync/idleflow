@@ -225,7 +225,7 @@
 #
 # The active run lives in .idleflow/runs/active/ (a real directory, no symlinks, so it
 # works on Windows). `finish` renames it to .idleflow/runs/<id>/. JSON work is done by
-# scripts/idleflow.py or idleflow.js through rt.sh, whichever runtime is installed.
+# scripts/idleflow.py, which rt.sh runs on Python.
 # Commits made here use the human's git identity; the "idleflow" identity is a fallback
 # for machines with none configured.
 
@@ -485,7 +485,7 @@ conventions_value() { { sed -n "s/^$1: *//p" "$CONVENTIONS" 2>/dev/null || true;
 conventions_slim_words() {
   [ -f "$CONVENTIONS" ] || return 0
   if purpose_local && "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then return 0; fi
-  case "$(idleflow_rt_name | cut -d' ' -f1)" in node|*/node|*/node.exe|node.exe|none) return 0;; esac
+  [ "$(idleflow_rt_name)" != none ] || return 0
   { idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" 2>&1 >/dev/null || true; } \
     | sed -n 's/^conventions: \([0-9]*\) words, \([0-9]*\) after.*/\1 \2/p' | awk '$1 - $2 >= 300'
 }
@@ -5596,7 +5596,11 @@ Task: $tid")
     ;;
   doctor)
     rt="$(idleflow_rt_name)"
-    if [ "$rt" = none ]; then check_line fail runtime "no Python >= 3.8 or Node >= 18" "install one, or set IDLEFLOW_RUNTIME"; else check_line ok runtime "$rt"; fi
+    if [ "$rt" = none ]; then check_line fail runtime "no Python >= 3.8" "install Python 3.8 or newer, or set IDLEFLOW_RUNTIME to one"; else check_line ok runtime "$rt"; fi
+    # the runtime idleflow had before Python only (#414): the setting is ignored, so say so once here
+    case "${IDLEFLOW_RUNTIME:-}" in
+      node|*/node|*/node.exe|node.exe|*\\node|*\\node.exe) check_line warn runtime "IDLEFLOW_RUNTIME=$IDLEFLOW_RUNTIME is ignored: idleflow runs on Python only" "unset IDLEFLOW_RUNTIME, or set it to a Python 3.8 or newer";;
+    esac
 
     installed="$(plugin_version)"; latest="$(newest_release)"
     if [ -n "${IDLEFLOW_NO_UPDATE_CHECK:-}" ]; then check_line ok update "check skipped (IDLEFLOW_NO_UPDATE_CHECK), installed $installed"
@@ -5751,7 +5755,7 @@ Task: $tid")
           if [ "$reg" != "$(context_where)" ]; then check_line warn context "the context hook is registered in the $reg settings, but context_hook says $(context_where)" "run.sh context install"
           # installed over a day ago and nothing measured since: the hook is not running
           elif ! compgen -G "$IDLE/context/*.log" >/dev/null && [ $(( $(date +%s) - $(file_mtime "$IDLE/hooks/context.sh") )) -gt 86400 ]; then
-            check_line warn context "installed ($reg) over a day ago, but nothing has been measured, so the hook is not running (is the idleflow plugin installed, and Python or Node on the PATH?)" "/idleflow:context-check"
+            check_line warn context "installed ($reg) over a day ago, but nothing has been measured, so the hook is not running (is the idleflow plugin installed, and Python on the PATH?)" "/idleflow:context-check"
           elif cl="$(context_line 2>/dev/null)"; then check_line ok context "installed ($reg); newest measurement: ${cl%%$'\t'*}"
           else check_line ok context "installed ($reg); no measurement yet, the first comes at the next prompt"; fi
         fi;;
@@ -5939,9 +5943,6 @@ Task: $tid")
       fi
       if [ "${2:-}" = --commit ]; then conventions_slim_commit; exit 0; fi
       [ -f "$CONVENTIONS" ] || { echo "no .idleflow/conventions.md in this repo" >&2; exit 1; }
-      case "$(idleflow_rt_name | cut -d' ' -f1)" in
-        node|*/node|*/node.exe|node.exe) echo "trim conventions needs Python 3.8 or newer; the Node runtime is being retired (#414)" >&2; exit 2;;
-      esac
       case "${2:-}" in
         --write) idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS" write;;
         "") idleflow_rt conventionsslim "$P/templates/conventions.md" "$P/templates/conventions-past-lines.txt" "$CONVENTIONS";;

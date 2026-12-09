@@ -21,8 +21,8 @@ claude plugin validate --strict agents
 claude plugin validate --strict commands
 ```
 
-It never runs the scripts, so also run `bash scripts/selftest.sh` three times, with `IDLEFLOW_RUNTIME`
-unset, `=node` and `=python` (the unset run is what humans get), and a full local install loop before pushing:
+It never runs the scripts, so also run `bash scripts/selftest.sh` (with `IDLEFLOW_RUNTIME` unset, as
+humans have it), and a full local install loop before pushing:
 
 ```
 claude plugin marketplace add ./
