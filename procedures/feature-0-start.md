@@ -1,7 +1,7 @@
 # Step 0 of /idleflow:feature: start the run. The rules in `commands/feature.md` apply.
 
 ```
-bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/; a no-op otherwise
+bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/ and slims an old conventions file; a no-op otherwise
 bash "$RUN" update-check             # one line when a newer idleflow is out, nothing otherwise
 bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current or offline
 bash "$RUN" conf                     # note every value; you pass them to agents

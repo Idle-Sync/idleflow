@@ -2363,20 +2363,34 @@ def cmd_conventionsslim(template, past_lines, current, write="-"):
     tmpl = open(template, encoding="utf-8").read().splitlines()
     known = {h.strip() for h in open(past_lines, encoding="utf-8") if h.strip()}
     known |= {conv_hash(l) for l in tmpl}
-    old = open(current, encoding="utf-8").read().replace("\r\n", "\n").splitlines()
+    old = open(current, encoding="utf-8").read().lstrip("\ufeff").replace("\r\n", "\n").splitlines()
     tmpl_keys = {m.group(1) for m in (CONV_KEY.match(l) for l in tmpl) if m}
-    values, kept, order = {}, {}, []
+    values, kinds = {}, []
+    for line in old:
+        m = CONV_KEY.match(line)
+        if m and m.group(1) in tmpl_keys:
+            if m.group(1) in values:
+                kinds.append("own")  # a second line for a setting stays as written; readers use the first
+            else:
+                values[m.group(1)] = line
+                kinds.append("key")
+        elif line.startswith("## ") or not conv_norm(line):
+            kinds.append("skip")
+        elif conv_hash(line) in known:
+            kinds.append("known")
+        else:
+            kinds.append("own")
+    # a line with no letter or digit (a table's rule row, a divider) beside the repo's own lines is theirs
+    for i, kind in enumerate(kinds):
+        if kind == "known" and not re.search(r"[^\W_]", old[i]) and any(
+                0 <= j < len(old) and kinds[j] == "own" for j in (i - 1, i + 1)):
+            kinds[i] = "own"
+    kept, order = {}, []
     heading, last = "", -2
     for i, line in enumerate(old):
         if line.startswith("## "):
-            heading = line
-        m = CONV_KEY.match(line)
-        if m and m.group(1) in tmpl_keys:
-            values.setdefault(m.group(1), line)
-            continue
-        if not conv_norm(line) or conv_hash(line) in known:
-            continue
-        if line.startswith("## "):
+            heading = conv_norm(line)
+        if kinds[i] != "own":
             continue
         if heading not in kept:
             kept[heading] = []
@@ -2397,7 +2411,7 @@ def cmd_conventionsslim(template, past_lines, current, write="-"):
     for line in tmpl:
         if line.startswith("## "):
             flush(section)
-            section = line
+            section = conv_norm(line)
         m = CONV_KEY.match(line)
         if m:
             if m.group(1) in values:

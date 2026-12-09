@@ -2977,6 +2977,16 @@ check "migrate slims an old conventions file and commits it alone" 'echo "$tmg" 
 cp "$tr0/before.md" "$tc"; tmd="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"
 check "migrate leaves a conventions file with uncommitted changes as it is, and says so" 'echo "$tmd" | has "^migrate: .idleflow/conventions.md has uncommitted changes, so it was not slimmed" && cmp -s "$tc" "$tr0/before.md"'
 (cd "$tr0" && git checkout -q -- .idleflow/conventions.md)
+# never during a run, a merge or a cherry-pick; a refused commit puts the file back
+cp "$tr0/before.md" "$tc"; (cd "$tr0" && commit -q -m "old conventions again" -- .idleflow/conventions.md)
+mkdir -p "$tr0/.idleflow/runs/active"; (cd "$tr0" && bash "$RUN" migrate >/dev/null 2>&1); tma=$?; rmdir "$tr0/.idleflow/runs/active"
+gd="$(git -C "$tr0" rev-parse --absolute-git-dir)"
+git -C "$tr0" rev-parse HEAD > "$gd/MERGE_HEAD"; (cd "$tr0" && bash "$RUN" migrate >/dev/null 2>&1); tmm=$?; rm -f "$gd/MERGE_HEAD"
+git -C "$tr0" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; (cd "$tr0" && bash "$RUN" migrate >/dev/null 2>&1); tmc=$?; rm -f "$gd/CHERRY_PICK_HEAD"
+check "migrate leaves the conventions file alone during a run, a merge or a cherry-pick" '[ "$tma$tmm$tmc" = 000 ] && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
+mkdir -p "$gd/hooks"; printf '#!/bin/sh\nexit 1\n' > "$gd/hooks/pre-commit"; chmod +x "$gd/hooks/pre-commit"; git -C "$tr0" config core.hooksPath "$gd/hooks"
+tmh="$(cd "$tr0" && bash "$RUN" migrate 2>&1)"; tmhrc=$?; rm -f "$gd/hooks/pre-commit"; git -C "$tr0" config --unset core.hooksPath
+check "migrate puts the conventions file back when its commit is refused, and goes on" '[ "$tmhrc" = 0 ] && echo "$tmh" | has "^migrate: the commit of a slimmed .idleflow/conventions.md failed" && cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
 ;;
 esac
 

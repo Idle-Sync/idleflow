@@ -4336,14 +4336,21 @@ Task: $tid")
       read -r cw cn <<<"$(conventions_slim_words)" || true
       [ -n "${cw:-}" ] || return 0
       [ ! -d "$RUNS/active" ] || return 0
-      [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || return 0
+      local gd; gd="$("${G[@]}" rev-parse --absolute-git-dir)"
+      # a merge, cherry-pick, revert or rebase in progress: a commit now would refuse or land inside it
+      [ ! -e "$gd/MERGE_HEAD" ] && [ ! -e "$gd/CHERRY_PICK_HEAD" ] && [ ! -e "$gd/REVERT_HEAD" ] && [ ! -d "$gd/rebase-merge" ] && [ ! -d "$gd/rebase-apply" ] || return 0
       if [ -n "$("${G[@]}" status --porcelain -- .idleflow/conventions.md)" ]; then
         echo "migrate: .idleflow/conventions.md has uncommitted changes, so it was not slimmed ($cw words, $cn on the current template; run.sh trim conventions --write)"
         return 0
       fi
       idleflow_rt conventionsslim "$HERE/../templates/conventions.md" "$HERE/../templates/conventions-past-lines.txt" "$CONVENTIONS" write 2>/dev/null || return 0
       if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
-        gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md
+        if ! gcommit -m "chore: slim .idleflow/conventions.md to the current template" -- .idleflow/conventions.md; then
+          # a commit hook or git refused: the file goes back to what was committed, and the run goes on
+          "${G[@]}" checkout -q -- .idleflow/conventions.md
+          echo "migrate: the commit of a slimmed .idleflow/conventions.md failed, so the file was left as it was (run.sh trim conventions --write)"
+          return 0
+        fi
         echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept; committed $("${G[@]}" rev-parse --short HEAD)"
       else
         echo "migrate: slimmed .idleflow/conventions.md from $cw to $cn words, every setting and the repo's own lines kept"
