@@ -21,9 +21,8 @@
 # (`*` and `?` are the only wildcards and also cross `/`; brackets are literal). A missing or unparsable map allows
 # everything, and so does a missing runtime — the guard must never brick a session.
 #
-# The check itself lives in idleflow.py / idleflow.js (`guard` subcommand); rt.sh picks
-# whichever of Python or Node is installed. Paths are normalised there, so Windows
-# (D:\x, D:/x, /d/x) and POSIX paths all compare correctly.
+# The check itself lives in idleflow.py (`guard` subcommand), run on Python by rt.sh. Paths are
+# normalised there, so Windows (D:\x, D:/x, /d/x) and POSIX paths all compare correctly.
 
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

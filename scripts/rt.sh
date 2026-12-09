@@ -4,12 +4,13 @@
 #
 #   idleflow_rt <subcommand> [args...]
 #
-# Runs scripts/idleflow.py or scripts/idleflow.js (same program, two languages)
-# on whichever runtime is available:
-#   1. $IDLEFLOW_RUNTIME if set: python | python3 | node (or a full path to the binary)
+# Runs scripts/idleflow.py on Python >= 3.8, the one runtime idleflow has:
+#   1. $IDLEFLOW_RUNTIME if set: python | python3, or a full path to the binary. A value that is not
+#      a Python >= 3.8 (node, the runtime idleflow had before) is ignored, so a machine that still
+#      sets it keeps working.
 #   2. python3, then python  (must be >= 3.8; the Windows Store stub fails the check)
-#   3. node                  (>= 18)
-# Exit 127 with a message if none is found. The caller decides whether that is fatal.
+# Exit 127 with what to install when there is none. The caller decides whether that is fatal: the
+# hooks allow, everything else stops.
 
 # idleflow needs bash 4 or newer. Every script that runs a runtime sources this file first, so an old
 # bash (macOS ships 3.2 as /bin/bash) stops here with what to do, before anything it cannot parse.
@@ -27,39 +28,37 @@ _IDLEFLOW_RT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _idleflow_py_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' </dev/null >/dev/null 2>&1; }
 
-idleflow_rt() {
+# Sets _IDLEFLOW_PY to the Python idleflow_rt runs: IDLEFLOW_RUNTIME, else the first python3 or
+# python >= 3.8; empty when none. Found once per IDLEFLOW_RUNTIME and PATH, so a script that calls
+# idleflow_rt many times checks the version once, and no call pays for a subshell.
+_IDLEFLOW_PY=""; _IDLEFLOW_PY_FOR=""
+_idleflow_python() {
   local py rt="${IDLEFLOW_RUNTIME:-}"   # usually unset, and every caller runs under set -u
-  # a Windows path with backslashes still has to be recognised as node
-  case "${rt//\\//}" in
-    "") ;;
-    node|*/node|*/node.exe|node.exe) "${IDLEFLOW_RUNTIME}" "$_IDLEFLOW_RT_DIR/idleflow.js" "$@"; return ;;
-    *) "${IDLEFLOW_RUNTIME}" -I "$_IDLEFLOW_RT_DIR/idleflow.py" "$@"; return ;;
-  esac
+  [ "$_IDLEFLOW_PY_FOR" = "set:$rt:$PATH" ] && return 0
+  _IDLEFLOW_PY_FOR="set:$rt:$PATH"; _IDLEFLOW_PY=""
+  # a value that is not a Python >= 3.8 (node, the runtime idleflow had before; a path to nothing; a
+  # Python too old for -I) is passed over, so a hook never fails on it; doctor says it was ignored
+  if [ -n "$rt" ] && _idleflow_py_ok "$rt"; then _IDLEFLOW_PY="$rt"; return 0; fi
   for py in python3 python; do
-    if command -v "$py" >/dev/null 2>&1 && _idleflow_py_ok "$py"; then
-      "$py" -I "$_IDLEFLOW_RT_DIR/idleflow.py" "$@"; return
-    fi
+    if command -v "$py" >/dev/null 2>&1 && _idleflow_py_ok "$py"; then _IDLEFLOW_PY="$py"; return 0; fi
   done
-  if command -v node >/dev/null 2>&1; then
-    node "$_IDLEFLOW_RT_DIR/idleflow.js" "$@"; return
-  fi
-  echo "[idleflow] no runtime: install Python >= 3.8 or Node >= 18, or set IDLEFLOW_RUNTIME" >&2
-  return 127
 }
 
-# Prints which runtime idleflow_rt would use. Used by `run.sh conf` and selftest.
-idleflow_rt_name() {
-  local py rt="${IDLEFLOW_RUNTIME:-}"
-  case "${rt//\\//}" in
-    "") ;;
-    node|*/node|*/node.exe|node.exe) echo "${IDLEFLOW_RUNTIME} ($("${IDLEFLOW_RUNTIME}" --version 2>/dev/null))"; return ;;
-    *) echo "${IDLEFLOW_RUNTIME} ($("${IDLEFLOW_RUNTIME}" --version 2>&1 | head -1))"; return ;;
-  esac
-  for py in python3 python; do
-    if command -v "$py" >/dev/null 2>&1 && _idleflow_py_ok "$py"; then
-      echo "$py ($("$py" --version 2>&1 | head -1))"; return
-    fi
-  done
-  if command -v node >/dev/null 2>&1; then echo "node ($(node --version))"; return; fi
-  echo "none"
+idleflow_rt() {
+  _idleflow_python
+  if [ -z "$_IDLEFLOW_PY" ]; then
+    echo "[idleflow] no runtime: install Python 3.8 or newer (python3), or set IDLEFLOW_RUNTIME to one" >&2
+    return 127
+  fi
+  "$_IDLEFLOW_PY" -I "$_IDLEFLOW_RT_DIR/idleflow.py" "$@"
 }
+
+# Prints which runtime idleflow_rt would use. Used by `run.sh conf`, doctor and selftest.
+idleflow_rt_name() {
+  _idleflow_python
+  if [ -z "$_IDLEFLOW_PY" ]; then echo "none"; return; fi
+  echo "$_IDLEFLOW_PY ($("$_IDLEFLOW_PY" --version 2>&1 | head -1))"
+}
+
+# found once here, so every $(...) a script runs inherits it instead of checking the version again
+_idleflow_python

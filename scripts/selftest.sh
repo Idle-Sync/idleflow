@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end check of the scripts in a throwaway repo. No agents, no Claude.
 #
-#   bash scripts/selftest.sh                      # whichever runtime rt.sh picks
-#   IDLEFLOW_RUNTIME=node   bash scripts/selftest.sh
-#   IDLEFLOW_RUNTIME=python bash scripts/selftest.sh
+#   bash scripts/selftest.sh                      # the Python rt.sh picks
+#   IDLEFLOW_RUNTIME=/path/to/python3 bash scripts/selftest.sh
 #
 # Exercises: new (on a repo with no commits, with a slug that needs JSON escaping),
 # snapshot (unborn branch, gitignored docs/, unrelated staged work left alone, human
@@ -465,11 +464,17 @@ check "second run parked"              '[ -f ".idleflow/runs/$id2/run.json" ] &&
 check "third run active"               '[ "$(bash "$RUN" get id)" = "$id3" ]'
 bash "$RUN" finish test >/dev/null
 
+echo "--- runtime: Python only"
+check "idleflow.js is gone: Python is the one runtime" '[ ! -e "$HERE/idleflow.js" ]'
+check "IDLEFLOW_RUNTIME naming node is ignored, and Python runs" '[ "$(IDLEFLOW_RUNTIME=node idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=node idleflow_rt_name | has "^python"'
+check "doctor warns that IDLEFLOW_RUNTIME=node is ignored" 'IDLEFLOW_RUNTIME=node bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=node is ignored"'
+check "IDLEFLOW_RUNTIME pointing at nothing is passed over, so a guard still runs, and doctor names it" '[ "$(IDLEFLOW_RUNTIME=/no/such/bin idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ] && IDLEFLOW_RUNTIME=nodejs bash "$RUN" doctor 2>/dev/null | has "^warn runtime: IDLEFLOW_RUNTIME=nodejs is ignored" && ! bash "$RUN" doctor 2>/dev/null | has "^warn runtime"'
+nopy_bin="$(mktemp -d)"; for t in dirname head cat; do ln -s "$(command -v "$t")" "$nopy_bin/$t"; done
+nopy="$(PATH="$nopy_bin" "$BASH" -c 'source "$1"; idleflow_rt get x y; echo "rc=$?"' _ "$HERE/rt.sh" 2>&1)"
+rm -f "$nopy_bin"/*; rmdir "$nopy_bin"
+check "without Python the runtime says what to install and returns 127" 'echo "$nopy" | has "no runtime: install Python 3.8 or newer" && echo "$nopy" | has -x "rc=127"'
 echo "--- runtime given as a full path"
-case "$(idleflow_rt_name)" in
-  node*)   full="$(command -v node)";;
-  *)       full="$(command -v python3 2>/dev/null || command -v python)";;
-esac
+full="$(command -v python3 2>/dev/null || command -v python)"
 check "full-path runtime works"        '[ "$(IDLEFLOW_RUNTIME="$full" idleflow_rt get ".idleflow/runs/$id/run.json" status)" = "done" ]'
 if command -v cygpath >/dev/null 2>&1; then
   fullw="$(cygpath -w "$full")"
@@ -797,19 +802,15 @@ bash "$RUN" exec TA -- sh -c 'sleep 60 & echo "$!" > child.pid; wait' >/dev/null
 job="$(sed -n 's/^\[idleflow\] job \([0-9]*\) of TA started$/\1/p' "$scratch/job.err")"
 bash "$RUN" stop TA "$job" >/dev/null
 check "stop ends the job and the processes it started" '! kill -0 "$(cat "$wa/child.pid")" 2>/dev/null && ! bash "$RUN" wait TA "$job" >/dev/null 2>&1'
-# a native program the job starts (a test runner's worker; on Git Bash, python.exe or node.exe is not a
+# a native program the job starts (a test runner's worker; on Git Bash, python.exe is not a
 # Git Bash process) is stopped with it: it writes a heartbeat, which must change before the stop and not
-# after. It is the runtime in use, so each runtime's leg proves its own program, and it ends itself after
+# after. It is the Python in use, and it ends itself after
 # 60 s, so one that survives a failed stop does not outlive the suite. A failure prints all four readings.
 rt_bin="$(idleflow_rt_name)"; rt_bin="${rt_bin%% (*}"
-case "${rt_bin//\\//}" in
-  node|*/node|*/node.exe|node.exe)
-    beat_args=("$rt_bin" -e 'const f=require("fs");setInterval(()=>f.writeFileSync("beat",String(Date.now())),100);setTimeout(()=>process.exit(),60000)') ;;
-  *) beat_args=("$rt_bin" -c 'import time
+beat_args=("$rt_bin" -c 'import time
 t0 = time.time()
 while time.time() - t0 < 60:
-    open("beat", "w").write(str(time.time())); time.sleep(0.1)') ;;
-esac
+    open("beat", "w").write(str(time.time())); time.sleep(0.1)')
 rm -f "$wa/beat"
 bash "$RUN" exec TA -- sh -c '"$@" & wait' sh "${beat_args[@]}" >/dev/null 2> "$scratch/job.err"
 job="$(sed -n 's/^\[idleflow\] job \([0-9]*\) of TA started$/\1/p' "$scratch/job.err")"
@@ -908,7 +909,7 @@ check "a command that exits 75 itself is told apart from a job still running" 'o
 check "exec refuses a --limit that is not whole seconds" '! bash "$RUN" exec TA --limit 0 -- true 2>/dev/null && ! bash "$RUN" exec TA --limit 1.5 -- true 2>/dev/null && ! bash "$RUN" exec TA --limit -- true 2>/dev/null'
 bash "$RUN" exec TA -- sh -c 'sleep 30 >/dev/null 2>&1 &' >/dev/null 2> "$scratch/job.err"; rc=$?
 job="$(sed -n 's/^\[idleflow\] job \([0-9]*\) of TA started$/\1/p' "$scratch/job.err")"
-# a slow start (node on Windows) can outlast EXEC_WAIT_SECONDS=1, so a job still starting is waited for again
+# a slow start (Python on Windows) can outlast EXEC_WAIT_SECONDS=1, so a job still starting is waited for again
 for _ in 1 2 3 4 5; do [ "$rc" = 75 ] || break; bash "$RUN" wait TA "$job" >/dev/null 2> "$scratch/job.err"; rc=$?; done
 check "a job that leaves a process behind ends with its code and says so" '[ "$rc" = 0 ] && grep -q "job $job of TA ended, but processes it started still run" "$scratch/job.err" && bash "$RUN" stop TA "$job" >/dev/null && [ -f .idleflow/runs/active/tasks/TA/jobs/$job/ended ]'
 sleep 300 >/dev/null 2>&1 & other=$!
@@ -2947,10 +2948,6 @@ check "doctor reads trim.tsv as data, never as code, and a leading zero as decim
 (cd "$tr0" && bash "$RUN" trim record >/dev/null 2>&1)
 check "a trim record with no growth is ok in doctor, and a wrong subcommand is refused" 'echo "$tdoc2" | has "^ok trim: the project.s docs agents read: 13 words on [0-9-]*, 13 on " && (cd "$tr0" && bash "$RUN" trim bogus >/dev/null 2>&1; [ "$?" = 2 ])'
 
-# trim conventions is Python only; the Node runtime is being retired (#414)
-case "$(idleflow_rt_name | cut -d' ' -f1)" in
-  node|*/node|*/node.exe|node.exe) echo "  skip  trim conventions: Python only (#414)";;
-  *)
 check "every line of the conventions template is listed in its past lines" '[ -z "$(idleflow_rt conventionslines "$HERE/../templates/conventions.md" | grep -vxF -f "$HERE/../templates/conventions-past-lines.txt")" ]'
 # an old conventions file: the current template, some settings changed or missing, the repo's own
 # lines, and text an earlier template had
@@ -3010,8 +3007,6 @@ check "under a local purpose a tracked conventions file is neither offered a sli
 tsh="$(git -C "$tr0" rev-parse HEAD)"; tlc="$(cd "$tr0" && bash "$RUN" trim conventions --check 2>&1)"; tms="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"
 check "under a local purpose a conventions file kept off git is offered, slimmed in place and never committed" 'echo "$tlc" | has "^slim conventions: " && echo "$tms" | has "^conventions: slimmed .idleflow/conventions.md from [0-9]* to [0-9]* words, every setting and the repo.s own lines kept\$" && [ "$(git -C "$tr0" rev-parse HEAD)" = "$tsh" ] && ! cmp -s "$tc" "$tr0/before.md" && [ -z "$(git -C "$tr0" status --porcelain -- .idleflow/conventions.md)" ]'
 rm -f "$tr0/.idleflow/purpose"
-;;
-esac
 echo "--- purpose: what idleflow is set up for, and nothing of idleflow's in a repo it is only visiting"
 pu="$SUITE_ROOT-tmp/purpose repo"; mkdir -p "$pu" && (cd "$pu" && git init -q && printf 'x\n' > a.txt && git add -A && commit -q -m base)
 pux="$(git -C "$pu" rev-parse --git-common-dir)"; case "$pux" in /*|?:*) ;; *) pux="$pu/$pux";; esac; pux="$pux/info/exclude"

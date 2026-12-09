@@ -14,7 +14,7 @@ title: "workflow: "
 <what the rule or step should be instead>
 
 ## Evidence
-- idleflow <version>, runtime <python or node>, OS <Linux, macOS or Windows>
+- idleflow <version>, Python <version>, OS <Linux, macOS or Windows>
 - run <id>: size <S/M/L>, retries N, gate trips N, review findings N, reviews: <verdicts>
 - config: <only the values that matter to this report>
 - <links to the PR, commit or file lines involved>

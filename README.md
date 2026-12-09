@@ -377,17 +377,16 @@ scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a 
 scripts/context-hook.sh         the context hook a repo's .idleflow/hooks/context.sh (from templates/context-hook.sh) runs: logs the session's context use
 scripts/route-classify.sh       the route of one message, for the routing mod (local classifier + routing map)
 scripts/route-mod-check.mjs     drives the routing mod through a stand-in for the mod API, for the selftest
-scripts/rt.sh                   picks Python or Node, whichever is installed
+scripts/rt.sh                   finds the Python (>= 3.8) the scripts run idleflow.py on
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
-scripts/idleflow.js             the same program in Node; keep the two in sync
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
 scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at each scene cut and one mid-scene, with their times
 scripts/ui-rules-scan.sh        interface rules a screenshot cannot show, and motion rules, read from UI source
 scripts/slop-page.js            the rendered tier: one expression a browser tool evaluates in the page; returns measures and flags
 scripts/shellcheck-new.sh       fails only on shellcheck findings a change adds over a base commit
-.github/workflows/checks.yml    CI: selftest on both runtimes, plugin validate, new shellcheck findings
+.github/workflows/checks.yml    CI: selftest on Linux and Windows, plugin validate, new shellcheck findings
 config/idleflow.conf            every number the workflow uses
 config/routing.conf             the default routing map: each kind of work's model tier and effort, plain and risky
 config/models.conf              model tiers, weakest first, and what each is on each harness: selectors resolved when idleflow runs
@@ -405,18 +404,16 @@ vocabulary.md                   one term per concept in idleflow's own Markdown;
 
 ## Runtime
 
-The bash scripts need **bash 4 or newer** (macOS ships 3.2 as `/bin/bash`: `brew install bash`; the scripts stop with that message on an older bash) and either **Python ≥ 3.8** or **Node ≥ 18** on `PATH`; `scripts/rt.sh` tries
-`python3`, then `python`, then `node`, and `IDLEFLOW_RUNTIME=node` (or `python`, or a full path)
-pins one. `bash scripts/run.sh conf` prints which one is in use. On Windows, bash comes from Git for
+The bash scripts need **bash 4 or newer** (macOS ships 3.2 as `/bin/bash`: `brew install bash`; the scripts stop with that message on an older bash) and **Python ≥ 3.8** on `PATH`, the one runtime (#414); `scripts/rt.sh` tries
+`python3`, then `python`, and `IDLEFLOW_RUNTIME=<a python or its full path>`
+pins one. Without Python the scripts stop and say what to install; the hooks allow everything. `bash scripts/run.sh conf` prints which one is in use. On Windows, bash comes from Git for
 Windows; paths in every form (`D:\x`, `D:/x`, `/d/x`) are normalised before comparison.
 
 ```
 bash scripts/selftest.sh                      # exercises every script against a scratch repo
-IDLEFLOW_RUNTIME=node   bash scripts/selftest.sh
-IDLEFLOW_RUNTIME=python bash scripts/selftest.sh
 ```
 
-`.github/workflows/checks.yml` runs the selftest on each runtime, on Linux and on Windows, `claude plugin validate --strict`
+`.github/workflows/checks.yml` runs the selftest on Linux and on Windows, `claude plugin validate --strict`
 on `.`, `agents` and `commands`, and `shellcheck-new.sh` against the base on every pull request
 (stacked ones too) and every push to `main`, and the first two nightly on `main`. Shellcheck runs
 only there: on `run.sh` it can take half an hour and over a gigabyte of memory, so locally

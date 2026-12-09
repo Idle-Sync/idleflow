@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""idleflow helper (Python). scripts/idleflow.js is the same program in Node.
+"""idleflow helper: the JSON, gate, guard and routing logic the bash scripts call.
 
-Both are kept identical in behaviour; rt.sh runs whichever runtime exists.
-If you change a subcommand here, change it in idleflow.js too and run
-scripts/selftest.sh with IDLEFLOW_RUNTIME=python and =node.
+rt.sh runs it on Python >= 3.8, the one runtime idleflow has (#414).
 
 Subcommands:
   get    <file> <dotted.key>              print the value (strings raw, else JSON)
@@ -53,7 +51,7 @@ def load(path):
 
 
 def save(path, obj):
-    # LF and raw UTF-8 so the bytes match what idleflow.js writes, on every platform. Written beside
+    # LF and raw UTF-8, so the bytes are the same on every platform. Written beside
     # the file and renamed over it, so a reader in another run never sees it half written.
     tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -64,12 +62,12 @@ def save(path, obj):
 
 def to_number(v):
     """Counters may have been written as strings by hand: accept 3, "3", "2.5";
-    reject lists, objects, "abc", "Infinity" (identical rules in idleflow.js)."""
+    reject lists, objects, "abc", "Infinity"."""
     if v is None or v == "":
         return 0
     if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         bad(v)
-    # plain decimal only: no hex, no underscores, no "Infinity"; same regex in idleflow.js
+    # plain decimal only: no hex, no underscores, no "Infinity"
     if isinstance(v, str) and not re.match(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$", v.strip()):
         bad(v)
     try:
@@ -182,7 +180,7 @@ def cmd_gate(limit, slack, all_file, code_file, uncommitted_file=None):
         with open(uncommitted_file, "r", encoding="utf-8", errors="replace") as f:
             # `git status -z --porcelain`: "XY path<NUL>"
             uncommitted = [r[3:] for r in f.read().split("\0") if len(r) > 3]
-    # compact separators so the output is byte-identical to idleflow.js
+    # compact separators: one line, the same bytes on every platform
     print(json.dumps({
         "added": added, "deleted": deleted, "total": total, "files": len(code_rows),
         "limit": limit, "slack": slack, "verdict": verdict,
@@ -235,7 +233,6 @@ def find_map(start):
 def glob_regex(g):
     # Ownership globs: '*' and '?' are the only wildcards and both cross '/'. Everything else is
     # literal, brackets included: routes such as src/pages/[slug].astro are named with them.
-    # Same in idleflow.js.
     return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in g), re.S)
 
 
@@ -343,7 +340,7 @@ def orchestrator_file(rel):
 def cmd_detach(cwd, log, pidfile, command):
     # A new session: a caller that exits (a command substitution, a hook) must not take the server with it.
     # bash is looked up on PATH: on Windows, Popen's own search tries System32 first, where WSL's bash is,
-    # not Git Bash's (node's spawn searches PATH only)
+    # not Git Bash's
     import shutil
     import subprocess
     with open(log, "w", encoding="utf-8") as out:
@@ -393,7 +390,7 @@ def cmd_outside(globs):
 # Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
 # credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 # so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
-# trailer, so text that mentions one in a sentence is allowed. Same in idleflow.js.
+# trailer, so text that mentions one in a sentence is allowed.
 ATTR_WRITES = re.compile(
     r"\bgit\b(?:\s+(?:-C|-c)\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:commit|merge|tag|notes)\b"
     r"|\bgh\s+(?:pr\s+(?:create|edit|comment|review|merge)|issue\s+(?:create|edit|comment)|release\s+(?:create|edit)|api)\b")
@@ -516,7 +513,7 @@ def cmd_attribution():
 # A kill by name or pattern matches every process on the machine with that text, other Claude Code
 # sessions' included, so only a kill of a PID the agent kept is allowed. The command is read the way
 # a shell reads it: quoted text and here-document bodies are data; $(...), backticks, `bash -c`,
-# `eval` and `watch` hold commands. Same in idleflow.js; the two must agree on every input.
+# `eval` and `watch` hold commands.
 
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 # words that start a command without being its program
@@ -1072,7 +1069,7 @@ def cmd_clip(n, text):
 # config/models.conf names the tiers idleflow asks for, weakest first, and how each harness turns a
 # tier into a model when idleflow runs: a chain of selectors, tried in order, so a new model reaches
 # idleflow through the harness's own alias or the provider's list, not through a release of
-# idleflow. A project's .idleflow/models.conf changes single lines of it. Same in idleflow.js.
+# idleflow. A project's .idleflow/models.conf changes single lines of it.
 
 MODEL_WORD = re.compile(r"^[a-z][a-z0-9.-]*$")
 # a model id starts with a letter or digit, so none can pass for an option on a command line
@@ -1447,7 +1444,7 @@ def cmd_models(*args):
 # --- routing ----------------------------------------------------------------
 # The routing map says which model tier and effort each kind of work runs at. A project's map
 # replaces the plugin's whole; weights (relative prices) come from the plugin's map only. The tiers
-# are those of the models file beside each map (route_use_models). Same in idleflow.js.
+# are those of the models file beside each map (route_use_models).
 
 KINDS = ("chat", "search", "check", "mechanical", "research", "write", "build", "plan", "review")
 ROUTE_MODELS = {"tiers": list(MODELS_DEFAULT["tiers"]), "older": dict(MODELS_DEFAULT["older"]),
@@ -1918,7 +1915,7 @@ def cmd_routereport(plugin, project, run_path, harness="claude"):
     if baseline == 0:
         print("saved: 0%")
         return
-    # rounded half up in whole numbers, so both runtimes print the same percent
+    # rounded half up in whole numbers: Python's round() rounds half to even
     print("saved: %d%%" % ((200 * (baseline - units) + baseline) // (2 * baseline)))
 
 
@@ -1943,7 +1940,7 @@ def cmd_routeweights(plugin, project="-"):
 # --- route hint (UserPromptSubmit hook) -------------------------------------
 # Reads the human's prompt, guesses its kind and risk with the word lists below, and prints that
 # kind's route as one JSON line for the mod that switches the session. Any error or unmet condition
-# ends silently: the hook must never block or break a prompt. The tables are identical in idleflow.js.
+# ends silently: the hook must never block or break a prompt.
 # Prompt text is lower-cased and every character other than a-z and 0-9 becomes a space, so the
 # phrases are written that way ("people s data"); a phrase matches whole words only.
 

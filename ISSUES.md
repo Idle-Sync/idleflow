@@ -58,7 +58,7 @@ procedure, agent, script or template writes the bad state), say so: fixes in idl
 cause, not to the place where the symptom shows up.>
 
 ## Evidence
-- idleflow <version>, runtime <python or node>, OS <Linux, macOS or Windows>
+- idleflow <version>, Python <version>, OS <Linux, macOS or Windows>
 - run <id>: size <S/M/L>, retries N, gate trips N, review findings N, reviews: <verdicts>
 - config: <only the values that matter to this report>
 - <links to the PR, commit or file lines involved, when there are any>

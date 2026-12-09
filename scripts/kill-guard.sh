@@ -9,8 +9,8 @@
 # hooks run in every session, so outside a run every command is allowed, as the ownership guard does.
 #
 # Exit 0 -> allow. Exit 2 -> block; stderr goes back to the agent as the reason. A missing runtime
-# allows everything: the guard must never brick a session. The check lives in idleflow.py /
-# idleflow.js (`killguard` subcommand).
+# allows everything: the guard must never brick a session. The check lives in idleflow.py
+# (`killguard` subcommand).
 
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

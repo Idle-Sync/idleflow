@@ -7,8 +7,8 @@
 # Outside such a repo, and for every other command, it allows everything.
 #
 # Exit 0 -> allow. Exit 2 -> block; stderr goes back to the agent as the reason. A missing runtime
-# allows everything: the guard must never brick a session. The check lives in idleflow.py /
-# idleflow.js (`attribution` subcommand).
+# allows everything: the guard must never brick a session. The check lives in idleflow.py
+# (`attribution` subcommand).
 
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
