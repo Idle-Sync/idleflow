@@ -1,10 +1,10 @@
-# idleflow's own checks, on every pull request to main, every push to main, and nightly on main
-# (a break that only shows once several merges combine is caught within a day).
+# idleflow's own checks, on every pull request (a stacked one, whose base is another branch, too),
+# every push to main, and nightly on main (a break that only shows once several merges combine is
+# caught within a day).
 name: checks
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   schedule:
@@ -103,7 +103,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           shellcheck --version | head -2
-          # a pull request is checked out as its merge into main: the first parent is the main it merges into.
+          # a pull request is checked out as its merge into its base: the first parent is the base it merges into.
           # A push compares with what main was before it, or with the parent when that is unknown.
           BASE="$(git rev-parse HEAD~1)"
           if [ "$EVENT" = push ] && git rev-parse -q --verify "$BEFORE^{commit}" >/dev/null; then BASE="$BEFORE"; fi
