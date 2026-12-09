@@ -18,6 +18,8 @@ Read by idleflow's agents at the start of every run. Commit this file; edit it b
   silent fallbacks. If something can be missing, say what happens then.
 - **Match the repo.** Inside an existing module the surrounding code wins over this file; for new
   modules this file wins.
+- **A new file only when needed.** Extend the file that already does the job. A new file has one
+  job, a reason no existing file can take it, and the folder its neighbours of the same kind use.
 
 ## Writing docs, commits and comments (always on)
 
@@ -27,6 +29,8 @@ Read by idleflow's agents at the start of every run. Commit this file; edit it b
   and code comment. The conformance reviewer rejects on it.
 - **Docs describe the code as it is.** A change that makes a sentence wrong fixes it in the same
   commit. Plans live in `prd.md` and `progress.md` "Next", nowhere else.
+- **Edit docs, never copy them.** A committed doc is changed in place; git keeps its history. No
+  `-v2`, `-new`, `-final` or dated copy, and no second doc on a subject one already covers.
 - **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `CLAUDE.md`.
 
 ## Readability mode

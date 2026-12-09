@@ -60,6 +60,8 @@ estimate_minutes: <N>         # from the time log's rows for similar tasks; say 
 owns:                         # globs; no overlap with other tasks in the same group
   - src/path/**
   - tests/path/**
+new_files: none               # or one line per file the task creates, tests and docs included:
+  # - src/path/new.py — <its one job> — searched: <where you looked> → <why no existing file can take it>
 entry_points:
   - src/path/file.py: <function/class>
 acceptance:
