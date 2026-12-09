@@ -3827,7 +3827,12 @@ Task: $tid")
     # never other staged work; ignored paths (a docs/ kept local) are skipped, never forced.
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "snapshot: a merge is in progress; finish or abort it first" >&2; exit 1; }
     # a repo idleflow only visits gets no commit of idleflow's, whatever is changed in the checkout
-    if purpose_local; then echo "snapshot: purpose $(purpose_value), nothing of idleflow's is committed"; exit 0; fi
+    if purpose_local; then
+      echo "snapshot: purpose $(purpose_value), nothing of idleflow's is committed"
+      # setup is over all the same: the run now uses the conventions this human keeps off git
+      if [ -f "$ACTIVE/run.json" ] && ! run_has_tasks; then conventions_to_run; fi
+      exit 0
+    fi
     paths=()
     ensure_union_merge
     for f in $(printf '%s\n' .idleflow "$DOCS_DIR" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
@@ -5501,7 +5506,7 @@ Task: $tid")
     fi
 
     # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check
-    unset_ok=""; if [ ! -f "$CONVENTIONS" ] && purpose_local; then unset_ok=1; fi
+    unset_ok=""; if [ ! -f "$CONVENTIONS" ] && [ "$(purpose_value)" = oneoff ]; then unset_ok=1; fi
     if [ -n "$unset_ok" ]; then
       check_line ok conventions "purpose $(purpose_value): no setup, nothing of idleflow's is committed; /idleflow:setup sets it up"
     elif [ ! -f "$CONVENTIONS" ]; then

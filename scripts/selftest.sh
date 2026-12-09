@@ -2928,11 +2928,19 @@ rm -f "$pu/.idleflow/conventions.md"; pud="$(cd "$pu" && IDLEFLOW_NO_UPDATE_CHEC
 check "doctor finds nothing to fix in a repo idleflow only visits" 'echo "$pud" | has "^ok conventions: purpose oneoff: no setup" && ! echo "$pud" | has "^warn lessons\|^fail conventions\|^suggest care: no care"'
 printf "ignore_in: gitignore\n" > "$pu/.idleflow/conventions.md"; pus="$(cd "$pu" && IDLEFLOW_NO_UPDATE_CHECK=1 bash "$RUN" doctor 2>&1)"
 check "under a local purpose, conventions kept off git are as meant" 'echo "$pus" | has -x "ok shared: .idleflow/conventions.md stays on this machine (purpose oneoff)"'
-(cd "$pu" && bash "$RUN" purpose set solo >/dev/null 2>&1); printf 'gate: echo solo-gate\n' >> "$pu/.idleflow/conventions.md"; printf 'edit\n' >> "$pu/a.txt"
+(cd "$pu" && printf 'readme\n' > README.md && git add README.md && commit -q -m readme)
+(cd "$pu" && bash "$RUN" purpose set solo >/dev/null 2>&1); rm -f "$pu/.idleflow/conventions.md"
+pun="$(cd "$pu" && IDLEFLOW_NO_UPDATE_CHECK=1 bash "$RUN" doctor 2>&1)"
+check "a solo repo with no conventions is a setup not finished, and doctor says so" 'echo "$pun" | has "^fail conventions"'
+# the run starts before the conventions exist, as a first run that sets the repo up does
+(cd "$pu" && bash "$RUN" new solo-run >/dev/null 2>&1); pugb="$(cd "$pu" && bash "$RUN" get gate 2>/dev/null)"; puc="$(git -C "$pu" rev-list --count HEAD)"
+printf 'ignore_in: gitignore\ngate: echo solo-gate\n' > "$pu/.idleflow/conventions.md"; printf 'edit\n' >> "$pu/README.md"
 pug="$(cd "$pu" && bash "$RUN" commands 2>&1)"; pua="$(cd "$pu" && bash "$RUN" approve gate 2>&1)"; puarc=$?
 pusn="$(cd "$pu" && bash "$RUN" snapshot 2>&1)"; pusnrc=$?
 check "under solo the conventions this person keeps off git give the repo commands, still approved one by one" 'echo "$pug" | has "echo solo-gate" && [ "$puarc" = 0 ]'
-check "under a local purpose snapshot commits nothing, whatever else is changed in the checkout" '[ "$pusnrc" = 0 ] && echo "$pusn" | has -x "snapshot: purpose solo, nothing of idleflow'"'"'s is committed" && [ "$(git -C "$pu" rev-list --count HEAD)" = 1 ]'
+check "under a local purpose snapshot commits nothing, whatever else is changed in the checkout" '[ "$pusnrc" = 0 ] && echo "$pusn" | has -x "snapshot: purpose solo, nothing of idleflow'"'"'s is committed" && [ "$(git -C "$pu" rev-list --count HEAD)" = "$puc" ] && [ -n "$(git -C "$pu" status --porcelain -- README.md)" ]'
+check "under a local purpose snapshot still hands the run its repo commands" '[ -z "$pugb" ] && [ "$(cd "$pu" && bash "$RUN" get gate)" = "echo solo-gate" ]'
+(cd "$pu" && bash "$RUN" finish "done" >/dev/null 2>&1)
 put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"
