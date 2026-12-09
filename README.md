@@ -226,7 +226,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 are committed, so everyone who pulls plans with the same rules and lessons. What would otherwise collide:
 
 - **Concurrent additions.** `snapshot` sets git's built-in `merge=union` for the lessons file, `progress.md`,
-  `.idleflow/suggestions.md`, the time log and the learning log, so two people's new lines merge instead of conflicting. The trade: when
+  `.idleflow/suggestions.md`, the time log and the learning log, so two people's new lines merge instead of conflicting. The rule is in the committed `.gitattributes` under purpose `team` or `ignore_in: gitignore`, so every clone has it; otherwise it stays in this clone's `.git/info/attributes`. The trade: when
   both edit the same lines (two people ticking neighbouring milestone boxes), union keeps both versions;
   the doctor reports a milestone item listed twice so one line can be kept.
 - **Session notes.** Named `s_<YYYYMMDD-HHMM>-<author>.md` (`run.sh session-name`), never by a running
@@ -361,7 +361,7 @@ skills/quick/SKILL.md           the light form of feature and fix: preview, spik
 skills/design-quick/SKILL.md    one screen as a rendered mock at both widths, then kept as an artifact or built
 skills/ux-quick/SKILL.md        one page or journey walked; the top findings with their fixes, kept as an artifact or built
 skills/unslopify-quick/SKILL.md one pass over a UI in any project: fixes built in a scratch copy, shown against the current pages, applied on a pick
-skills/session-start/SKILL.md   the start of a session: where the last ones left off, the docs grounded against the code, the conventions
+skills/session-start/SKILL.md   the start of a session: where the last ones left off, and the conventions; it changes nothing
 skills/reuse/SKILL.md           before building a capability: research already settled, a dependency the project has, then researched libraries
 skills/release/SKILL.md         the version, notes and commands for a completed milestone, proposed for the human to run
 agents/                         one file per role; frontmatter sets the model

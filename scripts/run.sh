@@ -390,7 +390,9 @@ layout_path() {
     case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
   fi
   if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
-  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
+  # only a file idleflow wrote keeps its old place: a project's own docs/research or progress.md never
+  # becomes idleflow's (the project's docs/ is never written to)
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ] && layout_ours "$name" "$old"; then echo "$old"; else echo "$new"; fi
 }
 # the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
 # conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
@@ -548,7 +550,8 @@ set_conventions_value() {
   [ -f "$CONVENTIONS" ] || { mkdir -p "$(dirname "$CONVENTIONS")"; : > "$CONVENTIONS"; }
   KEY="$1" VAL="$2" awk 'index($0, ENVIRON["KEY"] ":") == 1 && !done { print ENVIRON["KEY"] ": " ENVIRON["VAL"]; done = 1; next } { print } END { if (!done) print ENVIRON["KEY"] ": " ENVIRON["VAL"] }' "$CONVENTIONS" > "$CONVENTIONS.$$.tmp" && mv "$CONVENTIONS.$$.tmp" "$CONVENTIONS"
 }
-check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; }
+# a fail is also marked in DOCTOR_FAILS when doctor set it, a file so a check in a subshell counts too
+check_line() { printf '%s %s: %s%s\n' "$1" "$2" "$3" "${4:+ | fix: $4}"; [ "$1" != fail ] || [ -z "${DOCTOR_FAILS:-}" ] || : > "$DOCTOR_FAILS"; }
 # The care ladder, weakest first. Every check of a care value goes through it, so a new mode is one
 # word here. An unset or missing care: means CARE_DEFAULT.
 CARE_LADDER="blitz mvp normal strict"
@@ -904,10 +907,11 @@ union_merge_targets() {
   local f
   while IFS= read -r f; do "${G[@]}" check-ignore -q --no-index -- "$f" || echo "$f"; done < <(union_merge_files)
 }
-# idleflow's merge rules go where its ignore rules go (ignore_in): the committed .gitattributes,
-# or .git/info/attributes when nothing about idleflow may appear in a committed file.
+# idleflow's merge rules go in the committed .gitattributes when the team shares idleflow through git
+# (purpose team) or its ignore rules go there (ignore_in: gitignore), so every clone merges its shared
+# files the same way; else in .git/info/attributes, when nothing about idleflow may appear in a commit.
 attributes_file() {
-  if ! purpose_local && grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; then
+  if ! purpose_local && { [ "$(purpose_value)" = team ] || grep -q '^ignore_in: *gitignore' "$CONVENTIONS" 2>/dev/null; }; then
     echo "$REPO/.gitattributes"
   else
     local f; f="$(exclude_file)"; echo "${f%/exclude}/attributes"
@@ -974,7 +978,21 @@ node_install() { # node_install <folder>
   elif [ -f "$1/bun.lock" ] || [ -f "$1/bun.lockb" ]; then printf 'bun install --frozen-lockfile\tbun lockfile\n'
   elif [ -f "$1/package-lock.json" ]; then printf 'npm ci\tpackage-lock.json\n'; fi
 }
+# The commands block is made from committed files only (HEAD), as every generator is, never from what
+# one clone holds uncommitted: the files it reads are taken from HEAD into a folder of their own.
 gen_commands() {
+  local t f
+  t="$(mktemp -d)"
+  for f in pnpm-lock.yaml yarn.lock .yarnrc.yml bun.lock bun.lockb package-lock.json uv.lock poetry.lock requirements.txt Cargo.lock go.sum; do
+    if "${G[@]}" cat-file -e "HEAD:$f" 2>/dev/null; then : > "$t/$f"; fi   # their presence is all it reads
+  done
+  for f in package.json Makefile justfile pyproject.toml; do
+    if "${G[@]}" cat-file -e "HEAD:$f" 2>/dev/null; then "${G[@]}" show "HEAD:$f" > "$t/$f"; fi
+  done
+  ( cd "$t" && gen_commands_here )
+  rm -f "$t"/* "$t/.yarnrc.yml"; rmdir "$t"
+}
+gen_commands_here() {
   local pm=npm k v c ni lock
   [ -f pnpm-lock.yaml ] && pm=pnpm; [ -f yarn.lock ] && pm=yarn; { [ -f bun.lock ] || [ -f bun.lockb ]; } && pm=bun
   # first the install a fresh clone runs, as its lockfile pins it
@@ -2824,6 +2842,9 @@ case "$cmd" in
 {"id":"$id","plugin_version":$(json_str "$(plugin_version)"),"by":$(json_str "$(git config user.name || echo unknown)"),"slug":"$safe","base":$(json_str "$base"),"base_sha":"$base_sha","started":"$(date -u +%FT%TZ)","status":"planning","size":null,"tasks":{},"retries":0,"fixes":0,"gate_trips":0,"review_findings":0${kj}}
 JSON
     echo "{\"repo\":$(json_str "$(native_path "$REPO")"),\"shared\":[],\"tasks\":{}}" > "$ACTIVE/ownership.json"
+    # the human's own uncommitted changes as the run starts: snapshot never commits them (idleflow's
+    # own folders are left out, since the run's setup writes there next)
+    { "${G[@]}" status --porcelain=v1 -z --no-renames --untracked-files=all -- . ":(exclude).idleflow" ":(exclude)$DOCS_DIR" 2>/dev/null || true; } > "$ACTIVE/dirty-before"
     conventions_to_run
     add_ignore "$(ignore_file)" '.idleflow/runs/'
     # worktree marker dir: excluded locally (shared by all worktrees), never committed or merged
@@ -4017,10 +4038,25 @@ Task: $tid")
       fi
       "${G[@]}" add -A -- "$f"; paths+=("$f")
     done
-    if [ "${#paths[@]}" -eq 0 ] || "${G[@]}" diff --cached --quiet -- "${paths[@]}"; then
+    # A file the human had changed before the run (new wrote the list) is theirs to commit: it is left
+    # out. The commit names its files one by one, since `commit -- <path>` takes what is on disk.
+    mine=(); files=()
+    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); done < "$ACTIVE/dirty-before"; fi
+    if [ "${#paths[@]}" -gt 0 ]; then
+      while IFS= read -r -d '' f; do
+        for m in ${mine[@]+"${mine[@]}"}; do
+          if [ "$m" = "$f" ]; then
+            "${G[@]}" reset -q -- "$f" 2>/dev/null || true
+            echo "snapshot: $f had changes of yours before this run, so it is left for you to commit"; continue 2
+          fi
+        done
+        files+=("$f")
+      done < <("${G[@]}" diff --cached -z --no-renames --name-only -- "${paths[@]}")
+    fi
+    if [ "${#files[@]}" -eq 0 ]; then
       echo "snapshot: nothing to commit"
     else
-      gcommit -m "docs: project conventions and run inputs" -- "${paths[@]}"
+      gcommit -m "docs: project conventions and run inputs" -- "${files[@]}"
       echo "snapshot: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
     # setup is over: the run now uses the conventions it just committed
@@ -4576,7 +4612,8 @@ Task: $tid")
     ;;
   behind)
     "${G[@]}" rev-parse -q --verify '@{u}' >/dev/null 2>&1 || exit 0
-    GIT_TERMINAL_PROMPT=0 "${G[@]}" fetch -q 2>/dev/null || exit 0
+    # a failed fetch must not read as up to date: it says so, and the run goes on
+    GIT_TERMINAL_PROMPT=0 "${G[@]}" fetch -q 2>/dev/null || { echo "behind: the fetch failed (offline, or no access), so whether teammates pushed is not known" >&2; exit 0; }
     n="$("${G[@]}" rev-list --count 'HEAD..@{u}')"
     [ "$n" -gt 0 ] && echo "$n"
     exit 0
@@ -5671,6 +5708,8 @@ Task: $tid")
     fi
     ;;
   doctor)
+    # exits 1 when any line is a fail, so a script can tell a broken setup from a sound one
+    DOCTOR_FAILS="$(mktemp)"; export DOCTOR_FAILS; rm -f "$DOCTOR_FAILS"; trap 'if [ -e "$DOCTOR_FAILS" ]; then rm -f "$DOCTOR_FAILS"; exit 1; fi' EXIT
     rt="$(idleflow_rt_name)"
     if [ "$rt" = none ]; then check_line fail runtime "no Python >= 3.8" "install Python 3.8 or newer, or set IDLEFLOW_RUNTIME to one"; else check_line ok runtime "$rt"; fi
     # rt.sh passes over an IDLEFLOW_RUNTIME that is not a Python >= 3.8 (node, the runtime idleflow had

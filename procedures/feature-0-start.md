@@ -3,7 +3,7 @@
 ```
 bash "$RUN" migrate                  # moves files an older idleflow kept under .claude/; a no-op otherwise
 bash "$RUN" update-check             # one line when a newer idleflow is out, nothing otherwise
-bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current or offline
+bash "$RUN" behind                   # commits teammates pushed that this branch lacks; empty when current; says so when the fetch fails
 bash "$RUN" trim conventions --check # one line when the conventions file can be slimmed; nothing otherwise
 ```
 

@@ -2179,6 +2179,9 @@ check "dependencies read from the manifest" 'echo "$idx" | has -xF -- "- \`react
 check "runs read from both merge formats"   'echo "$idx" | has "run \`run-old\`, 1 task" && echo "$idx" | has "run \`run-new\`, 1 task"'
 ( cd "$f" && bash "$RUN" docs --check >/dev/null 2>&1 ); rc=$?
 check "a second docs run changes nothing"   '[ "$rc" = 0 ] && [ "$(cd "$f" && bash "$RUN" docs)" = "docs: generated blocks are up to date" ]'
+cp "$f/package.json" "$f/package.json.keep"; printf '{"scripts":{"test":"vitest `run`","lint":"eslint"}}' > "$f/package.json"
+( cd "$f" && bash "$RUN" docs --check >/dev/null 2>&1 ); rc=$?; mv "$f/package.json.keep" "$f/package.json"
+check "docs --check reads committed files only, never an uncommitted edit" '[ "$rc" = 0 ]'
 ( cd "$f" && git checkout -qb c && echo d > src/d.ts && git add -A && git commit -qm "d" && git checkout -q - && git merge -q --no-ff -m "Merge the d file" -m "Run: run-plain
 Task: T3" c && bash "$RUN" docs >/dev/null )
 check "runs are read from the Run trailer, whatever the subject" 'grep -q "run \`run-plain\`, 1 task" "$f/index.md" && grep -q "run \`run-old\`, 1 task" "$f/index.md"'
@@ -3160,6 +3163,22 @@ check "budget-check fails a budget the measure breaks, either way, and passes on
 check "budget-check lists a budget the benchmark does not measure yet without failing it, and fails a measure in another unit" '[ "$bcr3" = 0 ] && echo "$bc3" | has -x "unmeasured: BUD-3" && [ "$bcr4" = 1 ] && echo "$bc4" | has -x "unit mismatch: BUD-1 measured in s, limit in ms"'
 check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REPO_COMMANDS=\"\(.*\)\"$/\1/p" "$RUN") " in *" bench "*) true;; *) false;; esac'
 (cd "$sy" && bash "$RUN" finish "done" >/dev/null 2>&1)
+
+echo "--- repo checks: snapshot keeps the human's changes and the project's own docs, team merge rules, behind, doctor"
+rq="$(mktemp -d)"; rq="$(cd "$rq" && pwd)"
+( cd "$rq" && git init -q && git checkout -q -b main && printf 'one\n' > README.md && mkdir -p docs/research && printf 'ours\n' > docs/research/own.md && printf '# Progress\n' > progress.md && git add -A && commit -m init )
+printf 'wip\n' >> "$rq/README.md"; printf 'draft\n' > "$rq/docs/research/draft.md"
+(cd "$rq" && bash "$RUN" new repo-checks >/dev/null 2>&1 && bash "$RUN" purpose set team >/dev/null 2>&1)
+mkdir -p "$rq/.idleflow"; printf 'mode: repo\n' > "$rq/.idleflow/conventions.md"; printf '# Lessons\n' > "$rq/.idleflow/lessons.md"
+rsn="$(cd "$rq" && bash "$RUN" snapshot 2>&1)"; rhead="$(git -C "$rq" show --name-only --format= HEAD)"
+check "snapshot leaves out a file the human changed before the run, says so, and commits idleflow's" 'echo "$rsn" | has "README.md had changes of yours before this run" && ! echo "$rhead" | has -x README.md && ! git -C "$rq" diff --quiet HEAD -- README.md && echo "$rhead" | has -x .idleflow/conventions.md'
+check "the project's own docs/research and progress.md never become idleflow's" '[ "$(cd "$rq" && bash "$RUN" path --relative research)" = "idleflow-docs/research" ] && ! echo "$rhead" | has "docs/research" && ! echo "$rhead" | has -x progress.md'
+check "under purpose team the union merge rule is committed, so every clone has it" 'echo "$rhead" | has -x .gitattributes && grep -qxF ".idleflow/lessons.md merge=union" "$rq/.gitattributes"'
+git -C "$rq" remote add origin "$rq/no-such-remote"; git -C "$rq" update-ref refs/remotes/origin/main HEAD; git -C "$rq" branch -q -u origin/main 2>/dev/null
+rbh="$(cd "$rq" && bash "$RUN" behind 2>&1)"
+check "behind says so when the fetch fails, instead of reading as up to date" 'echo "$rbh" | has "^behind: the fetch failed"'
+rdz="$(mktemp -d)"; ( cd "$rdz" && git init -q ); rdo="$(cd "$rdz" && bash "$RUN" doctor 2>&1)"; rdc=$?
+check "doctor exits 1 when a line is a fail" '[ "$rdc" = 1 ] && echo "$rdo" | has "^fail "'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

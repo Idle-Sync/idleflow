@@ -1,7 +1,7 @@
 ---
 name: session-start
-description: "Start a session in an idleflow repo: read where the last sessions left off, fix stale project docs and read the conventions. Use before the first task."
-allowed-tools: Bash, Read, Edit, Grep, Glob
+description: "Start a session in an idleflow repo: read where the last sessions left off and the conventions. Use before the first task."
+allowed-tools: Bash, Read, Grep, Glob
 ---
 
 # Session start
@@ -11,7 +11,6 @@ RUN="<plugin root>/scripts/run.sh"   # the plugin root is two folders above this
 ```
 
 1. **Where the last sessions left off.** Read the progress file (`bash "$RUN" path progress`), then the newest two notes by name in the sessions folder (`bash "$RUN" path sessions`). Start from what they say is next, not from the code.
-2. **Ground the docs.** Check every claim in the index (`bash "$RUN" path index`), the PRD (`bash "$RUN" path prd`), the progress file, `README.md`, `CLAUDE.md` and the Markdown under the docs folder (`bash "$RUN" path docs`) against the code on disk: a path that no longer exists, a command that no longer runs, a feature that is not there or works differently, a next step that already landed. Fix each stale sentence to match the code, never the reverse; change nothing else. In `CLAUDE.md`, fix only a path, command or number the code contradicts; its rules and markers change only when a human changes them. Commit the fixes alone (`docs: ground stale claims`, in the commit format `bash "$RUN" commit-style` prints). With nothing stale, say so in one line.
-3. **The repo's rules.** Read `.idleflow/conventions.md`: code style, readability mode and stack decisions.
+2. **The repo's rules.** Read `.idleflow/conventions.md`: code style, readability mode and stack decisions.
 
-Then take up the task. Say in a few lines where the work stands and what you will do first.
+It changes nothing: the doc-keeper grounds the docs at the start of every run. Then take up the task. Say in a few lines where the work stands and what you will do first.
