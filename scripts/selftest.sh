@@ -2927,7 +2927,9 @@ check "space from a linked worktree still lists the main checkout" 'echo "$spw" 
 
 echo "--- trim: what agents read, measured and kept over time"
 tr0="$SUITE_ROOT-tmp/trim repo"; mkdir -p "$tr0/src" "$tr0/sub" && (
-  cd "$tr0" && git init -q && printf 'one two three four\n' > CLAUDE.md && printf 'five six\n' > sub/CLAUDE.md && printf 'a\nb\nc\n' > src/a.py && printf 'x\n' > top.txt &&
+  # git writes files back with LF on every platform, so a restored file compares byte for byte with
+  # its copy (Windows' core.autocrlf=true would write CRLF and fail the comparison, not the slim)
+  cd "$tr0" && git init -q && git config core.autocrlf false && printf 'one two three four\n' > CLAUDE.md && printf 'five six\n' > sub/CLAUDE.md && printf 'a\nb\nc\n' > src/a.py && printf 'x\n' > top.txt &&
   git add -A && commit -q -m base
 )
 tm="$(cd "$tr0" && bash "$RUN" trim measure 2>&1)"; tmrc=$?
