@@ -220,6 +220,13 @@ mkdir -p "$wt/pages" && touch "$wt/pages/[slug].astro" "$wt/pages/s.astro" "$wt/
 git -C "$wt" add pages other.txt && git -C "$wt" -c user.name=t -c user.email=t@t commit -qm "T1: pages"
 touch "$wt/setup-output.txt"
 check "unowned lists only what the task may not change" '[ "$(bash "$RUN" unowned T1 | paste -sd, -)" = "other.txt,pages/s.astro" ]'
+# every file a task adds is listed under new_files: with its job, or the review has to judge it
+pkeep=""; if [ -f .idleflow/runs/active/plan.md ]; then pkeep="$scratch/plan-keep.md"; cp .idleflow/runs/active/plan.md "$pkeep"; fi
+printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - pages/**' 'new_files:' '  - `pages/[slug].astro` — the post page — searched: pages/ → no page per post' 'acceptance:' '  - A1: ok → verify: true' > .idleflow/runs/active/plan.md
+nf="$(bash "$RUN" new-files T1 2>&1)"; nfrc=$?
+if [ -n "$pkeep" ]; then mv "$pkeep" .idleflow/runs/active/plan.md; else rm -f .idleflow/runs/active/plan.md; fi
+check "new-files names each file the task adds, listed with its plan line or unlisted" '[ "$nfrc" = 0 ] && [ "$(printf "%s\n" "$nf" | LC_ALL=C sort | paste -sd"|" -)" = "other.txt — unlisted|pages/[slug].astro — listed — the post page — searched: pages/ → no page per post|pages/s.astro — unlisted" ]'
+check "new-files fails on a task with no worktree" '! bash "$RUN" new-files T9 >/dev/null 2>&1'
 git -C "$wt" reset -q --hard HEAD~1 && rm -f "$wt/setup-output.txt"
 bash "$RUN" own T1 '["src/**","tests/**","docs/café.md","src/café.py"]'
 mkdir -p "$wt/docs" && echo x > "$wt/docs/café.md" && echo y > "$wt/src/café.py" && ( cd "$wt" && git add docs/café.md src/café.py && commit -m "T1: café" )
@@ -1486,6 +1493,10 @@ vrel="$(bash "$RUN" path --relative vocabulary)"; printf '%s\n' '## Tasks' '### 
 check "plan-check treats the vocabulary file as protected" '! bash "$RUN" plan-check > "$scratch/pcv.txt" 2>&1 && grep -qx "plan-check: T1 owns the protected $vrel; protected files belong to no task" "$scratch/pcv.txt"'
 printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' '  - .gitignore' 'entry_points:' '  - src/a/x.py: run' 'acceptance:' '  - A1: `src/a/x.py` and .gitignore → verify: true' > .idleflow/runs/active/plan.md
 check "plan-check passes a plan whose tasks own what they name" '[ "$(bash "$RUN" plan-check)" = "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file" ]'
+trk="$(git ls-files | head -1)"
+printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' "  - $trk" 'new_files:' '  - src/a/new.py — parses the feed — searched: src/ → nothing parses a feed' '  - src/a/bare.py' '  - src/b/other.py — writes the log — searched: src/ → no logger' "  - $trk — a second copy — searched: here → nothing" 'acceptance:' '  - A1: it parses → verify: true' > .idleflow/runs/active/plan.md
+bash "$RUN" plan-check > "$scratch/pcn.txt" 2>&1; rc=$?
+check "plan-check names a new file with no job or search, one the task does not own, and one that exists already" '[ "$rc" = 1 ] && grep -qF "plan-check: T1 lists the new file src/a/bare.py without its job and the search for an existing file" "$scratch/pcn.txt" && grep -qF "plan-check: T1 does not own src/b/other.py, which its new_files: names" "$scratch/pcn.txt" && grep -qF "plan-check: T1 lists $trk under new_files:, but it already exists" "$scratch/pcn.txt" && ! grep -q "src/a/new.py" "$scratch/pcn.txt"'
 # a file git ignores is in no worktree and no merge: a task may not change it, but a criterion may name
 # a build output the task's commands write
 echo "local-notes.md" >> "$(git rev-parse --git-path info/exclude)"; echo "dist/" >> "$(git rev-parse --git-path info/exclude)"
