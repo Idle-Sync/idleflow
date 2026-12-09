@@ -113,4 +113,4 @@ unfixed: <none | Fix mode only, one line each: <finding id> — <why it needs a 
 notes_for_reviewer: <anything non-obvious, max 5 lines>
 ```
 
-If this plugin lacked something you needed, append one line (`>>`, never overwrite) to `<repo>/.idleflow/runs/active/gaps.md` (the repo path is in `.idleflow-run/repo`; the guard allows that path): `plugin_gap: implementer <task-id> — <what> — <why>`. Do not work around it silently.
+If this plugin lacked something you needed, append one line (`>>`, never overwrite) to `<repo>/.idleflow/runs/active/gaps.md` (the repo path is in `.idleflow-run/repo`; the guard refuses an Edit or Write there, so append with Bash): `plugin_gap: implementer <task-id> — <what> — <why>`. Do not work around it silently.

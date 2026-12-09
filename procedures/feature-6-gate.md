@@ -4,7 +4,7 @@ For each done task: `bash "$RUN" gate <task-id> [limit]` → JSON (pass the gree
 
 - `ok` → the vocabulary check below, then review. Under `asking: pair`, the task's checkpoint comes first.
 - `audit` or `split` → `bash "$RUN" inc gate_trips`; spawn `idleflow:diff-auditor` with the task's plan extract, the gate JSON, the worktree path and the task's base sha. Then:
-  - `accept` → the vocabulary check below, then review.
+  - `accept` → `bash "$RUN" set tasks.<id>.gate_audit '"accept"'` (`merge` refuses an audit without it), then the vocabulary check below, then review.
   - `reject` → `bash "$RUN" set tasks.<id>.status '"building"'`, send the auditor's reason to the implementer as a retry (step 5's retry rule), re-gate.
   - `split` → `bash "$RUN" set tasks.<id>.status '"split"'`, `bash "$RUN" wt rm <task-id>` (the branch and its commits stay). Send the auditor's sub-tasks and globs, the issue path and the files the task changed (`git diff --no-renames --name-only <its base_sha> idleflow/<run id>/<task-id>`) to `idleflow:planner` for a one-task revision that replaces the task with a new group, numbered after the plan's highest task id; each sub-task has `from: <task-id>`. Re-read the plan, run **Scope change** (step 3, `procedures/feature-3-plan.md`) with `--by agent --split`, then register ownership before any `wt add` of the new group (`wt add` starts each sub-task with the split task's changes to the files it owns; exit 9 as step 5 says). Pass the `[idleflow] wt add:` line it prints on stderr to the implementer. The new group runs steps 5 to 8 after the rest of the current group is merged and before the plan's next group. Never edit the task list yourself.
 

@@ -43,6 +43,9 @@ import time
 import datetime
 
 WIN = os.name == "nt"
+# macOS file systems ignore case too, as Windows does: paths are compared case-folded there, so a
+# path written in another case is not a different file to the guards (norm lower-cases on Windows).
+FOLD = sys.platform == "darwin"
 
 
 def load(path):
@@ -58,6 +61,38 @@ def save(path, obj):
         json.dump(obj, f, indent=1, ensure_ascii=False)
         f.write("\n")
     os.replace(tmp, path)
+
+
+class locked:
+    """Holds <path>.lock, a folder (mkdir is atomic on every platform), while one read-modify-write of
+    the file runs, so parallel set and inc calls never lose a write. A write takes milliseconds, so a
+    lock older than 10 s was left by a process that died, and is taken over well before a waiter gives up."""
+    def __init__(self, path):
+        self.d = path + ".lock"
+
+    def __enter__(self):
+        t0 = time.time()
+        while True:
+            try:
+                os.mkdir(self.d)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.d) > 10:
+                        os.rmdir(self.d)
+                        continue
+                except OSError:
+                    pass
+                if time.time() - t0 > 20:
+                    sys.stderr.write("[idleflow] %s: another update has held it for 20 s\n" % self.d)
+                    sys.exit(1)
+                time.sleep(0.02)
+
+    def __exit__(self, *exc):
+        try:
+            os.rmdir(self.d)
+        except OSError:
+            pass
 
 
 def to_number(v):
@@ -106,34 +141,38 @@ def cmd_get(path, key):
 
 
 def cmd_set(path, key, val):
-    obj = load(path)
-    cur, last = walk(obj, key, True)
-    cur[last] = json.loads(val)
-    save(path, obj)
+    with locked(path):
+        obj = load(path)
+        cur, last = walk(obj, key, True)
+        cur[last] = json.loads(val)
+        save(path, obj)
 
 
 def cmd_inc(path, key, n="1"):
-    obj = load(path)
-    cur, last = walk(obj, key, True)
-    total = to_number(cur.get(last)) + to_number(n)
-    cur[last] = int(total) if float(total).is_integer() else total
-    save(path, obj)
+    with locked(path):
+        obj = load(path)
+        cur, last = walk(obj, key, True)
+        total = to_number(cur.get(last)) + to_number(n)
+        cur[last] = int(total) if float(total).is_integer() else total
+        save(path, obj)
     print(cur[last])
 
 
 def cmd_finish(path, status, log):
-    r = load(path)
-    r["status"] = status
-    r["finished"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    save(path, r)
+    with locked(path):
+        r = load(path)
+        r["status"] = status
+        r["finished"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        save(path, r)
     with open(log, "a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def cmd_own(path, tid, wt, globs):
-    o = load(path)
-    o.setdefault("tasks", {})[tid] = {"worktree": wt, "owns": json.loads(globs)}
-    save(path, o)
+    with locked(path):
+        o = load(path)
+        o.setdefault("tasks", {})[tid] = {"worktree": wt, "owns": json.loads(globs)}
+        save(path, o)
 
 
 # --- gate -------------------------------------------------------------------
@@ -236,10 +275,15 @@ def glob_regex(g):
     return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in g), re.S)
 
 
+def fold(p):
+    return p.lower() if FOLD else p
+
+
 def glob_match(rel, globs):
+    rel = fold(rel)
     for g in globs:
         g = g.replace("\\", "/")
-        if WIN:
+        if WIN or FOLD:
             g = g.lower()
         if glob_regex(g).fullmatch(rel):
             return True
@@ -274,6 +318,10 @@ def cmd_guard():
     # through run.sh, and a task that could rewrite ownership.json, run.json or a worktree
     # marker could grant itself globs, approve itself, or make this guard find no map.
     name = os.path.basename(path)
+    if "/.idleflow/runs/" in fold(path) and is_implementer(payload):
+        sys.stderr.write("[idleflow] BLOCKED: an implementer writes only inside its worktree; %s is the run's record "
+                         "(reviews, reports and state are written by the reviewers and the orchestrator).\n" % name)
+        sys.exit(2)
     if "/.idleflow/runs/" in path and name in ("ownership.json", "run.json", "gate.json"):
         sys.stderr.write("[idleflow] BLOCKED: %s is run state; use scripts/run.sh (set, own, inc) instead.\n" % name)
         sys.exit(2)
@@ -285,8 +333,8 @@ def cmd_guard():
         wt = norm(t.get("worktree", ""))
         if not wt:
             continue
-        if path == wt or path.startswith(wt + "/"):
-            rel = path[len(wt) + 1:] if path != wt else ""
+        if fold(path) == fold(wt) or fold(path).startswith(fold(wt) + "/"):
+            rel = path[len(wt) + 1:] if fold(path) != fold(wt) else ""
             owns = t.get("owns") or []
             implicit = [".idleflow-run/result.md"] + list(omap.get("shared") or [])
             if glob_match(rel, list(owns) + implicit):
@@ -303,8 +351,8 @@ def cmd_guard():
     # Not in a worktree. While tasks are building, the main checkout is off limits for code:
     # an implementer that forgot to cd would otherwise write where no reviewer looks.
     repo = norm(omap.get("repo", ""))
-    if repo and (path == repo or path.startswith(repo + "/")) and building(os.path.dirname(mp)):
-        rel = path[len(repo) + 1:] if path != repo else ""
+    if repo and (fold(path) == fold(repo) or fold(path).startswith(fold(repo) + "/")) and building(os.path.dirname(mp)):
+        rel = path[len(repo) + 1:] if fold(path) != fold(repo) else ""
         if not orchestrator_file(rel):
             sys.stderr.write(
                 "[idleflow] BLOCKED: %s is in the main checkout while tasks are building.\n"
@@ -999,6 +1047,21 @@ def kill_by_pattern(command):
     return "pattern" if refuse or (LISTER in seen and DYNAMIC_KILL in seen) else ""
 
 
+# The hook input names the subagent a tool call comes from (agent_type): the plugin's implementers,
+# under any prefix a customization gives them (idleflow:implementer, idleflow-implementer-hard).
+def is_implementer(payload):
+    return "implementer" in str(payload.get("agent_type") or "")
+
+
+# run.sh subcommands that approve, merge or change the run's state, called by any path to a run.sh (a
+# guard fails closed: a project's own run.sh with these words is refused too) or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a task
+# branch. A word that only mentions one (a commit message, a project's own run.sh) is not a call.
+ORCHESTRATOR_RUN = re.compile(
+    r"""((^|[\s/"'=;&|(])run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
+    r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
+    r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
+
+
 def cmd_killguard():
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -1012,6 +1075,10 @@ def cmd_killguard():
     places = [payload.get("cwd") or os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR") or ""]
     if all(not p or find_map(p) is None for p in places):
         sys.exit(0)
+    if isinstance(cmd, str) and is_implementer(payload) and ORCHESTRATOR_RUN.search(cmd):
+        sys.stderr.write("[idleflow] BLOCKED: approving, merging and changing the run's state are the "
+                         "orchestrator's; an implementer runs only exec, wait, stop and the commands its prompt names.\n")
+        sys.exit(2)
     why = kill_by_pattern(cmd) if isinstance(cmd, str) else ""
     if why == "complex":
         sys.stderr.write("[idleflow] BLOCKED: this command is too long or too deeply nested to check for "
