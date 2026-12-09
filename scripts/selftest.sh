@@ -300,6 +300,10 @@ check "a cd out of the run leaves the guard on for the run's session" '[ "$(kill
 kg_start=$(date +%s); kg_rc=$(kill_rc "$(printf "%099999d" 0 | tr 0 "(")"); kg_secs=$(( $(date +%s) - kg_start ))
 check "the kill guard gives up on a run of 99999 '(' within its time" "[ $kg_rc = 2 ] && [ $kg_secs -lt 8 ]"
 check "the kill guard is a Bash hook" 'grep -q "kill-guard.sh" "$HERE/../hooks/hooks.json" && idleflow_rt get "$HERE/../hooks/hooks.json" hooks.PreToolUse | has "\"matcher\":\"Bash\""'
+old_rc() { printf '%s' "$2" | IDLEFLOW_TEST_BASH_MAJOR=3 bash "$HERE/$1" >/dev/null 2>&1; echo $?; }
+check "on a bash older than 4 every hook script allows instead of blocking" '( for h in kill-guard attribution-guard ownership-guard context-hook route-classify; do [ "$(old_rc $h.sh "{}")" = 0 ] || exit 1; done ) && [ "$(old_rc kill-guard.sh "{\"cwd\":\"$(native "$wt")\",\"tool_input\":{\"command\":\"pkill -f vite\"}}")" = 0 ]'
+check "every script a hook runs marks itself a hook before it sources rt.sh" '( for h in $(grep -ho "scripts/[a-z-]*\.sh" "$HERE"/../hooks/hooks.json "$HERE"/../hooks/*.mjs | sort -u); do case "$h" in */rt.sh) continue;; esac; [ "$(grep -A2 -x "IDLEFLOW_HOOK=1" "$HERE/../$h" | grep -c "^source \"\$HERE/rt.sh\"")" = 1 ] || exit 1; done )'
+check "on a bash older than 4 run.sh stops with what to do" 'out="$(IDLEFLOW_TEST_BASH_MAJOR=3 bash "$RUN" conf 2>&1)"; [ $? = 2 ] && case "$out" in *"needs bash 4 or newer"*) true;; *) false;; esac'
 # unpinned_actions <workflows dir>: prints each uses: line that is not pinned; exit 2 when there is no workflow.
 # Pinned: a 40-hex commit, a docker image by sha256 digest, or a local ./ action (fixed by the checkout).
 unpinned_actions() {
@@ -2964,6 +2968,32 @@ put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"
 check "purpose set refuses an unknown purpose, and an unknown stored value reads as unset" '[ "$purc" = 2 ] && [ "$(cd "$pu" && bash "$RUN" purpose)" = unset ]'
+echo "--- system track: invariants and budgets a task names, and the budgets a benchmark keeps"
+sy="$SUITE_ROOT-tmp/system repo"; mkdir -p "$sy" && (
+  cd "$sy" && git init -q && mkdir -p .idleflow && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && printf 'x\n' > a.txt &&
+  git add -A && commit -q -m base
+)
+syp="$(cd "$sy" && bash "$RUN" path --relative system)"; check "the system docs live in the docs folder, project docs on or not" '[ "$syp" = idleflow-docs/system ]'
+( cd "$sy" && mkdir -p idleflow-docs/system &&
+  printf '%s\n' '# Invariants' '## INV-1: nothing is overwritten' 'test: none yet' '## INV-2: one writer per shard' > idleflow-docs/system/invariants.md &&
+  printf '%s\n' '# Budgets' '## BUD-1: point read latency' 'limit: <= 5 ms' '## Notes' 'limit: <= 1 ms' '## BUD-2: write throughput' 'limit: >= 1000 ops/s' '## BUD-3: memory per shard' 'limit: <= 64 MB' > idleflow-docs/system/budgets.md &&
+  git add -A && commit -q -m "system docs" && bash "$RUN" new sys >/dev/null 2>&1 &&
+  printf '%s\n' '## Tasks' '### T1: one' 'owns: [a/**]' 'invariants: [INV-1, INV-9]' 'budgets: none' '### T2: two' 'owns: [b/**]' 'budgets: [BUD-1, bud-2]' '### T3: three' 'owns: [c/**]' 'invariants: none' 'budgets: [BUD-2]' > .idleflow/runs/active/plan.md )
+sapp="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
+( cd "$sy" && sed -i.bak 's/^track: app$/track: system/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak )
+ssys="$(cd "$sy" && bash "$RUN" plan-check 2>&1)"
+check "an app project's plan is never asked for invariants or budgets" '! echo "$sapp" | has "invariants\|budgets"'
+check "under track: system, plan-check names a missing field, an unknown id and a malformed one, and passes a task that names known ones" 'echo "$ssys" | has -F "plan-check: T1'"'"'s invariants: names INV-9, which idleflow-docs/system/invariants.md has no ## INV-9: heading for" && echo "$ssys" | has -F "plan-check: T2 has no invariants: line" && echo "$ssys" | has -F "plan-check: T2'"'"'s budgets: names '"'"'bud-2'"'"', which is not BUD-<n>" && ! echo "$ssys" | has "T1.s invariants: names INV-1\|T3.s \|T1 has no budgets"'
+printf '%s\n' '  BUD-1 4.2 ms' 'BUD-2 900 ops/s' 'noise line' 'BUD-9 1,000 ms' 'BUD-2x 5 ms' > "$sy/bench1.out"
+bc1="$(cd "$sy" && bash "$RUN" budget-check bench1.out 2>&1)"; bcr1=$?
+bc2="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 2>&1)"; bcr2=$?
+bc3="$(cd "$sy" && bash "$RUN" budget-check bench1.out BUD-1 BUD-3 2>&1)"; bcr3=$?
+printf '%s\n' 'BUD-1 6 s' > "$sy/bench2.out"
+bc4="$(cd "$sy" && bash "$RUN" budget-check bench2.out BUD-1 2>&1)"; bcr4=$?
+check "budget-check fails a budget the measure breaks, either way, and passes one it keeps" '[ "$bcr1" = 1 ] && echo "$bc1" | has -x "over budget: BUD-2 900 ops/s (limit >= 1000 ops/s)" && echo "$bc1" | has -x "within budget: BUD-1 4.2 ms (limit <= 5 ms)" && echo "$bc1" | has -x "unmeasured: BUD-3" && echo "$bc1" | has "^unreadable: BUD-9 1,000 ms" && echo "$bc1" | has "^unreadable: BUD-2x 5 ms" && [ "$bcr2" = 0 ] && ! echo "$bc2" | has "budget: BUD-2 "'
+check "budget-check lists a budget the benchmark does not measure yet without failing it, and fails a measure in another unit" '[ "$bcr3" = 0 ] && echo "$bc3" | has -x "unmeasured: BUD-3" && [ "$bcr4" = 1 ] && echo "$bc4" | has -x "unit mismatch: BUD-1 measured in s, limit in ms"'
+check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REPO_COMMANDS=\"\(.*\)\"$/\1/p" "$RUN") " in *" bench "*) true;; *) false;; esac'
+(cd "$sy" && bash "$RUN" finish "done" >/dev/null 2>&1)
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi

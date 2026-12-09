@@ -1,10 +1,10 @@
-# idleflow's own checks, on every pull request to main, every push to main, and nightly on main
-# (a break that only shows once several merges combine is caught within a day).
+# idleflow's own checks, on every pull request (a stacked one, whose base is another branch, too),
+# every push to main, and nightly on main (a break that only shows once several merges combine is
+# caught within a day).
 name: checks
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   schedule:
@@ -68,24 +68,6 @@ jobs:
           bash --version | head -1
           bash scripts/selftest.sh
 
-  selftest-bash32:
-    # macOS ships bash 3.2 as /bin/bash; the scripts must parse and run there too
-    name: selftest (bash 3.2, ${{ matrix.runtime }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: [python, node]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: scripts/selftest.sh under bash 3.2
-        env:
-          IDLEFLOW_RUNTIME: ${{ matrix.runtime }}
-        run: |
-          docker run --rm -v "$PWD":/w -w /w -e IDLEFLOW_RUNTIME bash:3.2@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719 sh -c \
-            'apk add --no-cache -q git python3 nodejs coreutils findutils grep sed gawk procps util-linux diffutils && git config --global --add safe.directory /w && bash --version | head -1 && bash scripts/selftest.sh'
-
   validate:
     name: plugin validate
     runs-on: ubuntu-latest
@@ -121,7 +103,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           shellcheck --version | head -2
-          # a pull request is checked out as its merge into main: the first parent is the main it merges into.
+          # a pull request is checked out as its merge into its base: the first parent is the base it merges into.
           # A push compares with what main was before it, or with the parent when that is unknown.
           BASE="$(git rev-parse HEAD~1)"
           if [ "$EVENT" = push ] && git rev-parse -q --verify "$BEFORE^{commit}" >/dev/null; then BASE="$BEFORE"; fi

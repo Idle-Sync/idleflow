@@ -15,6 +15,7 @@ issue: <link or one-line reference>
 **Decisions taken for you:** <each default the plan uses for an open question, each red-team point the plan adjudicated, and each point deferred to the human, with what the plan does until it is answered>
 
 **Risks:** <each risk, and how the plan handles it>
+**Invariants and budgets:** <track: system only: each invariant and budget the tasks name, by id with its rule or measure in plain words, and the change that touches it; `none` when no task names one>
 
 **Size and time:** <the estimated lines and minutes for the whole plan, the number of groups, and whether any work waits on outside evidence such as a CI job or a deploy>
 
@@ -52,6 +53,8 @@ api: true | false             # changes a surface other programs or developers c
 cause: none                   # for a bug: source <file>:<function> | with <task-id> | symptom — <why the source cannot be fixed>
 from: none                    # for a sub-task of a split: the split task's id (T<n>)
 uses: none                    # or [<name>, ...]: shared resources its commands use (the gate's included), from conventions' shared_resources or ## Shared resources
+invariants: none              # track: system only: none or [INV-<n>, ...], the invariants this task's change could break (headings in the system invariants.md)
+budgets: none                 # track: system only: none or [BUD-<n>, ...], the budgets this task's change could move (headings in the system budgets.md)
 estimate_lines: <N>           # hand-written code lines, added+deleted
 estimate_minutes: <N>         # from the time log's rows for similar tasks; say so in notes when there are none
 owns:                         # globs; no overlap with other tasks in the same group

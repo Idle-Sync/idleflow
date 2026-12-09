@@ -8,8 +8,17 @@
 # Exit 0 -> nothing new. Exit 1 -> new findings: each kind with how many more HEAD has, and the
 # lines of each kind the base has none of.
 # Exit 2 -> bad usage, or shellcheck is missing or cannot check a file.
+#
+# It runs in CI only (CI=true, which GitHub Actions sets). On run.sh shellcheck can take half an
+# hour and over a gigabyte of memory, enough to freeze a small machine, so a local run, from a
+# checklist or out of habit, says so and exits 0 without checking. SHELLCHECK_LOCAL=1 runs it anyway
+# on a machine with the memory to spare.
 
 set -euo pipefail
+if [ "${CI:-}" != true ] && [ "${SHELLCHECK_LOCAL:-}" != 1 ]; then
+  echo "shellcheck-new: skipped, shellcheck runs in CI on every pull request (SHELLCHECK_LOCAL=1 runs it here)"
+  exit 0
+fi
 base="${1:?usage: shellcheck-new.sh <base-ref>}"
 command -v shellcheck >/dev/null || { echo "shellcheck-new: shellcheck is not installed" >&2; exit 2; }
 git rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "shellcheck-new: '$base' is not a commit" >&2; exit 2; }
