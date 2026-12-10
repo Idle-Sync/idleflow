@@ -85,12 +85,13 @@ echo "runtime: $(idleflow_rt_name)"
 # Everything the suite makes is inside one folder mktemp made, private to this OS user: the repo, the
 # folders named after it (its worktrees, links, copies and backups) and, through TMPDIR, every later
 # mktemp. Nothing is made at a name in the shared temp folder another user could guess and create first.
-sp="$(mktemp -d)" && sp="$(cd "$sp" && pwd)" || { echo "selftest: cannot make a private temp folder" >&2; exit 1; }
+if ! sp="$(mktemp -d)" || ! sp="$(cd "$sp" && pwd)"; then echo "selftest: cannot make a private temp folder" >&2; exit 1; fi
 readonly SUITE_PARENT="$sp"
 cleanup() { cd / ; rm -rf "$SUITE_PARENT" 2>/dev/null || true; }
 trap cleanup EXIT
-[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && mkdir "$SUITE_PARENT/repo" "$SUITE_PARENT/tmp" \
-  || { echo "selftest: cannot make a private temp folder" >&2; exit 1; }
+if [ ! -O "$SUITE_PARENT" ] || [ -L "$SUITE_PARENT" ] || ! mkdir "$SUITE_PARENT/repo" "$SUITE_PARENT/tmp"; then
+  echo "selftest: cannot make a private temp folder" >&2; exit 1
+fi
 export TMPDIR="$SUITE_PARENT/tmp"
 d="$SUITE_PARENT/repo"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
