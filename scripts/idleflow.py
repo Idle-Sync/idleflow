@@ -33,6 +33,9 @@ Subcommands:
   contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
   conventionsslim <template> <past-lines> <conventions.md> [write]  the conventions file rebuilt on the current template
+  getmany <file> <key>...                one line per key, empty when missing (values without line breaks)
+  setmany <file> <key> <json> [...]       several sets under one lock and one write
+  runid <run.json> <plugin.json>         the active run's id, warning on stderr when it started on another version
   conventionslines <file>                 a hash per line, for templates/conventions-past-lines.txt
   lessonsindex <lessons.md> [check|write]  the lessons file's index of scopes: exit 1 when out of step, or rewrite it
 """
@@ -139,6 +142,56 @@ def cmd_get(path, key):
         sys.exit(1)
     v = cur[last]
     print(v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False))
+
+
+def cmd_getmany(path, *keys):
+    """One line per key, as `get` prints it, empty when the key is missing: several reads in one
+    process. For values that hold no line break."""
+    obj = load(path)
+    for key in keys:
+        cur, last = walk(obj, key, False)
+        if cur is None or last not in cur:
+            print("")
+            continue
+        v = cur[last]
+        print(v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False))
+
+
+def cmd_setmany(path, *pairs):
+    """set for each <key> <json value> pair, under one lock and one write."""
+    if len(pairs) % 2:
+        sys.stderr.write("setmany: a key without its value\n")
+        sys.exit(2)
+    vals = [(pairs[i], json.loads(pairs[i + 1])) for i in range(0, len(pairs), 2)]
+    with locked(path):
+        obj = load(path)
+        for key, val in vals:
+            cur, last = walk(obj, key, True)
+            cur[last] = val
+        save(path, obj)
+
+
+def cmd_runid(run_json, plugin_json):
+    """The active run's id, with the warning when the run started on another idleflow version: what
+    `get id`, `get plugin_version` and the plugin's version gave in three processes."""
+    obj = load(run_json)
+    rid = obj.get("id") if isinstance(obj, dict) else None
+    if rid is None or rid == "":
+        sys.exit(1)
+    if not isinstance(rid, str):
+        rid = json.dumps(rid, separators=(",", ":"), ensure_ascii=False)
+    def text(v):
+        return v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False)
+    started = text(obj["plugin_version"]) if "plugin_version" in obj else "unknown"
+    try:
+        now = load(plugin_json)
+        now = text(now["version"]) if isinstance(now, dict) and "version" in now else "unknown"
+    except Exception:
+        now = "unknown"
+    if started != "unknown" and started != now:
+        sys.stderr.write("WARNING: run %s started on idleflow %s but this is idleflow %s; agents and scripts may "
+                         "disagree. Finish the run, then restart Claude Code.\n" % (rid, started, now))
+    print(rid)
 
 
 def cmd_set(path, key, val):
@@ -1060,7 +1113,7 @@ def is_implementer(payload):
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
     r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
-    r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
+    r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
 
@@ -2639,7 +2692,7 @@ def main(argv):
         sys.exit(1)
     cmd, args = argv[0], argv[1:]
     table = {
-        "get": cmd_get, "set": cmd_set, "inc": cmd_inc, "finish": cmd_finish,
+        "get": cmd_get, "getmany": cmd_getmany, "runid": cmd_runid, "set": cmd_set, "setmany": cmd_setmany, "inc": cmd_inc, "finish": cmd_finish,
         "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,

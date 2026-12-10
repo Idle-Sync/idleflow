@@ -32,7 +32,9 @@ if [ "${IDLEFLOW_TEST_BASH_MAJOR:-${BASH_VERSINFO[0]:-0}}" -lt 4 ]; then
   exit 2
 fi
 
-_IDLEFLOW_RT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# the folder this file is in, without starting dirname (a process start is slow under Git Bash)
+_idleflow_d="${BASH_SOURCE[0]}"; case "$_idleflow_d" in */*) _idleflow_d="${_idleflow_d%/*}";; *) _idleflow_d=.;; esac
+_IDLEFLOW_RT_DIR="$(cd "${_idleflow_d:-/}" && pwd)"
 
 _idleflow_py_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' </dev/null >/dev/null 2>&1; }
 
