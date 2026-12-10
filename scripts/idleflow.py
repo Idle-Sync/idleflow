@@ -2418,12 +2418,14 @@ def cmd_conventionslines(path):
 LESSON_LINE = re.compile(r"^- \[[^\]]*\] ")
 LESSON_SEEN = re.compile(r"\s*\(seen ([0-9]+)x\)\s*$")
 LESSONS_INDEX = ("<!-- lessons index -->", "<!-- lessons index end -->")
+# a line the index writes: its summary, a scope or one of its lessons; never a lesson line
+INDEX_LINE = re.compile(r"^(\d+ lessons?\. .*|No lessons yet\.|- (?!\[).*|  - .*)$")
 
 
 def lessons_marks(lines):
     """The index markers outside fenced blocks: (start, end) line indexes of the first start marker
-    with an end marker after it, or None, and the indexes of every other marker line, with the lines
-    between a further pair, which a write removes."""
+    with an end marker after it, or None, and the indexes a write removes: every other marker line,
+    and the index lines between a further pair. Any other line there, a lesson above all, stays."""
     fence, marks = False, []
     for i, line in enumerate(lines):
         s = line.strip()
@@ -2439,7 +2441,7 @@ def lessons_marks(lines):
             if block is None:
                 block = (i, j)
             else:
-                stray += range(i, j + 1)
+                stray += [i, j] + [x for x in range(i + 1, j) if INDEX_LINE.match(lines[x].strip("\r"))]
             k += 2
         else:
             stray.append(i)
@@ -2447,13 +2449,11 @@ def lessons_marks(lines):
     return block, stray
 
 
-def lessons_parse(lines, block):
+def lessons_parse(lines):
     """(line number, scope items, text, seen) for each lesson line, as run.sh's lookup reads them:
-    outside fenced blocks and the index, the scope up to the first `) `."""
+    outside fenced blocks, the scope up to the first `) `. No index line is a lesson line."""
     out, fence = [], False
     for n, line in enumerate(lines, 1):
-        if block and block[0] < n <= block[1] + 1:
-            continue
         s = line.strip()
         if s.startswith("```") or s.startswith("~~~"):
             fence = not fence
@@ -2508,11 +2508,16 @@ def cmd_lessonsindex(path, mode="check"):
     cr = "\r" if raw.count("\r\n") * 2 > raw.count("\n") else ""
     text = [l[:-1] if l.endswith("\r") else l for l in lines]
     block, stray = lessons_marks(text)
-    lessons = lessons_parse(text, block)
+    lessons = lessons_parse(text)
     new_block = [l + cr for l in lessons_index(lessons)]
     keep = [i for i in range(len(lines)) if i not in set(stray)]
     if block:
-        new = [lines[i] for i in keep if i < block[0]] + new_block + [lines[i] for i in keep if i > block[1]]
+        # a line inside the index that the index did not write, a lesson a merge put there above
+        # all, is kept, below the new index
+        inside = [lines[i] for i in keep if block[0] < i < block[1]
+                  and text[i].strip() and not INDEX_LINE.match(text[i].strip())]
+        new = ([lines[i] for i in keep if i < block[0]] + new_block + inside
+               + [lines[i] for i in keep if i > block[1]])
     else:
         if mode == "check" and not lessons and not stray:
             return
