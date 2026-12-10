@@ -4789,9 +4789,10 @@ Task: $tid")
     # The records idleflow copied from its templates before this script was renamed name it as
     # `run.sh <one of the commands they named>`; only that form is rewritten, so a project's own
     # run.sh stays.
+    # shellcheck disable=SC2016  # literal backticks in the pattern
     old_name='`run\.sh (approve|commit-style|context|docs|exec|history|layout|lessons|path|preview|vocab)([ `])'
     for f in "$(index_rel)" "$(lessons_rel)" "$(vocabulary_rel)" "${CONVENTIONS#"$REPO"/}"; do
-      [ -f "$f" ] && grep -Eq "$old_name" "$f" || continue
+      if [ ! -f "$f" ] || ! grep -Eq "$old_name" "$f"; then continue; fi
       if [ "$mode" = --check ]; then
         case " ${stale[*]-} " in *" $f "*) ;; *) stale+=("$f");; esac; continue
       fi
