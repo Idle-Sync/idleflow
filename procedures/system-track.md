@@ -1,6 +1,6 @@
 # System track
 
-Read by `/idleflow:init` and `/idleflow:setup` once `track: system` is written, and by `procedures/repo-setup.md` R3 for the CI pieces. `RUN` is `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"`. Under `track: app` nothing here applies.
+Read by `/idleflow:init` and `/idleflow:setup` once `track: system` is written, and by `procedures/repo-setup.md` R3 for the CI pieces. `RUN` is `"${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"`. Under `track: app` nothing here applies.
 
 ## S1. The six docs
 

@@ -9,7 +9,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (plain language, `languag
 You report; you change nothing. State only what a file or a git command you ran this turn shows; when a source is missing, say which and skip that part.
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Record paths: for `prd.md`, `progress.md`, `index.md`, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|sessions|lessons|time-log` prints.

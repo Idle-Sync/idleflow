@@ -10,7 +10,7 @@ How you talk to the human (plain language, `language:`, `tone:` and `explain:` f
 You run the hunt and report. `idleflow:lifecycle-hunter` hunts in a worktree that is never merged; fixes go through an idleflow run this command starts. Spawn agents as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent <name>` first).
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 ## 1. The hunt's worktree
@@ -23,7 +23,7 @@ When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/pro
 
 ## 2. The hunt
 
-Spawn `idleflow:lifecycle-hunter` with: the worktree path `$WT`, `Run commands with: bash "<absolute path of run.sh>" exec HUNT -- <command>`, the repo's test command (under `gate_runs: once` in conventions, `Repo gate: <gate_quick from conventions>` when set; otherwise `Repo gate: <bash "$RUN" get gate>`, or `Repo gate: none` when that is empty), the scope (the human's argument, or `all`), `${CLAUDE_PLUGIN_ROOT}/procedures/lifecycle-hunt.md`, and two absolute paths in the main checkout: the output path `<repo root>/.idleflow/runs/active/lifecycle/report.md` and `Failing tests: <repo root>/.idleflow/runs/active/lifecycle/tests/`.
+Spawn `idleflow:lifecycle-hunter` with: the worktree path `$WT`, `Run commands with: bash "<absolute path of idleflow-run.sh>" exec HUNT -- <command>`, the repo's test command (under `gate_runs: once` in conventions, `Repo gate: <gate_quick from conventions>` when set; otherwise `Repo gate: <bash "$RUN" get gate>`, or `Repo gate: none` when that is empty), the scope (the human's argument, or `all`), `${CLAUDE_PLUGIN_ROOT}/procedures/lifecycle-hunt.md`, and two absolute paths in the main checkout: the output path `<repo root>/.idleflow/runs/active/lifecycle/report.md` and `Failing tests: <repo root>/.idleflow/runs/active/lifecycle/tests/`.
 
 After it replies, before removing anything: the report must exist (`test -s`), and the failing-tests folder too when its reply counts bugs. On a miss, re-spawn it once with the same prompt; on a second miss, tell the human the hunt wrote no report. Then `bash "$RUN" wt rm HUNT` and `git branch -D idleflow/<the run id>/HUNT` (probes are not kept). With no report, `bash "$RUN" finish needs-human` and stop.
 

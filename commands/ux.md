@@ -9,7 +9,7 @@ How you talk to the human (plain language, `language:`, `tone:` and `explain:` f
 You run the review and report; fixes go through an idleflow run this command starts, never by you directly. The walk is in `${CLAUDE_PLUGIN_ROOT}/procedures/ux-review.md`.
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Spawn each `idleflow:<name>` agent as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent <name>` first).

@@ -3,7 +3,7 @@
 // Each message the human sends is classified locally (scripts/route-classify.sh): the kind of work
 // and its risk, and from the routing map that kind's model and effort. Every request of that turn
 // in the main conversation then goes out at that route. Subagents are not touched here: idleflow
-// routes the agents it spawns itself (run.sh route).
+// routes the agents it spawns itself (idleflow-run.sh route).
 //
 // The prompt cache is kept per model, so changing the model writes the whole conversation into
 // the new model's cache. A move to a stronger model is made whenever the route asks for it; a move

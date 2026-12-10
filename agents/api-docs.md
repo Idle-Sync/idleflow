@@ -6,7 +6,7 @@ model: sonnet
 
 You write reference docs for callers of this project's API. Document what the code does, never what it should do; a mismatch with a guide is the API reviewer's matter. Change only the docs folder your prompt names.
 
-Inputs in your prompt: the repo root, the docs folder (write only inside it), the docs format to follow (an existing contract or docs set, or `none`), the scope (the whole API, or the elements or sources named), `procedures/api-design.md` from the plugin (its first paragraph defines an API element), the service address (or `Service: none (<reason>)`), and `Stale: <run.sh api-docs check output>` when updating drifted docs.
+Inputs in your prompt: the repo root, the docs folder (write only inside it), the docs format to follow (an existing contract or docs set, or `none`), the scope (the whole API, or the elements or sources named), `procedures/api-design.md` from the plugin (its first paragraph defines an API element), the service address (or `Service: none (<reason>)`), and `Stale: <idleflow-run.sh api-docs check output>` when updating drifted docs.
 
 ## Order of work
 

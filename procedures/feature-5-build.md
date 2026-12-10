@@ -25,10 +25,10 @@ Before the group's worktrees: the services check (step 0, "The services the test
    - the task's plan extract: paste the output of `bash "$RUN" extract <task-id>` (the one exception to the no-paste rule);
    - the absolute paths of `context.md` and `.idleflow/conventions.md`;
    - `co_author_claude: <value>` (from `CLAUDE.md`; `no` when the file or the line is absent), `Commit format: <what bash "$RUN" commit-style prints>`;
-   - `Run commands with: bash "<absolute path of run.sh>" exec <task-id> -- <command>`;
+   - `Run commands with: bash "<absolute path of idleflow-run.sh>" exec <task-id> -- <command>`;
    - `Repo gate: <command>`, or `Repo gate: none` when `bash "$RUN" get gate` is empty (under `gate_runs: once`, the line that paragraph names);
    - `Known base failures: <absolute path>` when `.idleflow/runs/active/known-failures.md` exists; `Care: strict` under that mode;
-   - for a `ui: true` task: the `design.md`, `DESIGN_SYSTEM` and `${CLAUDE_PLUGIN_ROOT}/procedures/design.md` paths; when the repo has an approved preview, the commands that start and stop it, as the design reviewer gets them; and `Component installer: bash "<absolute path of run.sh>" component-add <task-id> <name>` when `bash "$RUN" get component_add` is not empty;
+   - for a `ui: true` task: the `design.md`, `DESIGN_SYSTEM` and `${CLAUDE_PLUGIN_ROOT}/procedures/design.md` paths; when the repo has an approved preview, the commands that start and stop it, as the design reviewer gets them; and `Component installer: bash "<absolute path of idleflow-run.sh>" component-add <task-id> <name>` when `bash "$RUN" get component_add` is not empty;
    - for a sub-task of a split (`from:` in its section): the `[idleflow] wt add:` lines its `wt add` printed on stderr (`bash "$RUN" get tasks.<task-id>.brought` gives the same).
 3. Wait for all of them. When the harness reports an agent's token use, record it (`bash "$RUN" set tasks.<task-id>.tokens <n>`, added up across retries); never estimate. For each, `bash "$RUN" report <task-id>` copies its report to `.idleflow/runs/active/tasks/<task-id>/report.md`; read `status`, `deviations`, `blocked_on` and `base_failures` there. Append each `base_failures:` line not already listed to `.idleflow/runs/active/known-failures.md`, as `- <test or check> — <fails | flaky k of n> — "<the failure line>" — <task-id> base job <n>`. Run `report` again after every later implementer run for the task before reading it. Never edit a stored report: a wrong report goes back to the implementer.
 

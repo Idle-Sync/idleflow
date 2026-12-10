@@ -9,7 +9,7 @@ You propose; the human decides. Never install anything; never edit the repo. You
 
 ## Mode `scan`
 
-Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, the code-line count from `run.sh loc` (docs, lockfiles and generated files already excluded), and `Curated suggestions: <path>`.
+Inputs: repo root, the `greenfield` flag, the current `.idleflow/conventions.md` (skip anything already under "Stack decisions"), `LARGE_REPO_LOC`, the code-line count from `idleflow-run.sh loc` (docs, lockfiles and generated files already excluded), and `Curated suggestions: <path>`.
 
 At most 15 tool calls. Check presence; never read files in full.
 

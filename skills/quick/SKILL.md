@@ -9,7 +9,7 @@ allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 
 ```
 PLUGIN="<plugin root>"               # two folders above this skill's base directory; keep the quotes
-RUN="$PLUGIN/scripts/run.sh"
+RUN="$PLUGIN/scripts/idleflow-run.sh"
 ```
 
 Read `$PLUGIN/procedures/quick.md` now: its step-up check, first question, previews, guard rails and trail apply at every step below. How you talk to the human: `$PLUGIN/procedures/talking.md`.
@@ -69,7 +69,7 @@ As `procedures/quick.md` **Spike it** says. On **Build it**, go to step 6 with `
 6. **One correctness check.** Spawn `idleflow:review-correct` as `commands/feature.md` **Spawning an agent** says, in quick mode, with `Quick check: <the main checkout's path> <BASE>`, the `issue.md` path, the preview folder or `spike.md` when there is one, the gate command or `Repo gate: none`, and the output path `.idleflow/runs/active/review/quick-correct.md`.
    - Fix each `blocking` finding once and rerun steps 4 and 5; every other finding, and a blocking one the fix did not clear, goes on the list. No second round.
    - Under `care: mvp` this check is required, and an uncleared blocking finding never goes on the list: step up to the full command as `procedures/quick.md` **Step up** says, that finding as evidence, with no **Keep it quick**.
-   - Under `care: mvp`, a change to a screen (the classifier's `ui: true`, or a screen the change touches) also gets `idleflow:review-design` in quick mode, spawned the same way beside the correctness check, with the design system path (`bash "$RUN" path design-system`), the `procedures/design.md` path, the commands `bash "<absolute path of run.sh>" preview main start` and `... preview main stop` when the repo has an approved preview, and the output path `.idleflow/runs/active/review/quick-design.md`; its blocking findings are fixed and stepped up the same way.
+   - Under `care: mvp`, a change to a screen (the classifier's `ui: true`, or a screen the change touches) also gets `idleflow:review-design` in quick mode, spawned the same way beside the correctness check, with the design system path (`bash "$RUN" path design-system`), the `procedures/design.md` path, the commands `bash "<absolute path of idleflow-run.sh>" preview main start` and `... preview main stop` when the repo has an approved preview, and the output path `.idleflow/runs/active/review/quick-design.md`; its blocking findings are fixed and stepped up the same way.
    - Under `asking: pair`, this is the run's one checkpoint, before the debt is written.
 7. **Write the debt.** For each list item, add an entry to the debt file (copy `$PLUGIN/templates/debt.md` first when missing) in the template's form, with this run's id. Commit it alone: `docs: record what the quick run skipped`, in the commit format in force.
 8. **Finish.** First the **Plugin gaps** question of `commands/feature.md`, as before every `finish` of this run; then `bash "$RUN" finish done`, leaving the checkout on the branch so the human can try the change. A run that stops earlier (a refusal, the human's stop) finishes `needs-human` the same way and is started again, not resumed: it has no plan.

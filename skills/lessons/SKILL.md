@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, Edit, Grep, Glob, AskUserQuestion
 A lesson is a recurring pattern that changed, or would have changed, how work in this repo is done. The lessons file keeps one per line, each scoped to the part of the repo it applies to.
 
 ```
-RUN="<plugin root>/scripts/run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
+RUN="<plugin root>/scripts/idleflow-run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
 LESSONS="$(bash "$RUN" path lessons)"
 ```
 

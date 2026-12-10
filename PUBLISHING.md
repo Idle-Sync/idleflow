@@ -92,7 +92,7 @@ Uninstall: `claude plugin uninstall idleflow@idlesync`; `claude plugin marketpla
 ## Notes
 
 - `${CLAUDE_PLUGIN_ROOT}` is substituted inline in command/agent/skill Markdown when Claude Code
-  loads it, which is how `commands/feature.md` finds `scripts/run.sh`. It is **not** an environment
+  loads it, which is how `commands/feature.md` finds `scripts/idleflow-run.sh`. It is **not** an environment
   variable inside Bash commands. This is why `setup.md` Option B (manual copy) rewrites it with `sed`.
 - Don't write state under the plugin root; it changes on update. Per-repo state lives in
   `.idleflow/runs/` and `.idleflow/lessons.md`, which is the right place.

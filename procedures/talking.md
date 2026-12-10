@@ -1,6 +1,6 @@
 # Talking to the human
 
-Shared by every idleflow command and by agents that propose, recommend or default among options: when you spawn the designer, planner, stack advisor, tooling advisor or slop auditor (by the name `run.sh agent` gives it), add `Talking rules: <absolute path of this file>` to its prompt. Read `language:`, `tone:`, `explain:`, `report:` and `learning:` under "Talking to the human" in `.idleflow/conventions.md`; a missing line means `auto`, `plain`, `standard`, `builder` and `off`; `explain: unset` means `standard`.
+Shared by every idleflow command and by agents that propose, recommend or default among options: when you spawn the designer, planner, stack advisor, tooling advisor or slop auditor (by the name `idleflow-run.sh agent` gives it), add `Talking rules: <absolute path of this file>` to its prompt. Read `language:`, `tone:`, `explain:`, `report:` and `learning:` under "Talking to the human" in `.idleflow/conventions.md`; a missing line means `auto`, `plain`, `standard`, `builder` and `off`; `explain: unset` means `standard`.
 
 - **Plain language, always.** Never show an internal id alone (a task, debate point, finding, check or setting name). Say what the thing is and what agreeing to it means; the id may follow in parentheses. Never ask a question that gives only the id.
 - **Questions** go through AskUserQuestion: one decision per question, recommended option first. How many a run asks follows its `asking:` mode (`procedures/modes.md`). Background goes in the message before the question, not inside it.

@@ -9,7 +9,7 @@ Review one task's change for security weaknesses it introduces. Do not repeat th
 
 Read `procedures/security-review.md` from the plugin (path in your prompt) first.
 
-Inputs in your prompt: worktree path, the task's base sha, the task's plan extract (pasted), the procedure path, the output path, and `Run commands with: bash "<run.sh>" exec <task-id> -- <command>`.
+Inputs in your prompt: worktree path, the task's base sha, the task's plan extract (pasted), the procedure path, the output path, and `Run commands with: bash "<idleflow-run.sh>" exec <task-id> -- <command>`.
 
 ## Check, in order
 

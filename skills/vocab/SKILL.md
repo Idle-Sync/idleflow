@@ -1,6 +1,6 @@
 ---
 name: vocab
-description: "Keep one term per concept in a repo's Markdown. Use when writing Markdown in a repo with a vocabulary file, when run.sh vocab reports hits, or to check, fix or add terms."
+description: "Keep one term per concept in a repo's Markdown. Use when writing Markdown in a repo with a vocabulary file, when idleflow-run.sh vocab reports hits, or to check, fix or add terms."
 argument-hint: "[check | fix | backfill | add <term>] [files]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---
@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 One term per concept. The repo's vocabulary file names, per concept, the term to use and the spellings never to write. These steps are how idleflow checks and fixes that, inside a run or outside one.
 
 ```
-RUN="<plugin root>/scripts/run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
+RUN="<plugin root>/scripts/idleflow-run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
 VOCAB="$(bash "$RUN" path vocabulary)"
 ```
 
@@ -46,5 +46,5 @@ The whole-repo pass.
 ## Rules
 
 - Change only what a hit names; never reword a sentence beyond the term.
-- Commit only the files the step changed, with the message the step names when `bash "<run.sh>" commit-style` prints `conventional`; for `plain`, the same words as a plain sentence with no prefix.
+- Commit only the files the step changed, with the message the step names when `bash "<idleflow-run.sh>" commit-style` prints `conventional`; for `plain`, the same words as a plain sentence with no prefix.
 - No meta commentary in any file or commit.

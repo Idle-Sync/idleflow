@@ -50,7 +50,7 @@ Not lessons: one-off bugs, things already in lessons.md (if a near-duplicate exi
    - `progress.md` "Log": one entry at the top, under the `<!-- progress start -->` line: `## <date> — <plan title> (run <id>, <run.json by>)`, three to six bullets: what landed (paths), what it unblocks, what is next. Move any "Next" item this run completed into this entry's "landed" bullets.
    - the index file:
      - `index_rewrite` in your prompt is `no`: leave it.
-     - It has generated blocks (`<!-- idleflow:generated ... -->`): only `run.sh docs` writes them. Never edit inside them except to replace each `(describe)` with one line on what that path is for, read from the code; never fill an empty one. Keep the text outside the blocks true.
+     - It has generated blocks (`<!-- idleflow:generated ... -->`): only `idleflow-run.sh docs` writes them. Never edit inside them except to replace each `(describe)` with one line on what that path is for, read from the code; never fill an empty one. Keep the text outside the blocks true.
      - Otherwise rewrite it against the repo as it is now (`git ls-files` top-level directories and the files the plan added), keeping the "Start here" and "Run it" sections.
      - Either way, the text outside generated blocks stays under 80 lines (blocks never count). Leave no path that `git ls-files` does not know.
    - Stage only those `.md` files and commit: `docs: session note, progress, index`. When `git add` refuses an ignored path, skip it, never `git add -f`, and say so in your reply (use `-c user.name=idleflow -c user.email=idleflow@local` if no identity is set).

@@ -1,7 +1,7 @@
 # Lessons for this repo
 
 One line per lesson, written by the idleflow retro or `/idleflow:lessons add`. Agents look up the
-lessons for their files (`run.sh lessons <paths>`), never the whole file. Prune what stopped being
+lessons for their files (`idleflow-run.sh lessons <paths>`), never the whole file. Prune what stopped being
 true; strengthen a recurring lesson instead of adding a near-duplicate.
 
 Format: `- [<run-id>] (<scope>) <lesson>  (seen Nx)`. The scope is a comma-separated list of path globs

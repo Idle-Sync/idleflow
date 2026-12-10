@@ -9,7 +9,7 @@ allowed-tools: Bash, AskUserQuestion
 Never estimate how full the context window is: read the measured number.
 
 ```
-RUN="<plugin root>/scripts/run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
+RUN="<plugin root>/scripts/idleflow-run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
 ```
 
 The number comes from idleflow's per-repo context hook (`context_hook:` in `.idleflow/conventions.md`), run on every prompt and turn end: the latest assistant turn's tokens from the transcript over the model's window (`config/context.conf`, per project `.idleflow/context.conf`), one line in `.idleflow/context/<session id>.log`.

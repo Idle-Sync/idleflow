@@ -7,10 +7,10 @@ allowed-tools: Bash, Read, Write, Edit, AskUserQuestion
 
 Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (how you talk to the human).
 
-Change settings only through `run.sh`; never write `.idleflow/idleflow.conf` by hand.
+Change settings only through `idleflow-run.sh`; never write `.idleflow/idleflow.conf` by hand.
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Change: $ARGUMENTS
@@ -28,7 +28,7 @@ When `$ARGUMENTS` (or the suggestion that brought you here) names the change, ta
 - **An agent.** Pick it from `ls "${CLAUDE_PLUGIN_ROOT}/agents"`. Then one of:
   - **Model** (`MODEL_<AGENT>`, the agent's name in capitals with `_` for `-`): a tier from the `tiers` line of `${CLAUDE_PLUGIN_ROOT}/config/models.conf` (`fast`, `standard`, `frontier`, `planner` unless the project's `.idleflow/models.conf` changes them); the older names `haiku`, `sonnet`, `opus` and `fable` still mean their tiers. `bash "$RUN" models` shows what each tier is on the harness in use.
   - **Extra instructions (Recommended)**: written to `.idleflow/agents/<agent>.md` and added to the built-in prompt on every run; plugin updates keep reaching the agent. Write what the human wants as plain rules, no meta commentary.
-  - **Full replacement**: `bash "$RUN" custom replace <agent>` copies the built-in prompt to `.claude/agents/idleflow-<agent>.md` and keeps a base copy for `/idleflow:doctor` to merge later plugin updates (`run.sh custom merge <agent>`). Apply the human's edits to that file. Its output contract (output file, reply line, report fields) stays the built-in one. Tell the human it takes effect after a Claude Code restart.
+  - **Full replacement**: `bash "$RUN" custom replace <agent>` copies the built-in prompt to `.claude/agents/idleflow-<agent>.md` and keeps a base copy for `/idleflow:doctor` to merge later plugin updates (`idleflow-run.sh custom merge <agent>`). Apply the human's edits to that file. Its output contract (output file, reply line, report fields) stays the built-in one. Tell the human it takes effect after a Claude Code restart.
 - **Routing.** `ROUTING`: `on` runs every agent idleflow spawns, and each human message, at the model and effort the routing map gives its kind of work (`config/routing.conf`; a project's `.idleflow/routing.conf` replaces it; a kind marked `pinned` there never moves); `off` (default) runs them as their files and the session say. A `MODEL_<AGENT>` setting pins that agent's model over its route. `ROUTE_RAISE_AFTER` (1 to 10): failed runs at a kind's route since it last moved before it is raised one step. `ROUTE_LOWER_AFTER` (2 to 50): consecutive passed runs before it is lowered one step. Human messages are switched only on Claude Code 2.1.332 or later; a model chosen with `/model` is kept for the rest of that session.
 - **While waiting.** `while_waiting:` under "Repo fit" in `.idleflow/conventions.md`: `work` (a run goes on with what does not depend on a slow step) or `wait`.
 - **Re-review.** `rereview:` under "Repo fit" in `.idleflow/conventions.md`: `touched` (after a fix round, reviewers that did not approve and those whose area the fix changed look again) or `all` (every reviewer of the task).

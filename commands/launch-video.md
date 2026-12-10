@@ -10,7 +10,7 @@ Read now: `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` (how you talk to the hum
 You prepare; the human publishes. Never post, publish, upload, push, tag or send anything, and never install anything without the human's yes for that one install.
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Agents are exposed as `idleflow:<name>`; spawn each as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent <name>` first).
@@ -39,7 +39,7 @@ On **Find a renderer** or **Find a licensed source**, spawn `idleflow:library-sc
 
 ## 5. The kit
 
-Spawn `idleflow:launch-writer` with: the repo root, the launch folder `.idleflow/runs/active/launch/`, `${CLAUDE_PLUGIN_ROOT}/procedures/launch.md`, the angle and tone, the paths of the PRD, the market research, the progress file and the design system that exist, `.idleflow/runs/`, the list of files in `launch/video/` with their lines (or `Screens: none`, so the brief's shots are text cards), whether the app is a mobile app (from the PRD and the repo's platform folders and manifests), the route, `Vocabulary: <path>` when the repo has a vocabulary file (`test -f "$(bash "$RUN" path vocabulary)"`), and `Check with: bash "<absolute path of run.sh>" launch-check .idleflow/runs/active/launch`. Wait. Run the check yourself: exit 1 → send its lines back to the writer once; a second exit 1 → name the unsourced claims in the final message.
+Spawn `idleflow:launch-writer` with: the repo root, the launch folder `.idleflow/runs/active/launch/`, `${CLAUDE_PLUGIN_ROOT}/procedures/launch.md`, the angle and tone, the paths of the PRD, the market research, the progress file and the design system that exist, `.idleflow/runs/`, the list of files in `launch/video/` with their lines (or `Screens: none`, so the brief's shots are text cards), whether the app is a mobile app (from the PRD and the repo's platform folders and manifests), the route, `Vocabulary: <path>` when the repo has a vocabulary file (`test -f "$(bash "$RUN" path vocabulary)"`), and `Check with: bash "<absolute path of idleflow-run.sh>" launch-check .idleflow/runs/active/launch`. Wait. Run the check yourself: exit 1 → send its lines back to the writer once; a second exit 1 → name the unsourced claims in the final message.
 
 ## 6. The visuals
 
