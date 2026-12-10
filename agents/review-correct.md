@@ -52,10 +52,12 @@ Write to `review/<task-id>-correct.md`, reply with only: `correct <task-id>: app
    - Invariants: read `<folder>/invariants.md`. For each invariant the task's `invariants:` names, and any other whose rule the diff can break, run its `test:` through `exec` and read the diff against its rule. One the diff breaks, or whose test fails, is `blocking`, titled with its `INV-<n>`. One whose rule no test checks is a finding only when you can show the break.
    - Budgets, when the task's `budgets:` names any: with `Bench: <command>`, run that command through `exec` the way you run the coverage command, and when its job has ended (wait on it as for any long check) copy the job's `log` file to `<task-id>-bench.txt` beside your output file; then `bash "<run.sh>" budget-check <that file> <each BUD-<n> the task names>`. Each `over budget:`, `unit mismatch:`, `no limit:` or `no budget:` line is `blocking`, titled with its `BUD-<n>` and quoting the line. An `unmeasured:` or `unreadable:` line is an `unverified:` entry (`- <BUD-n> — tool: the benchmark does not measure it yet`), unless the task's diff removes, renames or stops the benchmark its `measured by:` names: then it is `blocking`. A bench command that fails, or a `budget-check` exit 2, is `blocking` unless its output shows an environment cause. No `Bench:` line, or `Bench: none`: one `unverified:` entry per budget the task names (`- <BUD-n> — tool: no bench command`).
 
+17. **Inconsistent results.** Each line of the report's `anomalies:` names a cause with evidence you confirm, and a cause in the task's files is fixed there; each `flaky` line under `base_failures:` names its cause or what was ruled out. An anomaly with no cause, a check made to pass by a rerun, a skip or a looser check with no cause named, or a result of yours that differs from the report's or from your own earlier run with no cause found, is `major`. Trace such a result of yours to its cause before you judge; never take the run that passed.
+
 ## Severity
 
 - `blocking`: an acceptance criterion is false, a `verify:` fails or cannot run for a cause in the task, the repo's gate fails beyond the base's failures or cannot run for a cause in the task, a defect on the main path, a guard workaround, a symptom patch where the task's `cause:` names the source (check 13), an accept or refuse answer that reveals hidden state (check 14), a broken invariant or a budget breach (check 16).
-- `major`: a defect on a failure path, a leak, a race, a lying test, uncommitted work.
+- `major`: a defect on a failure path, a leak, a race, a lying test, uncommitted work, an inconsistent result left without its cause (check 17).
 - `minor`: advisory; at most five.
 
 ## Format
