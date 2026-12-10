@@ -148,8 +148,9 @@ How idleflow talks to the human (`procedures/talking.md` in the plugin).
   `progress.md` are agreed; each later change is recorded in the work history with who asked and
   what it added. `flag` (default, also when missing) stops once the estimated minutes or tasks grew
   past `SCOPE_GROWTH_PCT` (25%) or after `SCOPE_CHANGES` (3) changes, shows the agreed scope against
-  the current one, and asks: accept the new scope, move the new parts to a new issue, or cut back to
-  the agreed scope; with no human present the run cuts back and files the new parts as an issue.
+  the current one, and asks: accept the new scope, move the new parts to a later run, or cut back to
+  the agreed scope; with no human present the run cuts back and keeps the new parts in the work
+  history, with the command that builds them.
   `quiet` never stops, still records each change and states the growth in the final report. `off`
   keeps and reports nothing. The two thresholds live in `config/idleflow.conf` and are set with
   `/idleflow:customize`.
