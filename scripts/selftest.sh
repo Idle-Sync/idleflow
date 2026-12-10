@@ -3291,7 +3291,10 @@ check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! 
 # last, so every section before it is covered; each part is a variable, so a failure shows what it saw
 sp_mktemp="$(mktemp 2>&1)"
 sp_shared="$(dirname "$SUITE_PARENT")"
-sp_beside="$(ls -A "$sp_shared" 2>&1 | grep -F "$(basename "$SUITE_PARENT")" | grep -vxF "$(basename "$SUITE_PARENT")")"
+sp_beside=""
+for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
+  if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
+done
 check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
