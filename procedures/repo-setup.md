@@ -126,3 +126,5 @@ Tell the human: `Tooling: <N> installed, <M> declined, <K> skills to request.`
 ## R6. Snapshot — always, after R1–R5 and before any worktree is created
 
 Run `bash "$RUN" snapshot`. It commits idleflow's changed setup files and records (never an ignored path) and refreshes the active run's copy of the conventions. When it reports skipping `.idleflow/` or the lessons file as ignored, tell the human in one line that implementers cannot read them.
+
+Exit 4: an ignore rule keeps `.idleflow/conventions.md` off git while the purpose commits it, so no repo command, gate or setting reaches a worktree; the run never goes on with it. Show the rule the message names and ask **Stop ignoring it (Recommended)**: the human removes that rule, then run the snapshot again / **Keep idleflow's files off git**: `bash "$RUN" purpose set solo`, then the snapshot again / **Stop the run**. With no human present, stop the run with `needs-human`.
