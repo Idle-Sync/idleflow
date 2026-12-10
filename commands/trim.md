@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (how you talk to the human).
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Change nothing until the human picks the cuts. Never trim while `.idleflow/runs/active/` exists: say a run is active and stop.

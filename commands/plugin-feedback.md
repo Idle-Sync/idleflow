@@ -19,7 +19,7 @@ Feedback: $ARGUMENTS
 
 1. `gh auth status` must succeed. If `gh` is missing or logged out, say so, print the step 3 draft to paste at https://github.com/Idle-Sync/idleflow/issues/new, and stop.
 2. Check for duplicates: `gh issue list --repo Idle-Sync/idleflow --search "<three key words>" --state all --limit 10`. If one matches, say which and offer to comment there instead (only on the human's yes).
-3. Gather evidence, read-only, from this repo if present: the plugin version (`cat "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"`), `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" conf`, the last line of `.idleflow/runs/log.jsonl`, and for the most recent run folder under `.idleflow/runs/` its `run.json` size, retries, gate_trips and review_findings and the one-line `verdict:` of each `review/*.md`. Nothing from `plan.md`, `context.md` or the code.
+3. Gather evidence, read-only, from this repo if present: the plugin version (`cat "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"`), `bash "${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh" conf`, the last line of `.idleflow/runs/log.jsonl`, and for the most recent run folder under `.idleflow/runs/` its `run.json` size, retries, gate_trips and review_findings and the one-line `verdict:` of each `review/*.md`. Nothing from `plan.md`, `context.md` or the code.
 
    Read `${CLAUDE_PLUGIN_ROOT}/ISSUES.md` now and draft the issue exactly as it describes: its kinds (`bug`, `workflow`, `idea`, `pushback`), its title (the form its "Title" table gives for the kind: the problem, not the fix, for `bug` and `workflow`) and its four body headings in order. Put the evidence under its Evidence heading.
 

@@ -316,7 +316,7 @@ def cmd_guard():
         sys.exit(0)
 
     # The run's own state is never edited through the editing tools: the orchestrator goes
-    # through run.sh, and a task that could rewrite ownership.json, run.json or a worktree
+    # through idleflow-run.sh, and a task that could rewrite ownership.json, run.json or a worktree
     # marker could grant itself globs, approve itself, or make this guard find no map.
     name = os.path.basename(path)
     if "/.idleflow/runs/" in fold(path) and is_implementer(payload):
@@ -324,7 +324,7 @@ def cmd_guard():
                          "(reviews, reports and state are written by the reviewers and the orchestrator).\n" % name)
         sys.exit(2)
     if "/.idleflow/runs/" in path and name in ("ownership.json", "run.json", "gate.json"):
-        sys.stderr.write("[idleflow] BLOCKED: %s is run state; use scripts/run.sh (set, own, inc) instead.\n" % name)
+        sys.stderr.write("[idleflow] BLOCKED: %s is run state; use scripts/idleflow-run.sh (set, own, inc) instead.\n" % name)
         sys.exit(2)
     if "/.idleflow-run/" in path and name != "result.md":
         sys.stderr.write("[idleflow] BLOCKED: %s is a worktree marker; only .idleflow-run/result.md may be written.\n" % name)
@@ -1054,11 +1054,12 @@ def is_implementer(payload):
     return "implementer" in str(payload.get("agent_type") or "")
 
 
-# run.sh subcommands that approve, merge or change the run's state, called by any path to a run.sh (a
-# guard fails closed: a project's own run.sh with these words is refused too) or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a task
-# branch. A word that only mentions one (a commit message, a project's own run.sh) is not a call.
+# idleflow-run.sh subcommands that approve, merge or change the run's state, called by any path to it
+# or through any variable, the subcommand quoted or not; the JSON helper's writes; a git merge of a
+# task branch. A word that only mentions one (a commit message) is not a call, and neither is a
+# project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
-    r"""((^|[\s/"'=;&|(])run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
+    r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
     r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
@@ -1192,7 +1193,7 @@ def models_parse(path, into, errors, plugin=True):
             elif len(words) < 3:
                 errors.append(where + "expected refused <harness> <pattern>")
             else:
-                # an extended regular expression run.sh matches the probe's output with (grep -Ei)
+                # an extended regular expression idleflow-run.sh matches the probe's output with (grep -Ei)
                 into["refused"][words[1]] = " ".join(words[2:])
         elif head == "recheck":
             if len(words) != 2 or not re.match(r"^[1-9][0-9]*$", words[1]):
@@ -1354,7 +1355,7 @@ def models_resolve(conf, harness, tier, cache_dir, today=None):
 
 
 def models_default_cache():
-    """The cache run.sh keeps the provider lists and availability records in."""
+    """The cache idleflow-run.sh keeps the provider lists and availability records in."""
     base = win_path(os.environ.get("XDG_CACHE_HOME") or "") or os.path.join(os.path.expanduser("~"), ".cache")
     return os.path.join(base, "idleflow", "models")
 
@@ -1481,7 +1482,7 @@ def cmd_models(*args):
             sys.exit(2)
         found = models_resolve(conf, harness, tier, cache_dir)
         if found is None:
-            sys.stderr.write("models: nothing resolves tier %s on %s (%s); run.sh models refresh, or add a fallback\n"
+            sys.stderr.write("models: nothing resolves tier %s on %s (%s); idleflow-run.sh models refresh, or add a fallback\n"
                              % (tier, harness, "|".join(models_entry(conf, harness, tier)[0])))
             sys.exit(1)
         print("%s %s %s %s" % (found[0], tier, found[1], "available" if found[2] == "yes" else "unchecked"))
@@ -2450,7 +2451,7 @@ def lessons_marks(lines):
 
 
 def lessons_parse(lines):
-    """(line number, scope items, text, seen) for each lesson line, as run.sh's lookup reads them:
+    """(line number, scope items, text, seen) for each lesson line, as idleflow-run.sh's lookup reads them:
     outside fenced blocks, the scope up to the first `) `. No index line is a lesson line."""
     out, fence = [], False
     for n, line in enumerate(lines, 1):

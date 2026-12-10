@@ -68,7 +68,7 @@ cause, not to the place where the symptom shows up.>
 ```
 
 `/idleflow:plugin-feedback` fills the Evidence section for you from the last run. On the GitHub form,
-the version is in the installed plugin's `.claude-plugin/plugin.json`, and `bash scripts/run.sh conf`
+the version is in the installed plugin's `.claude-plugin/plugin.json`, and `bash scripts/idleflow-run.sh conf`
 in the plugin folder shows the runtime and config.
 
 ## Labels

@@ -9,7 +9,7 @@ allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion
 
 ```
 PLUGIN="<plugin root>"               # two folders above this skill's base directory; keep the quotes
-RUN="$PLUGIN/scripts/run.sh"
+RUN="$PLUGIN/scripts/idleflow-run.sh"
 ```
 
 Read `$PLUGIN/procedures/quick.md` now: its rules apply at every step below. How you talk to the human: `$PLUGIN/procedures/talking.md`. Nothing in the project's code changes in this skill.

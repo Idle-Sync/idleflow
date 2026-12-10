@@ -88,7 +88,7 @@ If this errors with an unknown-model message: edit `agents/planner.md` and chang
 Make a scratch repo and simulate a run:
 ```
 d=$(mktemp -d) && cd "$d" && git init -q && echo hi > a.txt && git add . && git -c user.name=t -c user.email=t@t commit -qm init
-RUN="<plugin root>/scripts/run.sh"
+RUN="<plugin root>/scripts/idleflow-run.sh"
 bash "$RUN" new hook-test
 bash "$RUN" wt add T1         # prints the worktree path
 bash "$RUN" own T1 '["src/**"]'
@@ -104,7 +104,7 @@ If the write was *not* blocked: the hook isn't registered. Run `/hooks` inside C
 
 ## Step 5 — Per-repo first run
 
-In a real repo, nothing needs pre-creating; `/idleflow:feature` creates `.idleflow/runs/` (and ignores it in `.git/info/exclude`, or in `.gitignore` when conventions say `ignore_in: gitignore`), copies `templates/lessons.md` and `templates/conventions.md` into `.idleflow/`, and commits them itself (`run.sh snapshot`, with the human's git identity). Both files are what make the workflow improve; keep them committed.
+In a real repo, nothing needs pre-creating; `/idleflow:feature` creates `.idleflow/runs/` (and ignores it in `.git/info/exclude`, or in `.gitignore` when conventions say `ignore_in: gitignore`), copies `templates/lessons.md` and `templates/conventions.md` into `.idleflow/`, and commits them itself (`idleflow-run.sh snapshot`, with the human's git identity). Both files are what make the workflow improve; keep them committed.
 
 Recommend to the human, in one line each:
 - Run the orchestrator session on Opus (`claude --model opus`); it's the longest-lived context in the run and doesn't need Fable. Only the planner subagent uses Fable.

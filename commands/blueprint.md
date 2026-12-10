@@ -10,7 +10,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (plain language, `languag
 You set up and save the blueprint; `idleflow:blueprinter` writes it. Spawn it as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent blueprinter` first).
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 LIBRARY="$(bash "$RUN" path blueprints)"     # the human's own library, outside every repo, in this OS's form
 ```
 
@@ -20,7 +20,7 @@ The argument names the part; without one, ask the human which part to save. Name
 
 ## 2. Write it
 
-`mkdir -p "$LIBRARY"`. Spawn `idleflow:blueprinter` with: the repo root, the part as the human named it, `${CLAUDE_PLUGIN_ROOT}/templates/blueprint.md`, the output path `$LIBRARY/<name>.md`, the lessons file (`bash "$RUN" path lessons`) and `progress.md` (`bash "$RUN" path progress`) when they exist, and `Check with: bash "<absolute path of run.sh>" blueprint-check <the output path>`.
+`mkdir -p "$LIBRARY"`. Spawn `idleflow:blueprinter` with: the repo root, the part as the human named it, `${CLAUDE_PLUGIN_ROOT}/templates/blueprint.md`, the output path `$LIBRARY/<name>.md`, the lessons file (`bash "$RUN" path lessons`) and `progress.md` (`bash "$RUN" path progress`) when they exist, and `Check with: bash "<absolute path of idleflow-run.sh>" blueprint-check <the output path>`.
 
 Then run `bash "$RUN" blueprint-check "$LIBRARY/<name>.md"` yourself:
 - exit 2 (no file): re-spawn once with the same prompt; still none, tell the human and stop;

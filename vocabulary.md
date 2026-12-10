@@ -2,7 +2,7 @@
 
 One term per concept in idleflow's prompts, commands, procedures, templates and docs. Agents and
 people find things by exact text (grep, search and replace), so a concept with two names is a
-concept half of whose places a search misses. `bash scripts/run.sh vocab --all` lists every word
+concept half of whose places a search misses. `bash scripts/idleflow-run.sh vocab --all` lists every word
 below that idleflow's Markdown should never use, and the selftest runs it.
 
 A hit is a "never write" word in any case, as a whole word, outside fenced and inline code. A word

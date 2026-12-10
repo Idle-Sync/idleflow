@@ -35,4 +35,4 @@ No meta commentary narrating how the request came to be. No secrets, private pat
 
 4. Show the draft; AskUserQuestion: **Open the issue** / **Edit first** (free text, apply, show again) / **Cancel**.
 5. `gh issue create --repo Idle-Sync/skills --title "<title>" --body-file <tmpfile>`, then `gh issue edit <url> --add-label skill-request`, ignoring an error if the label does not exist.
-6. Reply with one line: the issue URL, or `cancelled`. If `tooling.md` exists in the research folder (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" path research`), append `- requested: <title> — <url>` under "Skills that do not exist yet".
+6. Reply with one line: the issue URL, or `cancelled`. If `tooling.md` exists in the research folder (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh" path research`), append `- requested: <title> — <url>` under "Skills that do not exist yet".

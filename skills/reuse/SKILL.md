@@ -7,7 +7,7 @@ allowed-tools: Bash, Read, Write, Grep, Glob, WebSearch, WebFetch, AskUserQuesti
 
 # Reuse before building
 
-Hand-written code for a capability an established library provides is a review finding. The research folder: `bash "<plugin root>/scripts/run.sh" path research` (plugin root: two folders above this skill's base directory). In order, stop at the first that settles it:
+Hand-written code for a capability an established library provides is a review finding. The research folder: `bash "<plugin root>/scripts/idleflow-run.sh" path research` (plugin root: two folders above this skill's base directory). In order, stop at the first that settles it:
 
 1. **Settled already.** A research-folder file on the capability, under a year old: use what it chose.
 2. **Already a dependency.** A dependency in the project's manifests or lockfiles that provides it: use it.

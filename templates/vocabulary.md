@@ -4,7 +4,7 @@ One term per concept in this repo's docs. Each row names the term to use, what i
 the spellings never to write for it, in backticks (the check skips code, so this file never flags
 itself).
 
-`run.sh vocab` checks every Markdown file a run changes against this table: whole words, any case,
+`idleflow-run.sh vocab` checks every Markdown file a run changes against this table: whole words, any case,
 code skipped.
 
 The first rows are idleflow's own terms. Under them, add a row for each project term with more than

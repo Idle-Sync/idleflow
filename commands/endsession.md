@@ -11,7 +11,7 @@ You write the handoff for the next session. Never change code, start a run, push
 Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Record paths: where this file names `prd.md`, `progress.md`, `index.md`, the sessions folder, the lessons file or the time log, use the path `bash "$RUN" path prd|progress|index|sessions|lessons|time-log` prints.
@@ -62,7 +62,7 @@ When `docs: yes`:
    - "Next" is the handoff: a numbered list in the order the next session should do it, one line each, with the exact command where there is one. Order: uncommitted changes and unpushed commits, CI, restarts, release and deploy steps, `needs-human` runs and open deviations, then the first open box of the first unfinished milestone in `progress.md`. Put the human's notes from `$ARGUMENTS` where they belong.
    - "Open questions" holds what the human still has to decide.
 2. `progress.md`: one entry at the top, under `<!-- progress start -->`: `## <date> — session end`, at most four bullets: what landed this session, and the first two items of the handoff. Skip it when a run's retro already wrote an entry today and nothing landed since.
-3. Stage only those two files, plus any `run.sh docs` regenerated, and commit: `docs: session handoff`. Follow `CLAUDE.md` for the `Co-Authored-By` trailer. `git add` refuses an ignored path: skip it, never `git add -f`, and say the note stays local.
+3. Stage only those two files, plus any `idleflow-run.sh docs` regenerated, and commit: `docs: session handoff`. Follow `CLAUDE.md` for the `Co-Authored-By` trailer. `git add` refuses an ignored path: skip it, never `git add -f`, and say the note stays local.
 
 No meta commentary in the note or the commit.
 
@@ -87,4 +87,4 @@ Only after the report. When step 2 listed `merged` or `ignored` worktrees, ask o
 
 Removal through `wt clean` and the space cleanups below are the only changes this step makes; never remove a worktree any other way.
 
-Then `bash "$RUN" space` (Bash timeout 600 seconds). When it prints a `warn space drive` line or `suggest space` lines, show them and ask once with AskUserQuestion, `multiSelect: true`, one option per `suggest` line (its detail as the description), and run the fix of each chosen one (`run.sh <args>` as `bash "$RUN" <args>`). A chosen `custom set` changes `.idleflow/idleflow.conf` after the note was committed: commit that file alone (`chore: <the setting and its new value>`). A `warn space drive` line with no cleanup to offer is said once, as the last line of the session. With no worktree to offer and no such line, the session ends at the report.
+Then `bash "$RUN" space` (Bash timeout 600 seconds). When it prints a `warn space drive` line or `suggest space` lines, show them and ask once with AskUserQuestion, `multiSelect: true`, one option per `suggest` line (its detail as the description), and run the fix of each chosen one (`idleflow-run.sh <args>` as `bash "$RUN" <args>`). A chosen `custom set` changes `.idleflow/idleflow.conf` after the note was committed: commit that file alone (`chore: <the setting and its new value>`). A `warn space drive` line with no cleanup to offer is said once, as the last line of the session. With no worktree to offer and no such line, the session ends at the report.

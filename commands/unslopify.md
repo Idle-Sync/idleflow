@@ -9,7 +9,7 @@ How you talk to the human (plain language, `language:`, `tone:` and `explain:` f
 You audit and report; fixes are made only by an idleflow run this command starts, never by you. Read `${CLAUDE_PLUGIN_ROOT}/procedures/slop.md` now: the catalogue, the chosen-or-default rule, the scoring and the fix levels.
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 SCAN="${CLAUDE_PLUGIN_ROOT}/scripts/slop-scan.sh"
 FRAMES="${CLAUDE_PLUGIN_ROOT}/scripts/slop-frames.sh"
 ```
@@ -55,7 +55,7 @@ Read `audit.md`. Tell the human: how the pages feel (made by people, mixed or ge
    - the rules from `procedures/slop.md` **Fixing**, copied in full, and the `ux-craft:` practice each fix builds from, as the audit names it;
    - for restyle and redesign, the line `Design brief: <its path as it will be once this run finishes>` on its own;
    - the absolute path of the audit's `static.tsv`, the baseline the acceptance compares with;
-   - the acceptance: every listed pattern is gone from its place; `bash "<absolute path of slop-scan.sh>"` run in the task's own worktree (through `run.sh exec`) prints, for the files the task changed, none of the patterns listed for them and no pattern and file the audit's `static.tsv` lacks (compared by pattern and file, since a fix moves line numbers); links, ids, test hooks, handlers and routes in the changed files are unchanged; every changed line of copy is listed before and after in the task's report.
+   - the acceptance: every listed pattern is gone from its place; `bash "<absolute path of slop-scan.sh>"` run in the task's own worktree (through `idleflow-run.sh exec`) prints, for the files the task changed, none of the patterns listed for them and no pattern and file the audit's `static.tsv` lacks (compared by pattern and file, since a fix moves line numbers); links, ids, test hooks, handlers and routes in the changed files are unchanged; every changed line of copy is listed before and after in the task's report.
 2. Commit the waivers file when it changed (`chore: record the looks this project chose`). `bash "$RUN" finish done`. The audit run's folder is now `.idleflow/runs/<the id step 2's new printed>/`: the fix issue is `<that folder>/slop/fix-issue.md` and the baseline below is `<that folder>/slop/audit.md`.
 3. Read `${CLAUDE_PLUGIN_ROOT}/commands/feature.md` and follow it with the fix issue's new path as the issue. Come back here when it ends with the tasks merged; when it ends otherwise, report that and stop.
 
@@ -79,7 +79,7 @@ The report names each finding's page, so a video's findings carry its scene and 
 
 ## Audit outside a repository
 
-No run is made, `run.sh` is not used, and nothing is written into the target. Everything the steps above write into `.idleflow/runs/active/slop/` goes into `AUD="$HOME/.idleflow/audits/<the target's folder, file or host name>-$(date +%Y%m%d-%H%M%S)"` instead (`mkdir -p "$AUD"`).
+No run is made, `idleflow-run.sh` is not used, and nothing is written into the target. Everything the steps above write into `.idleflow/runs/active/slop/` goes into `AUD="$HOME/.idleflow/audits/<the target's folder, file or host name>-$(date +%Y%m%d-%H%M%S)"` instead (`mkdir -p "$AUD"`).
 1. **Static tier**, for a folder: `bash "$SCAN" --repo "<the folder>" > "$AUD/static.tsv"`; repeat its stderr line on what it left out. A site's address or media alone: an empty `static.tsv`.
 2. **The pages**: a site's address the human gave, the folder's HTML pages at their file paths, and **Rendered media** with `$AUD` as the slop folder. Pages served by the folder's own dev server are reached only at an address on this machine the human gives.
 3. **The auditor**: spawn `idleflow:slop-auditor` directly (no agent customizations to read) in Audit mode with step 2.3's inputs, except: the folder as the repo root (or `none` for an address), the design-system file when the folder has one (`none` otherwise), `none` for the waivers, `Gaps: $AUD/gaps.md`, and `$AUD/audit.md` as the output.
