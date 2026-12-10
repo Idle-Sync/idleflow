@@ -18,11 +18,13 @@ A Claude Code plugin for the whole life of a project, from an empty folder to a 
 issue ─► explore (standard) ─► classify size, risk, new dependency (fast) ─► plan (planner)
       ─► debate, size L or high risk: red team ⇄ cost critic, 2 rounds (frontier ×2) ─► plan revised (planner)
       ─► the plan explained in plain English; the human says build it, change it or stop (plan_review)
-      ─► build: ≤4 implementers, one git worktree each, file-ownership enforced by hook (standard / frontier)
+      ─► build: ≤4 implementers, one git worktree each, file ownership enforced by hook and at merge (standard / frontier)
       ─► diff gate: >1500 hand-written lines ⇒ auditor decides split / accept / reject (standard)
-      ─► review: correctness (frontier) + conformance (standard), per task
+      ─► review per task: correctness (frontier), and conformance (standard) at size M and L
       ─► merge in plan order, run suite ─► retro writes ≤1 lesson (fast)
 ```
+
+That is the whole pipeline, which `care: normal` and `strict` run. Under the default `care: mvp`, low-risk work of size S or M with no new dependency goes the light way after the classifier: `/idleflow:quick` on one branch, with one correctness review (`procedures/modes.md`).
 
 For an empty folder, `/idleflow:init` runs the first session instead: a four-round brainstorm, a **market-research** agent (competitors, what their end users complain about, table stakes, a viability verdict, every claim with a URL) into `idleflow-docs/market-research.md`, the repo's rules (readability mode, whether Claude is co-authored on commits, tagged GitHub releases or not, docs in git or not), stack and library research, a PRD written by the planner and approved by the human, the project docs, the first commit and optionally the GitHub repo. It hands off to `/idleflow:feature "Milestone 1"`. For a project that already has code, `/idleflow:setup` does the onboarding part: it asks first what idleflow is for here (just me on a repo others own, the whole team, my own project, or a few fixes for now), and the answer decides how much of the rest it asks and what reaches the repo; it maps the code, asks the repo's rules once, records the stack the project already uses rather than proposing a new one, offers tooling, and commits the setup for the team. `/idleflow:doctor` checks a repo's setup and whether a newer idleflow is out at any time.
 
@@ -145,14 +147,14 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 
 | Plain Claude Code | With idleflow |
 |---|---|
-| One session plans, codes and checks its own work | The standard tier explores, the planner tier plans, two frontier-tier critics attack large or risky plans, implementers build, two independent reviewers gate each task |
+| One session plans, codes and checks its own work | The standard tier explores, the planner tier plans, two frontier-tier critics attack large or risky plans, implementers build, a correctness reviewer gates each task, joined by a conformance reviewer at size M and L |
 | One working tree; parallel work collides | One git worktree per task; a hook blocks edits outside the files a task owns |
 | Worktrees pile up after their branches merge | `/idleflow:doctor` and `/idleflow:endsession` list every worktree of the repo with its state (`run.sh wt audit`) and offer to remove the merged, clean ones (`run.sh wt clean`), asking apart when removal would delete files git ignores; one with uncommitted changes or commits on no remote branch is named and never removed |
 | Size of a change is unchecked | A diff gate sends oversized tasks to an auditor that accepts, splits or rejects |
 | Each session starts fresh | Lessons from every run feed the next plan; conventions and settings are committed for the team |
 | Status lives in people's heads | Milestones as checkboxes in `progress.md`, `/idleflow:progress`, session handoffs, docs grounded against the code |
 | Disk fills up with build output and caches; parallel builds run out of memory | `/idleflow:doctor` and `/idleflow:endsession` report each checkout's size and how much of it git ignores, its largest ignored folders, free disk space, the package and build caches the repo's tools share, and memory per parallel task (`run.sh space`). They offer to delete only folders a tool marks as rebuilt (a cache with `CACHEDIR.TAG`, a Python environment, an installed `node_modules`), each with what it frees and what the next build costs, and to lower `MAX_IMPLEMENTERS` when the machine's memory gives each task under 1 GB; nothing is deleted without a yes |
-| Prompts, `CLAUDE.md` and records grow until agents read more than they use | `run.sh trim measure` weighs what agents read; doctor shows the growth since the last trim; `/idleflow:trim` proposes cuts with evidence, applies the ones picked and proves nothing changed |
+| Prompts, `CLAUDE.md` and records grow until agents read more than they use | `run.sh trim measure` weighs what agents read; doctor shows the growth since the last trim; `/idleflow:trim` proposes cuts with evidence, applies the ones picked and checks that the names they use still resolve and the repo's checks pass |
 | Settings differ from human to human | `/idleflow:customize` per repo, shared through git; `/idleflow:doctor` checks setup and updates |
 | Every request runs at one model and effort | With `ROUTING=on`, each agent and each of your messages runs at the model and effort its kind of work and its risk need, from a committed map that learns from the project's own evidence (Claude Code 2.1.332 or later for your messages) |
 
