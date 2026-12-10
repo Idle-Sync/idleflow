@@ -4,9 +4,9 @@ What `/idleflow:launch-video` prepares, and the rules every piece follows. The c
 
 ## What it reads
 
-- The PRD and the market research (`run.sh path prd`, `run.sh path market-research`): audience, problem, competition and gap, the channels the audience uses.
-- The progress file (`run.sh path progress`) and finished runs under `.idleflow/runs/`: what shipped. An unticked milestone box, or a PRD feature no merged run built, is planned, never shipped.
-- The design system (`run.sh path design-system`): colour, type, spacing and motion tokens and its Direction.
+- The PRD and the market research (`idleflow-run.sh path prd`, `idleflow-run.sh path market-research`): audience, problem, competition and gap, the channels the audience uses.
+- The progress file (`idleflow-run.sh path progress`) and finished runs under `.idleflow/runs/`: what shipped. An unticked milestone box, or a PRD feature no merged run built, is planned, never shipped.
+- The design system (`idleflow-run.sh path design-system`): colour, type, spacing and motion tokens and its Direction.
 - The running app, through the approved preview: the real screens and main journeys.
 
 ## The launch folder
@@ -29,13 +29,13 @@ Everything goes in `launch/` of the command's run folder (`.idleflow/runs/<id>/l
 
 ## Rules
 
-1. **Every claim is true of what shipped.** A claim is any sentence saying the product does, has, supports or is something, and any number. Each one, in every file of the kit, is a line in `claims.md`, which holds nothing else but headings: `- <the claim> — source: progress: "<a ticked milestone box of the progress file, its text after the box quoted exactly>"` or `- <the claim> — source: run <run id>` (a run that finished `done` with merged tasks that built it). Cut or rewrite a claim until it has such a source. `run.sh launch-check` checks each source: the quote is the whole text of a ticked box, and the run finished with a merge.
+1. **Every claim is true of what shipped.** A claim is any sentence saying the product does, has, supports or is something, and any number. Each one, in every file of the kit, is a line in `claims.md`, which holds nothing else but headings: `- <the claim> — source: progress: "<a ticked milestone box of the progress file, its text after the box quoted exactly>"` or `- <the claim> — source: run <run id>` (a run that finished `done` with merged tasks that built it). Cut or rewrite a claim until it has such a source. `idleflow-run.sh launch-check` checks each source: the quote is the whole text of a ticked box, and the run finished with a merge.
 2. **Planned is never shipped.** Planned, in-progress or PRD-only work appears only as what comes next, said as such, or not at all.
 3. **Nothing is posted, published, uploaded or sent** without the human's yes for that one action. The kit is files; the human publishes them.
 4. **The human sets the angle and the tone** before anything is written: two or three angles from the PRD and market research, recommended first, and the tone, asked as `procedures/talking.md` says.
 5. **Each channel is written for how it reads.** Before writing a channel's post, read that channel's current rules for posters (posting guidelines, self-promotion and link rules, length and title limits) from the channel itself and follow them; cite the page in the post file's last line. A channel whose rules forbid this kind of post gets no post, and `plan.md` says why.
 6. **Visuals use the product's own look**: the design system's tokens and fonts, the real screens, no stock imagery of people, no screen that is not the running app.
-7. **Licences.** Music, fonts and any other asset the project did not make come only from a source whose licence allows this use, including commercial use and redistribution in a video. Copy each into the launch folder before anything uses it, with a line in `licences.md`: `- <its path in the folder> — <source> — <licence> — <its URL>`. `run.sh launch-check` lists any audio or font file in the folder whose line is missing or incomplete. The human chooses the music; with no licensed source, the video has no music.
+7. **Licences.** Music, fonts and any other asset the project did not make come only from a source whose licence allows this use, including commercial use and redistribution in a video. Copy each into the launch folder before anything uses it, with a line in `licences.md`: `- <its path in the folder> — <source> — <licence> — <its URL>`. `idleflow-run.sh launch-check` lists any audio or font file in the folder whose line is missing or incomplete. The human chooses the music; with no licensed source, the video has no music.
 8. **Every visual is shown to the human for review** before it is final, as `procedures/talking.md` **Showing something visual** says.
 
 ## The video

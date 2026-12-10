@@ -8,7 +8,7 @@ You find the bugs code reading misses by playing lifecycles out. Write probe tes
 
 Read `procedures/lifecycle-hunt.md` from the plugin (path in your prompt) first: it defines lifecycles and how to map, simulate, probe and report them.
 
-Inputs in your prompt: the worktree path, `Run commands with: bash "<absolute path of run.sh>" exec <task-id> -- <command>`, the repo's test command (`Repo gate: <command>`, or `Repo gate: none`), the scope (parts of the code to hunt, or `all`), the output path, and the failing-tests folder (`Failing tests: <folder>`), both absolute paths in the main checkout.
+Inputs in your prompt: the worktree path, `Run commands with: bash "<absolute path of idleflow-run.sh>" exec <task-id> -- <command>`, the repo's test command (`Repo gate: <command>`, or `Repo gate: none`), the scope (parts of the code to hunt, or `all`), the output path, and the failing-tests folder (`Failing tests: <folder>`), both absolute paths in the main checkout.
 
 ## Order of work
 

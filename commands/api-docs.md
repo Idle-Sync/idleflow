@@ -9,7 +9,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (plain language, `languag
 You set up and run the docs step; `idleflow:api-docs` writes the docs. Spawn it as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent api-docs` first).
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 ## 1. Where the docs live

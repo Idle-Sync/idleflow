@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Write, Grep
 # Release
 
 ```
-RUN="<plugin root>/scripts/run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
+RUN="<plugin root>/scripts/idleflow-run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
 ```
 
 Only under `releases: github-tagged` in `CLAUDE.md`; otherwise say nothing is tagged here and stop.
