@@ -93,7 +93,7 @@ Paste only the PRD's "Must do (v1)" and "Two-year shape" sections and `progress.
 **How careful the build is.** Once the PRD is approved, ask in one AskUserQuestion which care mode the project starts in (`procedures/modes.md`). Give each option its pros, cons and a time estimate scaled from `progress.md`'s milestones and the "Must do (v1)" capabilities: a prototype in hours (3 to 5 for a small PRD, more as they grow); an MVP in days; a methodical build in weeks; a strict one longer.
 - **Prototype** (`blitz`): the fastest way to see the idea work and get the feel of it; bugs are accepted, little is tested, and correctness and structure come later.
 - **MVP (Recommended)** (`mvp`): ready for the first real end users, with each feature's main flows tested, every change reviewed for correctness, screens reviewed for design, and risky work through the whole pipeline; edge cases and polish wait in the debt file.
-- **Methodical** (`normal`): every task planned, built in its own worktree, reviewed by two reviewers and tested at its edge cases; weeks of work before the first end users see it.
+- **Methodical** (`normal`): every task planned, built in its own worktree, reviewed for correctness (and for conformance from size M) and tested at its edge cases; weeks of work before the first end users see it.
 - **Strict** (`strict`): tests written first, a test for every rule, mutation sweeps and coverage of every changed line; the slowest, for code where a mistake costs the most.
 
 Write the answer into the `care:` line of `.idleflow/conventions.md` (moving up later is `/idleflow:feature promote <mode>`; moving down, a change of that line). With no human present, take `mvp`.
