@@ -2,6 +2,15 @@
 
 Read by `idleflow:market-researcher`, `idleflow:stack-researcher`, `idleflow:library-scout`, `idleflow:test-designer` and `idleflow:edge-researcher`. Reach a source through its machine endpoint first (Bash with `curl -s` or `gh`); fall back to the page only after that. Cite the page a human can open for the fact, plus `via <endpoint>` when the fact came from the endpoint.
 
+## A tool or library: three kinds of source
+
+Each tool or library gets at least three sources of different kinds, each named with its URL and the date seen:
+1. **Official docs or README**: the only acceptable source for an install command; quote it exactly, unadapted.
+2. **Its repository**: last release or commit, licence, open-issue health; maintained means a release or substantive commit within 12 months.
+3. **One independent source**: not its makers and not vendor marketing; one that compares, measures or standardises it. "Widely used" comes only from here.
+
+Prefer sources from the last 18 months. When sources disagree, write both and say so.
+
 ## Routes, first choice first
 
 | Fact | Route |

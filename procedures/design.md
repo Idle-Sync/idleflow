@@ -66,11 +66,10 @@ Check every later choice against these four lines. When two options both fit, pi
 - Durations: 120 to 200 ms for small feedback, 200 to 350 ms for panels and page elements, longer only for deliberate storytelling. Ease out entering, ease in leaving.
 - One orchestrated entrance, not scattered effects on every element.
 - Plain CSS transitions by default. Motion they cannot express justifies an animation library (the data file names the usual picks); propose it through the library step, never add it silently.
-- Honour `prefers-reduced-motion`: replace movement with a fade or nothing.
 - **Feedback at the element.** Every result of an end user's action shows motion on the element it concerns, matching its meaning: a refusal answers on the input with a short refusal movement beside its message; a pending action turns in place into its progress, then its result; an added or removed item grows or collapses in place so neighbours move rather than jump.
 - **Continuity between screens.** No hard cut between screens: an element both screens share moves and reshapes from its place on the first to its place on the next, and the rest arrives around it, through the platform's shared-element or view transitions or the motion library's layout animation.
 - **Placement near the trigger.** A menu, popover or sheet opens from and next to its control; where the platform fixes the position, the opening motion still starts at the trigger.
-- Feedback and continuity are required motion; the limits on decorative motion still hold. Under reduced motion each becomes a fade or an instant change with no meaning lost: a refusal still shows its message.
+- Feedback and continuity are required motion; the limits on decorative motion still hold. Under `prefers-reduced-motion` every movement, these included, becomes a fade or an instant change with no meaning lost: a refusal still shows its message.
 - The spec lists per screen the feedback for every state change and the transition for every way in and out (what moves, from where to where, its token), and where each menu, popover or sheet opens.
 
 ## 7. Every state is designed

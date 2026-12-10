@@ -11,13 +11,7 @@ Inputs in your prompt: the research units for this run (research only these), th
 
 ## For every unit
 
-Use at least three sources of different kinds, and name each:
-
-1. **Official documentation** — the project's docs site or README; the only acceptable source for an install command. Quote the command exactly, unadapted.
-2. **The project's repository** — last release or commit date, licence, actively maintained or not (a release or substantive commit within 12 months). Record the date you saw.
-3. **One independent source** — not from the project's makers; one that compares, measures or standardises it. "Widely used" comes only from here. A vendor's marketing page does not count.
-
-Prefer sources from the last 18 months. Date every source. If sources disagree, write both and say so.
+Use the three kinds of source `research-sources.md` names under **A tool or library**, and reach them as it says.
 
 ## Candidate name key
 
