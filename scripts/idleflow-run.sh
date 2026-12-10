@@ -124,7 +124,8 @@
 #                                            unverified entries), one line each: `<task>: <entry> (review/<file>)`
 #   idleflow-run.sh merge <task-id>                -> merges the task branch into the current branch (no-ff); exit 3 on conflict, 4 otherwise
 #   idleflow-run.sh ignore <pattern>               -> adds the pattern to the ignore file `ignore_in:` names, prints that file
-#   idleflow-run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...)
+#   idleflow-run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...);
+#                                            exit 4 when an ignore rule keeps the conventions off git while the purpose commits them
 #   idleflow-run.sh ci plan <job> [<commit>]       -> what a push for that job would do, for the human to approve: the branch, the
 #                                            commit (HEAD, or one on a task's branch of this run), and the workflows ci wait
 #                                            would start by hand when the push starts none
@@ -2282,6 +2283,20 @@ history_task_line() { # history_task_line <task id> (right after its merge commi
 # reaches the repo; unset until a first run or /idleflow:setup decides.
 purpose_value() { local v=""; [ -f "$IDLE/purpose" ] && v="$(head -1 "$IDLE/purpose" | tr -d '\r' | sed 's/ *$//')"; case "$v" in solo|team|own|oneoff) echo "$v";; *) echo unset;; esac; }
 purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1;; esac; }
+# The ignore rule that keeps the conventions out of every commit, as `<file>:<line>:<pattern>`, when
+# the purpose commits them: then no repo command, gate or setting reaches a worktree. snapshot skips
+# an ignored .idleflow whole, tracked or not; inside it, only an untracked file can be ignored. A rule
+# that un-ignores (`!`) is never the cause.
+conventions_ignored() {
+  local p v
+  if purpose_local || [ ! -f "$CONVENTIONS" ]; then return 1; fi
+  if "${G[@]}" check-ignore -q --no-index -- .idleflow; then p=.idleflow
+  elif ! "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1 \
+    && "${G[@]}" check-ignore -q --no-index -- .idleflow/conventions.md; then p=.idleflow/conventions.md
+  else return 1; fi
+  v="$("${G[@]}" check-ignore -v --no-index -- "$p" 2>/dev/null)" || v="an ignore rule"
+  printf '%s\n' "${v%%$'\t'*}"
+}
 
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
 # so nothing about the tooling reaches a committed file unasked; never under a local purpose.
@@ -4121,6 +4136,10 @@ Task: $tid")
     fi
     # setup is over: the run now uses the conventions it just committed
     if [ -f "$ACTIVE/run.json" ] && ! run_has_tasks; then conventions_to_run; fi
+    if ign="$(conventions_ignored)"; then
+      echo "snapshot: .idleflow/conventions.md cannot be committed ($ign), so no repo command, gate or setting reaches a worktree; remove that rule, or keep idleflow's files off git (purpose set solo)" >&2
+      exit 4
+    fi
     ;;
   resume)
     park=""; save=""
@@ -5893,6 +5912,7 @@ Task: $tid")
     for f in .idleflow/conventions.md "$lessons_rel"; do
       [ -f "$REPO/$f" ] || continue
       if "${G[@]}" check-ignore -q --no-index -- "$f" && purpose_local; then check_line ok shared "$f stays on this machine (purpose $(purpose_value))"
+      elif [ "$f" = .idleflow/conventions.md ] && ign="$(conventions_ignored)"; then check_line fail conventions-ignored "$f is ignored ($ign), so no repo command, gate or setting reaches a commit or a worktree" "remove that rule, or keep idleflow's files off git: idleflow-run.sh purpose set solo"
       elif "${G[@]}" check-ignore -q --no-index -- "$f"; then check_line warn shared "$f is ignored, so the team never sees it" "remove the rule that ignores it"
       elif ! "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then check_line warn shared "$f is not committed yet" "idleflow-run.sh snapshot"
       else check_line ok shared "$f is committed"; fi
