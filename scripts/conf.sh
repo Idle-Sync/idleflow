@@ -9,7 +9,9 @@
 # never sourced, and only the keys below with plain values are taken. Anything else is
 # reported on stderr and skipped; `idleflow-run.sh doctor` lists those lines.
 
-_IDLEFLOW_CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# the folder this file is in, without starting dirname (a process start is slow under Git Bash)
+_idleflow_d="${BASH_SOURCE[0]}"; case "$_idleflow_d" in */*) _idleflow_d="${_idleflow_d%/*}";; *) _idleflow_d=.;; esac
+_IDLEFLOW_CONF_DIR="$(cd "${_idleflow_d:-/}" && pwd)"
 
 # The git commands these scripts read paths from print them as they are. git's default
 # (core.quotePath) prints a non-ASCII path quoted and escaped ("caf\303\251.md"), which matches no

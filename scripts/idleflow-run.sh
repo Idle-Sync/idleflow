@@ -237,7 +237,9 @@
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# the folder this file is in, without starting dirname (a process start is slow under Git Bash)
+HERE="${BASH_SOURCE[0]}"; case "$HERE" in */*) HERE="${HERE%/*}";; *) HERE=.;; esac
+HERE="$(cd "${HERE:-/}" && pwd)"
 # shellcheck source=/dev/null
 source "$HERE/rt.sh"
 # shellcheck source=/dev/null
@@ -317,14 +319,11 @@ plan_title() { # plan_title <task-id>
 
 active_id() {
   [ -f "$ACTIVE/run.json" ] || { echo "no active run (idleflow-run.sh new <slug> first)" >&2; exit 1; }
-  local id started_on
-  id="$(idleflow_rt get "$ACTIVE/run.json" id)"
+  local id
+  # one process reads the id and warns when a plugin reload mid-run hands later agents a new version
+  # while this run keeps its old scripts
+  id="$(idleflow_rt runid "$ACTIVE/run.json" "$HERE/../.claude-plugin/plugin.json")" || id=""
   [ -n "$id" ] && [ "$id" != "null" ] || { echo "active run.json has no id; fix or delete .idleflow/runs/active" >&2; exit 1; }
-  # a plugin reload mid-run hands later agents a new version while this run keeps its old scripts
-  started_on="$(idleflow_rt get "$ACTIVE/run.json" plugin_version 2>/dev/null || echo unknown)"
-  if [ "$started_on" != unknown ] && [ "$started_on" != "$(plugin_version)" ]; then
-    echo "WARNING: run $id started on idleflow $started_on but this is idleflow $(plugin_version); agents and scripts may disagree. Finish the run, then restart Claude Code." >&2
-  fi
   echo "$id"
 }
 
@@ -2235,10 +2234,10 @@ past_pct() { [ "$2" -gt 0 ] && [ $(( ($1 - $2) * 100 )) -gt $(( $3 * $2 )) ]; }
 scope_stop_open() {
   local k v m0 t0 m t c
   case "$(conventions_value scope_warning)" in quiet|off) return 1;; esac
-  for k in scope_minutes0 scope_tasks0 scope_minutes scope_tasks scope_changes; do
-    v="$(idleflow_rt get "$ACTIVE/run.json" "$k" 2>/dev/null || true)"; case "$v" in ''|*[!0-9]*) v=0;; esac
-    case "$k" in scope_minutes0) m0=$v;; scope_tasks0) t0=$v;; scope_minutes) m=$v;; scope_tasks) t=$v;; *) c=$v;; esac
-  done
+  # the five numbers in one read
+  { read -r m0; read -r t0; read -r m; read -r t; read -r c; } < <(idleflow_rt getmany "$ACTIVE/run.json" \
+    scope_minutes0 scope_tasks0 scope_minutes scope_tasks scope_changes 2>/dev/null || true)
+  for k in m0 t0 m t c; do case "${!k:-}" in ''|*[!0-9]*) printf -v "$k" 0;; esac; done
   [ "$t0" -gt 0 ] || return 1
   past_pct "$m" "$m0" "${SCOPE_GROWTH_PCT:-25}" || past_pct "$t" "$t0" "${SCOPE_GROWTH_PCT:-25}" || [ "$c" -ge "${SCOPE_CHANGES:-3}" ]
 }
@@ -2932,20 +2931,20 @@ JSON
         # none; agents read them there, so the task gets a copy, kept out of git by the shared exclude file
         if purpose_local && [ -f "$CONVENTIONS" ]; then mkdir -p "$p/.idleflow" && cp "$CONVENTIONS" "$p/.idleflow/conventions.md"; fi
         # the task's own base: groups merged earlier move the branch, so gate/review must diff from here, not from the run start
-        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$("${G[@]}" rev-parse "$base")\""
-        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.worktree" "$(json_str "$(native_path "$p")")"
+        bsha="$("${G[@]}" rev-parse "$base")"
+        idleflow_rt setmany "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$bsha\"" "tasks.$tid.worktree" "$(json_str "$(native_path "$p")")"
+        # the three ports are recorded together once claimed; until then each claim is live, since its
+        # task records no port yet (claim_live)
         port="$(allocate_port "$tid")" || exit 1
-        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.port" "$port"
-        for kind in api db; do
-          kp="$(allocate_port "$tid" "$kind")" || exit 1
-          idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.port_$kind" "$kp"
-        done
+        kpa="$(allocate_port "$tid" api)" || exit 1
+        kpd="$(allocate_port "$tid" db)" || exit 1
         tmp="$(task_tmp "$tid")" || exit 1; mkdir -p "$tmp"
         # epoch seconds, so the retro's time log can subtract them without date parsing
-        idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_start" "$(date +%s)"
+        idleflow_rt setmany "$ACTIVE/run.json" "tasks.$tid.port" "$port" "tasks.$tid.port_api" "$kpa" \
+          "tasks.$tid.port_db" "$kpd" "tasks.$tid.t_start" "$(date +%s)"
         # the commit the first tasks branch from is the base a later gate is compared against
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
-        [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse "$base")\""
+        [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
         [ -n "$keep" ] || [ -z "$from" ] || bring_split "$tid" "$from" "$p" "$id"
         run_worktree_setup "$tid" "$p"
         native_path "$p"
