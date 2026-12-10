@@ -2923,6 +2923,9 @@ check "under a systemd user unit the rollover restarts that unit, and says what 
 ron="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-none" bash "$RUN" rollover restart 2>&1)"; ronc=$?
 rod="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-none" bash "$RUN" doctor 2>/dev/null; true)"
 check "with neither, the rollover restarts nothing and names the command that starts fresh, and the doctor says what a restart needs" '[ "$ronc" = 3 ] && echo "$ron" | has -F "cannot restart itself; start a fresh one in" && echo "$ron" | has -F "claude --model m#1 \"/idleflow:session-start\"" && echo "$rod" | has "^suggest rollover: no tmux pane or named systemd user unit"'
+git -C "$rv" config --local idleflow.rollover-declined true
+rodd="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-none" bash "$RUN" doctor 2>/dev/null; true)"
+check "a rollover restart declined in this clone stays quiet there, and says how to be asked again" '! echo "$rodd" | has "^suggest rollover" && echo "$rodd" | has "^ok rollover: a restart for /idleflow:rollover was declined here"'
 check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log" | tr -d " ")" = 1 ]'
 # a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
 idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
