@@ -3211,6 +3211,7 @@ JSON
       "${G[@]}" ls-files > "$lp"
       lessons_scan check "$f" "$lp" || { echo "lessons: could not read $(lessons_rel)" >&2; exit 2; }
       rc=0; idleflow_rt lessonsindex "$f" check 2>/dev/null || rc=$?
+      [ "$rc" != 2 ] || { echo "lessons: could not read $(lessons_rel)" >&2; exit 2; }
       [ "$rc" != 1 ] || echo index
       exit 0
     fi

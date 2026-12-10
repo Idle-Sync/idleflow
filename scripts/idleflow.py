@@ -2420,17 +2420,41 @@ LESSON_SEEN = re.compile(r"\s*\(seen ([0-9]+)x\)\s*$")
 LESSONS_INDEX = ("<!-- lessons index -->", "<!-- lessons index end -->")
 
 
-def lessons_parse(lines):
+def lessons_marks(lines):
+    """The index markers outside fenced blocks: (start, end) line indexes of the first start marker
+    with an end marker after it, or None, and the indexes of every other marker line, with the lines
+    between a further pair, which a write removes."""
+    fence, marks = False, []
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            fence = not fence
+        elif not fence and s in LESSONS_INDEX:
+            marks.append((i, s))
+    block, stray, k = None, [], 0
+    while k < len(marks):
+        i, s = marks[k]
+        if s == LESSONS_INDEX[0] and k + 1 < len(marks) and marks[k + 1][1] == LESSONS_INDEX[1]:
+            j = marks[k + 1][0]
+            if block is None:
+                block = (i, j)
+            else:
+                stray += range(i, j + 1)
+            k += 2
+        else:
+            stray.append(i)
+            k += 1
+    return block, stray
+
+
+def lessons_parse(lines, block):
     """(line number, scope items, text, seen) for each lesson line, as run.sh's lookup reads them:
     outside fenced blocks and the index, the scope up to the first `) `."""
-    out, fence, inside = [], False, False
+    out, fence = [], False
     for n, line in enumerate(lines, 1):
-        s = line.strip()
-        if s == LESSONS_INDEX[0]:
-            inside = True
-        if inside:
-            inside = s != LESSONS_INDEX[1]
+        if block and block[0] < n <= block[1] + 1:
             continue
+        s = line.strip()
         if s.startswith("```") or s.startswith("~~~"):
             fence = not fence
             continue
@@ -2471,30 +2495,38 @@ def lessons_index(lessons):
 
 
 def cmd_lessonsindex(path, mode="check"):
-    """check: exit 1 when the lessons file's index is missing while it has lessons, or out of step
-    with them. write: rewrite it, or put it above the lessons when the file has none."""
-    raw = open(path, encoding="utf-8", newline="").read()
-    nl = "\r\n" if "\r\n" in raw else "\n"
-    lines = raw.splitlines()
-    lessons = lessons_parse(lines)
-    strip = [l.strip() for l in lines]
-    start = strip.index(LESSONS_INDEX[0]) if LESSONS_INDEX[0] in strip else -1
-    end = strip.index(LESSONS_INDEX[1], start) if start >= 0 and LESSONS_INDEX[1] in strip[start:] else -1
-    block = lessons_index(lessons)
-    if start >= 0 and end >= 0:
-        new = lines[:start] + block + lines[end + 1:]
+    """check: exit 1 when the lessons file's index is missing while it has lessons, out of step with
+    them, or left in pieces by a merge. write: rewrite it, or put it above the lessons when the file
+    has none. Lines outside the index are written back as they were read. Exit 2: unreadable."""
+    try:
+        raw = open(path, "rb").read().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        sys.stderr.write("lessonsindex: %s: %s\n" % (path, e))
+        sys.exit(2)
+    lines = raw.split("\n")
+    last = lines.pop() if lines and lines[-1] == "" else None
+    cr = "\r" if raw.count("\r\n") * 2 > raw.count("\n") else ""
+    text = [l[:-1] if l.endswith("\r") else l for l in lines]
+    block, stray = lessons_marks(text)
+    lessons = lessons_parse(text, block)
+    new_block = [l + cr for l in lessons_index(lessons)]
+    keep = [i for i in range(len(lines)) if i not in set(stray)]
+    if block:
+        new = [lines[i] for i in keep if i < block[0]] + new_block + [lines[i] for i in keep if i > block[1]]
     else:
-        if mode == "check" and not lessons:
+        if mode == "check" and not lessons and not stray:
             return
-        at = strip.index("<!-- lessons start -->") if "<!-- lessons start -->" in strip else (
-            lessons[0][0] - 1 if lessons else len(lines))
-        new = lines[:at] + block + [""] + lines[at:]
+        rest = [i for i in keep]
+        at = next((k for k, i in enumerate(rest) if text[i].strip() == "<!-- lessons start -->"), None)
+        if at is None:
+            at = next((k for k, i in enumerate(rest) if lessons and i == lessons[0][0] - 1), len(rest))
+        new = [lines[i] for i in rest[:at]] + new_block + [cr] + [lines[i] for i in rest[at:]]
     if new == lines:
         return
     if mode != "write":
         sys.exit(1)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(nl.join(new) + nl)
+    with open(path, "wb") as f:
+        f.write(("\n".join(new) + ("\n" if last is not None or not new else "")).encode("utf-8"))
 
 
 def cmd_conventionsslim(template, past_lines, current, write="-"):
