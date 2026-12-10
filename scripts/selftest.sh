@@ -159,6 +159,9 @@ check "same version, no warning"       '[ -z "$(bash "$RUN" get id 2>&1 >/dev/nu
 v="$(bash "$RUN" get plugin_version)"; bash "$RUN" set plugin_version '"0.0.0"' 2>/dev/null
 check "other version warns on stderr"  'bash "$RUN" get id 2>&1 >/dev/null | has "started on idleflow 0.0.0"'
 bash "$RUN" set plugin_version "\"$v\"" 2>/dev/null
+gmf="$(mktemp)"; printf '{"a":{"b":"x"},"n":3}' > "$gmf"; idleflow_rt setmany "$gmf" a.c '"y"' n 4 d.e '[1,2]'
+check "getmany prints a line per key, empty for a missing one, and setmany writes every pair at once" '[ "$(idleflow_rt getmany "$gmf" a.b nope n d.e a.c)" = "$(printf "x\n\n4\n[1,2]\ny")" ] && ! idleflow_rt setmany "$gmf" a.b 2>/dev/null'
+rm -f "$gmf"
 bash "$RUN" set size '"M"'
 check "get/set size"                   '[ "$(bash "$RUN" get size)" = "M" ]'
 bash "$RUN" set tasks.T1.status '"building"'

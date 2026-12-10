@@ -2235,8 +2235,9 @@ scope_stop_open() {
   local k v m0 t0 m t c
   case "$(conventions_value scope_warning)" in quiet|off) return 1;; esac
   # the five numbers in one read
+  m0=""; t0=""; m=""; t=""; c=""
   { read -r m0; read -r t0; read -r m; read -r t; read -r c; } < <(idleflow_rt getmany "$ACTIVE/run.json" \
-    scope_minutes0 scope_tasks0 scope_minutes scope_tasks scope_changes 2>/dev/null || true)
+    scope_minutes0 scope_tasks0 scope_minutes scope_tasks scope_changes 2>/dev/null || true) || true
   for k in m0 t0 m t c; do case "${!k:-}" in ''|*[!0-9]*) printf -v "$k" 0;; esac; done
   [ "$t0" -gt 0 ] || return 1
   past_pct "$m" "$m0" "${SCOPE_GROWTH_PCT:-25}" || past_pct "$t" "$t0" "${SCOPE_GROWTH_PCT:-25}" || [ "$c" -ge "${SCOPE_CHANGES:-3}" ]
@@ -4207,9 +4208,10 @@ Task: $tid")
     idleflow_rt set "$ACTIVE/run.json" plugin_version "$(json_str "$(plugin_version)")"
     merged=""; again=""; split=""; goon=""
     for tid in $tids; do
-      t_merge="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.t_merge" 2>/dev/null || true)"
-      case "$t_merge" in ""|null) ;; *) merged="$merged $tid"; continue;; esac
-      if [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.status" 2>/dev/null || true)" = split ]; then split="$split $tid"; continue; fi
+      t_merge=""; t_status=""
+      { read -r t_merge; read -r t_status; } < <(idleflow_rt getmany "$ACTIVE/run.json" "tasks.$tid.t_merge" "tasks.$tid.status" 2>/dev/null || true) || true
+      case "${t_merge:-}" in ""|null) ;; *) merged="$merged $tid"; continue;; esac
+      if [ "${t_status:-}" = split ]; then split="$split $tid"; continue; fi
       # saved work is a change no report, gate or review has seen: the build is unfinished again
       if [ -n "$save" ] && save_unfinished "$tid"; then
         # a rejection the saved work was answering stays for the round that goes on
@@ -4234,8 +4236,8 @@ Task: $tid")
         "${G[@]}" branch -q -m "$br" "$kept"
       fi
       # its reviews, report and gate result were of the build that is gone; the rounds it used are not
-      n_retries="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || true)"
-      n_fixes="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || true)"
+      n_retries=""; n_fixes=""
+      { read -r n_retries; read -r n_fixes; } < <(idleflow_rt getmany "$ACTIVE/run.json" "tasks.$tid.retries" "tasks.$tid.fixes" 2>/dev/null || true) || true
       case "$n_retries" in ''|*[!0-9]*) n_retries=0;; esac
       case "$n_fixes" in ''|*[!0-9]*) n_fixes=0;; esac
       task_records_aside "$tid" report
