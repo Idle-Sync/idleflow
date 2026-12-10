@@ -4573,9 +4573,9 @@ Task: $tid")
           [ -f "$REPO/$f" ] || continue
           printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1 | grep -xF -- "$f" >/dev/null || rewrite+=("$f	$(dirname "$f")")
         done
-        for r in ${rewrite[@]+"${rewrite[@]}"}; do
-          f="${r%%	*}"; from="${r#*	}"
-          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" awk '
+        # the file with its links following the move (exit 3: none changed); LINKS=report prints, in
+        # place of the file, `<file>: <link> now points at <new place>` for each link to a moved path
+        layout_links() { awk '
             function norm(p,  n, i, a, st, k, out, slash) {
               slash = (p ~ /\/$/); n = split(p, a, "/"); k = 0
               for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue; if (a[i] == ".." && k > 0 && st[k] != "..") { k--; continue } st[++k] = a[i] }
@@ -4599,9 +4599,9 @@ Task: $tid")
               return p
             }
             BEGIN { while ((getline l < ENVIRON["MAP"]) > 0) if (split(l, m, " ") == 2) { nm++; mo[nm] = m[1]; mn[nm] = m[2] }
-                    from = ENVIRON["FROM"]; here = ENVIRON["HERE_DIR"]; hit = 0 }
-            /^ ? ? ?(```|~~~)/ { fence = !fence; print; next }
-            fence { print; next }
+                    from = ENVIRON["FROM"]; here = ENVIRON["HERE_DIR"]; rep = (ENVIRON["LINKS"] == "report"); hit = 0 }
+            /^ ? ? ?(```|~~~)/ { fence = !fence; if (!rep) print; next }
+            fence { if (!rep) print; next }
             { line = $0; out = ""
               while (match(line, /\]\([^)]*\)/)) {
                 t = substr(line, RSTART + 2, RLENGTH - 3); pre = substr(line, 1, RSTART + 1); line = substr(line, RSTART + RLENGTH)
@@ -4610,11 +4610,14 @@ Task: $tid")
                 if (t == "" || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/ || t ~ /^\// || t ~ /[ <>]/) { out = out pre t anchor title ")"; continue }
                 abs = norm((from == "." ? "" : from "/") t); nt = moved(abs)
                 r = (nt == abs && from == here) ? t : rel(here, nt)
-                if (r != t) hit = 1
+                if (r != t) { hit = 1; if (rep) print ENVIRON["SHOW"] ": " t anchor " now points at " r anchor }
                 out = out pre r anchor title ")"
               }
-              print out line }
-            END { exit hit ? 0 : 3 }' "$REPO/$f" > "$REPO/$f.layout.tmp"; then
+              if (!rep) print out line }
+            END { exit hit ? 0 : 3 }' "$@"; }
+        for r in ${rewrite[@]+"${rewrite[@]}"}; do
+          f="${r%%	*}"; from="${r#*	}"
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" LINKS=rewrite SHOW="" layout_links "$REPO/$f" > "$REPO/$f.layout.tmp"; then
             mv "$REPO/$f.layout.tmp" "$REPO/$f"
             if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
             elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
@@ -4624,6 +4627,16 @@ Task: $tid")
             [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map"; exit 1; }
           fi
         done
+        # the Markdown it does not rewrite (the team's own docs) is never edited: a link there to a moved
+        # path is named, for the human to fix. Only files that hold a link are read, one awk each.
+        rset=$'\n'"$(printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1)"$'\n'
+        while IFS= read -r -d '' f; do
+          case "$f" in .idleflow/runs/*) continue;; esac
+          case "$rset" in *$'\n'"$f"$'\n'*) continue;; esac
+          [ -f "$REPO/$f" ] || continue
+          case "$f" in */*) fd="${f%/*}";; *) fd=.;; esac
+          MAP="$map" FROM="$fd" HERE_DIR="$fd" LINKS=report SHOW="layout: $f" layout_links "$REPO/$f" || true
+        done < <("${G[@]}" grep -l -z -F --untracked -e '](' -- '*.md' 2>/dev/null || true)
         rm -f "$map"
         if [ "${#paths[@]}" -gt 0 ]; then
           uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
