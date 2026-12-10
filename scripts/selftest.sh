@@ -1336,15 +1336,15 @@ printf 'EXEC_WAIT_SECONDS=1\n' >> .idleflow/idleflow.conf
 # a task preview still serving, as preview starts one: in a session of its own
 idleflow_rt detach "$PWD" /dev/null .idleflow/runs/active/tasks/T2/preview.pid "sleep 60"; tpid="$(cat .idleflow/runs/active/tasks/T2/preview.pid 2>/dev/null)"
 w3="$(bash "$RUN" wt add T3 2>/dev/null)"; bash "$RUN" exec T3 -- sh -c 'sleep 60 & echo "$!" > child.pid; wait' >/dev/null 2>&1
-prid="$(bash "$RUN" get id)"; logn="$(wc -l < .idleflow/runs/log.jsonl)"
+prid="$(bash "$RUN" get id)"; logn="$(wc -l < .idleflow/runs/log.jsonl | tr -d ' ')"
 if [ "$(id -u)" != 0 ] && case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) false;; *) true;; esac; then
   chmod a-w .idleflow/runs
   bash "$RUN" finish "done" >/dev/null 2> "$scratch/fin.err"; rc=$?
   chmod u+w .idleflow/runs
-  check "a finish that cannot move the run leaves it active, unlogged, and says so" '[ "$rc" = 1 ] && [ -f .idleflow/runs/active/run.json ] && [ "$(wc -l < .idleflow/runs/log.jsonl)" = "$logn" ] && has -F "so the run is still active" "$scratch/fin.err"'
+  check "a finish that cannot move the run leaves it active, unlogged, and says so" '[ "$rc" = 1 ] && [ -f .idleflow/runs/active/run.json ] && [ "$(wc -l < .idleflow/runs/log.jsonl | tr -d " ")" = "$logn" ] && has -F "so the run is still active" "$scratch/fin.err"'
 fi
 bash "$RUN" wt rm T2; bash "$RUN" finish "done" >/dev/null
-check "finish ends the run's jobs and task previews, then moves and logs the run" '[ -n "$tpid" ] && ! kill -0 "$tpid" 2>/dev/null && ! kill -0 "$(cat "$w3/child.pid")" 2>/dev/null && [ "$(idleflow_rt get ".idleflow/runs/$prid/run.json" status)" = done ] && [ ! -e .idleflow/runs/active ] && [ "$(wc -l < .idleflow/runs/log.jsonl)" = $(( logn + 1 )) ]'
+check "finish ends the run's jobs and task previews, then moves and logs the run" '[ -n "$tpid" ] && ! kill -0 "$tpid" 2>/dev/null && ! kill -0 "$(cat "$w3/child.pid")" 2>/dev/null && [ "$(idleflow_rt get ".idleflow/runs/$prid/run.json" status)" = done ] && [ ! -e .idleflow/runs/active ] && [ "$(wc -l < .idleflow/runs/log.jsonl | tr -d " ")" = $(( logn + 1 )) ]'
 bash "$RUN" wt rm T3; rm -f .idleflow/idleflow.conf; [ ! -f "$scratch/conf.bak" ] || mv "$scratch/conf.bak" .idleflow/idleflow.conf
 # a leftover run whose job pid now names a process that started after it (pids are reused after a
 # reboot) is parked without signalling that process
@@ -1362,8 +1362,8 @@ busy_job() { # busy_job <job dir>: a live stand-in job; on Git Bash the runtime 
   else idleflow_rt detach "$PWD" /dev/null "$1/pid" "sleep 60"; live="$(cat "$1/pid")"; fi
 }
 busy_job "$jb"
-nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)"; out="$(bash "$RUN" new after-busy 2>&1)"; rc=$?
-check "new refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$brid" ] && has -F "new: the active run, which a new run would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "new --park <slug>" <<< "$out" && kill -0 "$live" 2>/dev/null'
+nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"; out="$(bash "$RUN" new after-busy 2>&1)"; rc=$?
+check "new refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l | tr -d " ")" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$brid" ] && has -F "new: the active run, which a new run would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "new --park <slug>" <<< "$out" && kill -0 "$live" 2>/dev/null'
 nid="$(bash "$RUN" new --park after-busy 2>"$scratch/park.err")"
 check "a parked run stays in the work history as abandoned" 'bash "$RUN" history "$brid" | has "^- run: .*; abandoned; care "'
 if [ -z "$on_windows" ]; then
@@ -1375,8 +1375,8 @@ else
 fi
 printf '## Tasks\n' > ".idleflow/runs/$brid/plan.md"; jb=".idleflow/runs/active/tasks/TB/jobs/1"; mkdir -p "$jb"
 busy_job "$jb"
-nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)"; out="$(bash "$RUN" resume "$brid" 2>&1)"; rc=$?
-check "resume refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l)" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$nid" ] && [ -d ".idleflow/runs/$brid" ] && has -F "resume: the active run, which resuming $brid would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "resume --park $brid" <<< "$out" && kill -0 "$live" 2>/dev/null'
+nruns="$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"; out="$(bash "$RUN" resume "$brid" 2>&1)"; rc=$?
+check "resume refuses while a job of the run it would park still runs, and moves nothing" '[ "$rc" = 1 ] && [ "$(find .idleflow/runs -mindepth 1 -maxdepth 1 | wc -l | tr -d " ")" = "$nruns" ] && [ "$(bash "$RUN" get id)" = "$nid" ] && [ -d ".idleflow/runs/$brid" ] && has -F "resume: the active run, which resuming $brid would park, may still be built by another session: job 1 of TB still runs" <<< "$out" && has -F "resume --park $brid" <<< "$out" && kill -0 "$live" 2>/dev/null'
 bash "$RUN" resume --park "$brid" >/dev/null 2>"$scratch/park.err"; rc=$?
 if [ -z "$on_windows" ]; then
   check "resume --park parks it anyway and resumes" '[ "$rc" = 0 ] && [ "$(bash "$RUN" get id)" = "$brid" ] && [ "$(idleflow_rt get ".idleflow/runs/$nid/run.json" status)" = abandoned ] && ! kill -0 "$live" 2>/dev/null'
@@ -1533,7 +1533,7 @@ check "plan-check flags a protected file named inside its folder, and every task
 printf '%s\n' '## Tasks' '### T1 — one' 'owns: [.claude/**]' > .idleflow/runs/active/plan.md
 check "plan-check refuses a task heading it cannot read, and a plan with no task" 'out="$(bash "$RUN" plan-check 2>&1)"; [ $? = 1 ] && echo "$out" | has "### T1 — one\" is not a task heading" && echo "$out" | has "has no task"'
 printf '%s\n' '## Tasks' '### T1: one' 'owns: [.CLAUDE/Agents/**, src/**]' 'entry_points: [src/a.py]' > .idleflow/runs/active/plan.md
-check "plan-check folds case only where the guard does" 'command -v cygpath >/dev/null 2>&1 || bash "$RUN" plan-check >/dev/null'
+check "plan-check folds case only where the guard does" 'if command -v cygpath >/dev/null 2>&1; then true; elif [ "$(uname -s)" = Darwin ]; then ! bash "$RUN" plan-check >/dev/null 2>&1; else bash "$RUN" plan-check >/dev/null; fi'
 printf '%s\n' '## Tasks' '### T1: fix the writer' 'cause: `source src/a/x.py:write`' 'owns: [src/a/**]' '### T2: reader follows' 'cause: with T1  # comment' 'owns: [src/r/**]' \
   '### T3: frozen format' 'cause: symptom — the log format is frozen' 'owns: [src/s/**]' '### T4: other' 'cause: none   ' 'owns: [src/t/**]' \
   '### T5: a method' 'cause: source src/lib.rs:Side::choose_move' 'owns: [src/lib.rs]' '### T6: copied from context.md' 'cause: source src/y.py:write — writes the choice: wrong' 'owns: [src/y.py]' > .idleflow/runs/active/plan.md
@@ -2437,7 +2437,7 @@ if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
   check "slop-frames times a video that starts late from its first frame" '[ "$lrc" = 0 ] && [ "$(wc -l < "$vf/late/frames.tsv" | tr -d " ")" = 4 ] && has -x "2${T}mid${T}3.00${T}2.00${T}4.00${T}scene-2-mid.png" "$vf/late/frames.tsv"'
   # an h264 stream in a container with no index, few keyframes and four scenes: each frame is still
   # the one at its time
-  tscol() { ffmpeg -hide_banner -loglevel error -nostdin -i "$vf/ts/$1" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null | od -An -tu1 | awk '{ r = $1; g = $2; b = $3; print (r > 200 && g < 60) ? "red" : ((b > 200 && r < 60) ? "blue" : ((g > 100 && r < 60 && b < 60) ? "green" : ((r > 200 && g > 200) ? "white" : "other"))) }'; }
+  tscol() { ffmpeg -hide_banner -loglevel error -nostdin -i "$vf/ts/$1" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null | od -An -tu1 | awk 'NF { r = $1; g = $2; b = $3; print (r > 200 && g < 60) ? "red" : ((b > 200 && r < 60) ? "blue" : ((g > 100 && r < 60 && b < 60) ? "green" : ((r > 200 && g > 200) ? "white" : "other"))) }'; }
   if ffmpeg -hide_banner -loglevel error -nostdin -f lavfi -i color=c=red:s=160x120:d=8 -f lavfi -i color=c=blue:s=160x120:d=2 -f lavfi -i color=c=green:s=160x120:d=8 -f lavfi -i color=c=white:s=160x120:d=8 -filter_complex '[0][1][2][3]concat=n=4:v=1' -c:v libx264 -g 250 -f mpegts "$vf/sparse.ts" >/dev/null 2>&1; then
     bash "$FRAMES" "$vf/sparse.ts" "$vf/ts" >/dev/null 2>&1; tsrc=$?
     check "slop-frames takes the frame at its time in an h264 stream with no index and few keyframes" '[ "$tsrc" = 0 ] && [ "$(tscol scene-1-mid.png)" = red ] && [ "$(tscol scene-2-cut.png)" = blue ] && [ "$(tscol scene-3-mid.png)" = green ] && [ "$(tscol scene-4-mid.png)" = white ] && has -x "4${T}mid${T}22.00${T}18.00${T}26.00${T}scene-4-mid.png" "$vf/ts/frames.tsv"'
@@ -2865,7 +2865,7 @@ printf '{"version":2,"plugins":{}}\n' > "$cxh/.claude/plugins/installed_plugins.
 idleflow_rt set "$cx/.claude/settings.local.json" model '"test-7[1m]"'
 printf 'warn 10\nwindow *[1m]* 8000\nwindow *test-7* 10000\n' > "$cx/.idleflow/context.conf"
 cxin s2 UserPromptSubmit | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx2.out"
-check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log")" = 1 ]'
+check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log" | tr -d " ")" = 1 ]'
 # a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
 idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
 cxin s4 Stop | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") >/dev/null
