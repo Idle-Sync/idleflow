@@ -26,14 +26,15 @@ The argument picks the step: `find`, `add` or `backfill`. With none, `find` the 
 
 1. Look for a lesson that says the same thing: `bash "$RUN" lessons <the paths it applies to> --words <its key words>`. If one does, rewrite that line in place: add the new run id beside the old (outside a run, the date), raise `(seen Nx)` by one, and widen its scope when the new case reaches further. Never add a second line for the same lesson.
 2. Otherwise append one line at the end in the format above, with the narrowest scope that covers it: paths for code there, area words for a concern no path names, no scope only when it applies to every change.
-3. Outside a run, commit the lessons file alone: `docs: lesson: <the lesson in a few words>`, in the commit format `bash "$RUN" commit-style` prints.
+3. Then `bash "$RUN" lessons --index`, which rewrites the file's index of scopes; never edit the index by hand.
+4. Outside a run, commit the lessons file alone: `docs: lesson: <the lesson in a few words>`, in the commit format `bash "$RUN" commit-style` prints.
 
 ## Backfill
 
-For the lines `/idleflow:doctor` reports (`bash "$RUN" lessons --check`: `old <line>` for an unscoped lesson, `stale <line> <glob>` for a scope glob no tracked file matches, `dup <line> <line>` for one lesson on two lines):
+For the lines `/idleflow:doctor` reports (`bash "$RUN" lessons --check`: `old <line>` for an unscoped lesson, `stale <line> <glob>` for a scope glob no tracked file matches, `dup <line> <line>` for one lesson on two lines, `index` for an index out of step, which `bash "$RUN" lessons --index` rewrites):
 1. Each old line: propose a scope from what the lesson names and where that is in the code (search for it). Each stale glob: find where the code moved, or propose removing the lesson when its code is gone. Each dup: propose one line in place of both, with both run ids, the higher `(seen Nx)` raised by one, and the scopes joined.
 2. Show the proposed lines, before and after, and ask once: **Apply them all** / **Choose which** (multiSelect, four per question) / **Not now**.
-3. Write the chosen lines in place, then commit the lessons file alone: `docs: scope the lessons`, in the commit format `bash "$RUN" commit-style` prints.
+3. Write the chosen lines in place, run `bash "$RUN" lessons --index`, then commit the lessons file alone: `docs: scope the lessons`, in the commit format `bash "$RUN" commit-style` prints.
 
 ## Rules
 

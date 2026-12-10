@@ -34,6 +34,7 @@ Subcommands:
   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
   conventionsslim <template> <past-lines> <conventions.md> [write]  the conventions file rebuilt on the current template
   conventionslines <file>                 a hash per line, for templates/conventions-past-lines.txt
+  lessonsindex <lessons.md> [check|write]  the lessons file's index of scopes: exit 1 when out of step, or rewrite it
 """
 import json
 import os
@@ -2415,6 +2416,125 @@ def cmd_conventionslines(path):
             print(conv_hash(line))
 
 
+LESSON_LINE = re.compile(r"^- \[[^\]]*\] ")
+LESSON_SEEN = re.compile(r"\s*\(seen ([0-9]+)x\)\s*$")
+LESSONS_INDEX = ("<!-- lessons index -->", "<!-- lessons index end -->")
+# a line the index writes: its summary, a scope or one of its lessons; never a lesson line
+INDEX_LINE = re.compile(r"^(\d+ lessons?\. .*|No lessons yet\.|- (?!\[).*|  - .*)$")
+
+
+def lessons_marks(lines):
+    """The index markers outside fenced blocks: (start, end) line indexes of the first start marker
+    with an end marker after it, or None, and the indexes a write removes: every other marker line,
+    and the index lines between a further pair. Any other line there, a lesson above all, stays."""
+    fence, marks = False, []
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            fence = not fence
+        elif not fence and s in LESSONS_INDEX:
+            marks.append((i, s))
+    block, stray, k = None, [], 0
+    while k < len(marks):
+        i, s = marks[k]
+        if s == LESSONS_INDEX[0] and k + 1 < len(marks) and marks[k + 1][1] == LESSONS_INDEX[1]:
+            j = marks[k + 1][0]
+            if block is None:
+                block = (i, j)
+            else:
+                stray += [i, j] + [x for x in range(i + 1, j) if INDEX_LINE.match(lines[x].strip("\r"))]
+            k += 2
+        else:
+            stray.append(i)
+            k += 1
+    return block, stray
+
+
+def lessons_parse(lines):
+    """(line number, scope items, text, seen) for each lesson line, as idleflow-run.sh's lookup reads them:
+    outside fenced blocks, the scope up to the first `) `. No index line is a lesson line."""
+    out, fence = [], False
+    for n, line in enumerate(lines, 1):
+        s = line.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            fence = not fence
+            continue
+        if fence or not LESSON_LINE.match(line):
+            continue
+        rest = LESSON_LINE.sub("", line, count=1)
+        scope, text, e = "", rest, rest.find(") ")
+        if rest.startswith("(") and e > 0:
+            scope, text = rest[1:e], rest[e + 2:]
+        m = LESSON_SEEN.search(text)
+        seen = int(m.group(1)) if m else 1
+        text = LESSON_SEEN.sub("", text).strip()
+        items = [i.strip() for i in scope.split(",") if i.strip()]
+        out.append((n, items, text, seen))
+    return out
+
+
+def lessons_index(lessons):
+    """The index block: each scope with its lessons, the most seen scope and lesson first."""
+    groups = {}
+    for n, items, text, seen in lessons:
+        for it in items or [""]:
+            groups.setdefault(it, []).append((seen, n, text))
+    def short(text):
+        words = text.split()
+        t = " ".join(words[:14]) + (" …" if len(words) > 14 else "")
+        return t + ("`" if t.count("`") % 2 else "")
+    body = ["%d lesson%s. Each scope, the most seen first, with its lessons." % (len(lessons), "" if len(lessons) == 1 else "s")
+            if lessons else "No lessons yet."]
+    order = sorted(groups, key=lambda k: (-sum(s for s, _, _ in groups[k]), k == "", k.lower()))
+    for k in order:
+        rows = sorted(groups[k], key=lambda r: (-r[0], r[1]))
+        name = "every change" if k == "" else ("`%s`" % k if re.search(r"[/*?.]", k) else k)
+        body.append("- %s: %d lesson%s, seen %dx" % (name, len(rows), "" if len(rows) == 1 else "s",
+                                                    sum(r[0] for r in rows)))
+        body += ["  - %s%s" % (short(t), " (seen %dx)" % s if s > 1 else "") for s, _, t in rows]
+    return [LESSONS_INDEX[0]] + body + [LESSONS_INDEX[1]]
+
+
+def cmd_lessonsindex(path, mode="check"):
+    """check: exit 1 when the lessons file's index is missing while it has lessons, out of step with
+    them, or left in pieces by a merge. write: rewrite it, or put it above the lessons when the file
+    has none. Lines outside the index are written back as they were read. Exit 2: unreadable."""
+    try:
+        raw = open(path, "rb").read().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        sys.stderr.write("lessonsindex: %s: %s\n" % (path, e))
+        sys.exit(2)
+    lines = raw.split("\n")
+    last = lines.pop() if lines and lines[-1] == "" else None
+    cr = "\r" if raw.count("\r\n") * 2 > raw.count("\n") else ""
+    text = [l[:-1] if l.endswith("\r") else l for l in lines]
+    block, stray = lessons_marks(text)
+    lessons = lessons_parse(text)
+    new_block = [l + cr for l in lessons_index(lessons)]
+    keep = [i for i in range(len(lines)) if i not in set(stray)]
+    if block:
+        # a line inside the index that the index did not write, a lesson a merge put there above
+        # all, is kept, below the new index
+        inside = [lines[i] for i in keep if block[0] < i < block[1]
+                  and text[i].strip() and not INDEX_LINE.match(text[i].strip())]
+        new = ([lines[i] for i in keep if i < block[0]] + new_block + inside
+               + [lines[i] for i in keep if i > block[1]])
+    else:
+        if mode == "check" and not lessons and not stray:
+            return
+        rest = [i for i in keep]
+        at = next((k for k, i in enumerate(rest) if text[i].strip() == "<!-- lessons start -->"), None)
+        if at is None:
+            at = next((k for k, i in enumerate(rest) if lessons and i == lessons[0][0] - 1), len(rest))
+        new = [lines[i] for i in rest[:at]] + new_block + [cr] + [lines[i] for i in rest[at:]]
+    if new == lines:
+        return
+    if mode != "write":
+        sys.exit(1)
+    with open(path, "wb") as f:
+        f.write(("\n".join(new) + ("\n" if last is not None or not new else "")).encode("utf-8"))
+
+
 def cmd_conventionsslim(template, past_lines, current, write="-"):
     """Rebuild a repo's conventions file from the current template.
 
@@ -2526,6 +2646,7 @@ def main(argv):
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
         "models": cmd_models,
         "conventionsslim": cmd_conventionsslim, "conventionslines": cmd_conventionslines,
+        "lessonsindex": cmd_lessonsindex,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)
