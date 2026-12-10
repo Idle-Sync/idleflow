@@ -1,5 +1,5 @@
 ---
-description: "Hand a long session off to a fresh conversation: wait for everything it started to end, write the handoff, then restart it in its tmux pane or systemd user unit. Use when the context hook says the window is filling, or when asked to roll over."
+description: "Hand a long session off to a fresh conversation: wait for everything it started to end, write the handoff, then restart it in its tmux pane or `systemd --user` unit. Use when the context hook says the window is filling, or when asked to roll over."
 argument-hint: "[anything the next session must know]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion
 ---
@@ -22,4 +22,4 @@ Notes from the human: $ARGUMENTS
    - exit 3: nothing can restart this session; show the human its line, the command that starts the fresh one;
    - exit 1: something is running again; back to step 2.
 
-**What a restart needs**, said once when `bash "$RUN" rollover how` prints `none:`: a session started inside tmux restarts in its own pane; one a systemd user unit runs restarts with that unit, whose start command must open a new conversation that runs `/idleflow:session-start`. `git config --local idleflow.rollover-command '<command>'` sets the command a tmux pane restarts with (default `claude "/idleflow:session-start"`).
+**What a restart needs**, said once when `bash "$RUN" rollover how` prints `none:`: a session started inside tmux restarts in its own pane; one a `systemd --user` unit runs restarts with that unit, whose start command must open a new conversation that runs `/idleflow:session-start`. `git config --local idleflow.rollover-command '<command>'` sets the command a tmux pane restarts with (default `claude "/idleflow:session-start"`).
