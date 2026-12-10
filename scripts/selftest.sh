@@ -85,10 +85,12 @@ echo "runtime: $(idleflow_rt_name)"
 # Everything the suite makes is inside one folder mktemp made, private to this OS user: the repo, the
 # folders named after it (its worktrees, links, copies and backups) and, through TMPDIR, every later
 # mktemp. Nothing is made at a name in the shared temp folder another user could guess and create first.
-SUITE_PARENT="$(mktemp -d)" && SUITE_PARENT="$(cd "$SUITE_PARENT" && pwd)" \
-  && [ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && mkdir "$SUITE_PARENT/repo" "$SUITE_PARENT/tmp" \
+sp="$(mktemp -d)" && sp="$(cd "$sp" && pwd)" || { echo "selftest: cannot make a private temp folder" >&2; exit 1; }
+readonly SUITE_PARENT="$sp"
+cleanup() { cd / ; rm -rf "$SUITE_PARENT" 2>/dev/null || true; }
+trap cleanup EXIT
+[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && mkdir "$SUITE_PARENT/repo" "$SUITE_PARENT/tmp" \
   || { echo "selftest: cannot make a private temp folder" >&2; exit 1; }
-readonly SUITE_PARENT
 export TMPDIR="$SUITE_PARENT/tmp"
 d="$SUITE_PARENT/repo"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
@@ -96,8 +98,6 @@ d="$SUITE_PARENT/repo"
 # once instead
 readonly SUITE_ROOT="$d"
 readonly d
-cleanup() { cd / ; rm -rf "$SUITE_PARENT" 2>/dev/null || true; }
-trap cleanup EXIT
 # The suite runs with a user git config of its own, as on a CI runner: no identity, no aliases, hooks
 # or settings of the developer's. A commit without the commit helper's identity then fails here as it
 # would on every runner. Only the folders the user trusts (safe.directory, which a container job sets)
@@ -2598,7 +2598,6 @@ check "every rule ui-rules-scan reports has its severity in the design review" '
 git init -q "$d/gc-probe"
 check "the suite runs with its own git config, so a commit without the helper's identity fails here as on a runner" '[ "$GIT_CONFIG_GLOBAL" = "$SUITE_GITCONFIG" ] && [ -O "$SUITE_GITCONFIG" ] && [ "$(git config --global user.useConfigOnly)" = true ] && [ -d "$d/gc-probe/.git" ] && ! (cd "$d/gc-probe" && git commit -q --allow-empty -m probe) 2>/dev/null'
 check "a check cannot move the suite's folder: d is read-only" '! (d=/elsewhere) 2>/dev/null && [ "$d" = "$SUITE_ROOT" ]'
-check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT/$(mktemp -u)" in "$SUITE_PARENT"/*"$SUITE_PARENT"/*) true;; *) false;; esac && [ -z "$(ls -A "$(dirname "$SUITE_PARENT")" 2>/dev/null | grep -F "$(basename "$SUITE_PARENT")" | grep -vxF "$(basename "$SUITE_PARENT")")" ]'
 # #318 item 4: /idleflow:design passes, and the polish pass after merge
 check "component_add is a repo command" 'grep -q "^REPO_COMMANDS=.* component_add\"" "$HERE/idleflow-run.sh"'
 check "the design agents read the design knowledge base, which gives each principle sourced examples and when it does not apply" 'kb="$HERE/../docs/research/design-knowledge.md"; [ -f "$kb" ] && has "^Research date: " "$kb" && np="$(grep -c "^### [0-9]" "$kb")"; [ "$np" -ge 60 ] && [ "$(grep -c "^- \*\*Seen in\*\*:" "$kb")" = "$np" ] && [ "$(grep -c "^- \*\*Not when\*\*:" "$kb")" = "$np" ] && [ "$(grep -c "^- \*\*Sources\*\*:" "$kb")" = "$np" ] && has -i "^#.*usability principles" "$kb" && has -i "^#.*feedback and continuity" "$kb"'
@@ -3279,5 +3278,7 @@ mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tok
 (cd "$gq" && bash "$RUN" context evil >/dev/null 2>&1); cxc=$?
 check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! -e "$gq/pwned" ] && [ "$cxc" = 1 ]'
 
+# last, so every section before it is covered
+check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT/$(mktemp -u)" in "$SUITE_PARENT"/*"$SUITE_PARENT"/*) true;; *) false;; esac && [ -z "$(ls -A "$(dirname "$SUITE_PARENT")" 2>/dev/null | grep -F "$(basename "$SUITE_PARENT")" | grep -vxF "$(basename "$SUITE_PARENT")")" ]'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
