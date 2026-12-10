@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runtime picker. Sourced by run.sh, diff-gate.sh, selftest.sh and the hook scripts
+# Runtime picker. Sourced by idleflow-run.sh, diff-gate.sh, selftest.sh and the hook scripts
 # (kill-guard, attribution-guard, ownership-guard, context-hook, route-classify).
 #
 #   idleflow_rt <subcommand> [args...]
@@ -16,7 +16,7 @@
 # bash (macOS ships 3.2 as /bin/bash) stops here with what to do, before anything it cannot parse.
 # A hook script sets IDLEFLOW_HOOK=1 first: a hook runs in every session of every project, and an
 # exit 2 from a PreToolUse hook blocks the tool call, so on an old bash a hook exits 0 and allows.
-# The guards must never brick a session; run.sh and the selftest still stop with the message.
+# The guards must never brick a session; idleflow-run.sh and the selftest still stop with the message.
 # IDLEFLOW_TEST_BASH_MAJOR lets the selftest act as an old bash, since BASH_VERSINFO is read-only.
 if [ "${IDLEFLOW_TEST_BASH_MAJOR:-${BASH_VERSINFO[0]:-0}}" -lt 4 ]; then
   if [ "${IDLEFLOW_HOOK:-}" = 1 ]; then
@@ -61,7 +61,7 @@ idleflow_rt() {
   "$_IDLEFLOW_PY" -I "$_IDLEFLOW_RT_DIR/idleflow.py" "$@"
 }
 
-# Prints which runtime idleflow_rt would use. Used by `run.sh conf`, doctor and selftest.
+# Prints which runtime idleflow_rt would use. Used by `idleflow-run.sh conf`, doctor and selftest.
 idleflow_rt_name() {
   _idleflow_python
   if [ -z "$_IDLEFLOW_PY" ]; then echo "none"; return; fi

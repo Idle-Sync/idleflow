@@ -1,6 +1,6 @@
 # Index
 
-A map of this repository for a first-time reader. `run.sh docs` writes the blocks between
+A map of this repository for a first-time reader. `idleflow-run.sh docs` writes the blocks between
 `idleflow:generated` and `idleflow:end` markers and `/idleflow:doctor` checks them; edit only the
 one-line descriptions after the dashes, and everything outside the markers.
 

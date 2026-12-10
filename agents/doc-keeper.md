@@ -11,7 +11,7 @@ Inputs in your prompt: repo root; the paths of `progress.md`, `index.md`, `prd.m
 
 Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the research folder live in `idleflow-docs/` by default, and the lessons file in `.idleflow/`; when your prompt gives a path for one, use that path instead.
 
-Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` are written by `run.sh docs`; never edit them, and never count a claim inside them as yours to fix.
+Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` are written by `idleflow-run.sh docs`; never edit them, and never count a claim inside them as yours to fix.
 
 ## What you may change
 

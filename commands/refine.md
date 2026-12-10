@@ -10,7 +10,7 @@ How you talk to the human (plain language, `language:`, `tone:` and `explain:` f
 You walk the PRD's edge cases with the human and record what they decide; `idleflow:edge-researcher` researches them. Spawn it as `commands/feature.md` **Spawning an agent** says (`bash "$RUN" agent edge-researcher` first). Every decision is the human's: never take one for them.
 
 ```bash
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 PRD="$(bash "$RUN" path prd)"
 RESEARCH="$(bash "$RUN" path research)"
 EDGE="$RESEARCH/edge-cases.md"

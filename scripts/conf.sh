@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Config loader. Sourced by run.sh and diff-gate.sh.
+# Config loader. Sourced by idleflow-run.sh and diff-gate.sh.
 #
 #   idleflow_load_conf <repo-root> [file] -> the plugin's config/idleflow.conf, then <repo-root>/.idleflow/idleflow.conf
 #                                           (or [file], when given) on top
@@ -7,7 +7,7 @@
 #
 # The project file is committed, so it comes from whoever pushed to the repo: it is parsed,
 # never sourced, and only the keys below with plain values are taken. Anything else is
-# reported on stderr and skipped; `run.sh doctor` lists those lines.
+# reported on stderr and skipped; `idleflow-run.sh doctor` lists those lines.
 
 _IDLEFLOW_CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

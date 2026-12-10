@@ -86,21 +86,21 @@ programs read back keeps its compatibility rules either way.
 ## Records
 
 Where this repo keeps the records idleflow reads and writes. Point a line at a file the repo already
-keeps instead of getting a second set. `run.sh path <name>` resolves each one. Unset or missing lines
+keeps instead of getting a second set. `idleflow-run.sh path <name>` resolves each one. Unset or missing lines
 mean the default.
 
 - `prd_file`, `progress_file`, `index_file`, `vocabulary_file`, `sessions_dir`, `time_log`,
   `debt_file`, `learning_log`: relative paths inside the repo. The debt file holds what a quick,
   `care: blitz` or `care: mvp` run skipped or let through, one `## ` entry per item, committed; the
   run that fixes an entry removes it in the same commit. `learning_log` is written only under
-  `learning: teach`. The vocabulary file holds one term per concept for the repo's docs (`run.sh vocab`).
+  `learning: teach`. The vocabulary file holds one term per concept for the repo's docs (`idleflow-run.sh vocab`).
 - `layout`: `new` (default) keeps the docs people read in `idleflow-docs/` and idleflow's records in
   `.idleflow/`. `old` keeps the pre-layout places: the PRD, progress, index, vocabulary, debt and
   learning files at the repo root, and sessions, design system, market research and research under
-  `docs/`. `run.sh layout keep` writes `old`; `run.sh layout move` moves the files, writes `new` and
+  `docs/`. `idleflow-run.sh layout keep` writes `old`; `idleflow-run.sh layout move` moves the files, writes `new` and
   points the lines above at the new places. A line above whose value is one of those old places
   counts as that old default, not as a choice.
-- `generated_docs`: the Markdown files whose generated blocks `run.sh docs` keeps, space-separated,
+- `generated_docs`: the Markdown files whose generated blocks `idleflow-run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
   and `CLAUDE.md` even when kept out of git. Name the files when the repo holds Markdown whose
   markers are content (a template it ships).
@@ -112,7 +112,7 @@ mean the default.
   pick the same number).
 - `history_in`: where the work history (`.idleflow/idleflow-work-history.md`, one section per run
   and a line per merged task, kept after worktrees, branches and run folders are gone;
-  `run.sh history <id>`) lives: `repo` commits it when each run finishes or is parked; `local` keeps
+  `idleflow-run.sh history <id>`) lives: `repo` commits it when each run finishes or is parked; `local` keeps
   it in this clone only (listed in `.git/info/exclude`). Unset means `local`.
 - `run_records`: what happens to a `done` run's folder under `.idleflow/runs/` (plan, reviews, gate
   results, decisions, reports): `keep` leaves it as the run's archive, and the work history names it
@@ -166,7 +166,7 @@ Internal ids (T2, R3, C1) are never shown on their own in any tone.
 How idleflow fits a repo's own rules. Unset or missing lines keep idleflow's defaults. A command here
 (`worktree_setup`, `gate`, `services`, `services_start`, `code_map_query`, `code_map_status`,
 `component_add`) runs only as committed, and only after each human approved that exact text on their
-own clone (`run.sh approve <key>`, kept in local git config); a changed command is asked about again.
+own clone (`idleflow-run.sh approve <key>`, kept in local git config); a changed command is asked about again.
 `unset`: nobody has decided, so setup and the end of a run may propose one; `none`: the repo goes
 without.
 
@@ -199,7 +199,7 @@ without.
 - `preview` and `preview_url`: the command that serves the app from a checkout
   (`npm run dev -- --port "$IDLEFLOW_PORT"`) and its address, which must be on this machine
   (`http://localhost:${IDLEFLOW_PORT}`; `${IDLEFLOW_PORT}` is replaced with the task's port). The
-  design reviewer starts it in a task's worktree only through `run.sh preview`, to screenshot phone
+  design reviewer starts it in a task's worktree only through `idleflow-run.sh preview`, to screenshot phone
   and desktop widths when a browser tool is available. Same approval rule as `gate`. When the app
   needs an API and a database to show a task's work, the command starts the worktree's whole stack:
   the API from the worktree's code on `$IDLEFLOW_PORT_API`, and its own database on
@@ -218,7 +218,7 @@ without.
 - `shared_resources`: what the repo's commands use that cannot be given to each task on its own, as
   `<name> — <what uses it>` parts separated by `;` (`integration-db — the suites under
   tests/integration, which process every due row`); a name is `[a-z0-9-]`. A task whose plan section
-  names one under `uses:` holds it while each of its commands runs through `run.sh exec`, and the gate
+  names one under `uses:` holds it while each of its commands runs through `idleflow-run.sh exec`, and the gate
   holds all of them; every command of the holding task goes on, others wait up to
   `LOCK_WAIT_SECONDS`. The hold is per machine, so other runs and clones naming it wait too. Declare
   a resource only when it cannot be split: one a command can point at per task (a database named
@@ -233,7 +233,7 @@ without.
   <task title>`). Either way the subject says what changed and reads on its own in `git log`; run and
   task ids go in the body (`Run:`, `Task:`), never the subject. `unset`, and the retired `idleflow`
   (task commits `T1: ...`), follow the style the repo's history uses, else `conventional`
-  (`run.sh commit-style` prints the one in force); setup asks.
+  (`idleflow-run.sh commit-style` prints the one in force); setup asks.
 - `rereview`: who looks again after a fix round that changed code. `touched` re-runs the reviewers
   that rejected and those whose area the fix changed (code, styles and markup, docs), unless the fix
   is larger than `REREVIEW_ALL_LINES` or changed files no finding named; an approval that stands is
@@ -268,9 +268,9 @@ How idleflow treats a project whose end users are programs and developers. Set b
 
 - `track`: `app` (the default; a missing line means `app`) adds nothing to any run. `system` is for
   an engine, library, backend runtime, database layer, protocol or other infrastructure: six docs in
-  the folder `run.sh path system` prints (`design.md`, `invariants.md`, `decisions.md`, `budgets.md`,
+  the folder `idleflow-run.sh path system` prints (`design.md`, `invariants.md`, `decisions.md`, `budgets.md`,
   `stability.md`, `threat-model.md`, from `templates/system/`) bind every run. Each plan task names
-  the invariants (`INV-<n>`) and budgets (`BUD-<n>`) its change could touch, and `run.sh plan-check`
+  the invariants (`INV-<n>`) and budgets (`BUD-<n>`) its change could touch, and `idleflow-run.sh plan-check`
   requires both fields; test design adds property, fuzz or simulation cases for named invariants
   and end-to-end and packaging cases for API tasks; the correctness reviewer blocks on a broken
   invariant or a budget over its limit; the API reviewer judges breaking changes by `stability.md`;
@@ -279,7 +279,7 @@ How idleflow treats a project whose end users are programs and developers. Set b
 - `bench`: the command that runs the committed benchmark suite and prints one
   `BUD-<n> <number> <unit>` line per budget it measures. Asked and approved like `coverage` and
   `mutation`. Set and approved, the correctness reviewer runs it for a task that names budgets and
-  checks the output with `run.sh budget-check`; unset, those budgets are reported unverified.
+  checks the output with `idleflow-run.sh budget-check`; unset, those budgets are reported unverified.
 - `licence`: the licence chosen at init, as its SPDX identifier, or `none` for proprietary code.
   `LICENSE` at the repo root matches it.
 
@@ -297,7 +297,7 @@ answered, rules go to `.git/info/exclude`. A stack's own entries (`node_modules/
 
 **`context_hook`** (default `unset`)
 
-Whether a hook measures how full a session's context window is, in this repo only (`run.sh context`,
+Whether a hook measures how full a session's context window is, in this repo only (`idleflow-run.sh context`,
 `/idleflow:context-check`). `local` registers it in `.claude/settings.local.json` and keeps its copy
 in `.idleflow/hooks/` out of git; `repo` registers it in the committed `.claude/settings.json` for
 every teammate; `off` installs nothing. Unset means `local`. Each model's window and the hand-off
@@ -312,7 +312,7 @@ the reason is recorded. No pushback without evidence; no agreement without check
 ## Tooling
 
 Skills, plugins and workflows accepted from the tooling advisor, one line each, with the job they
-cover. Full detail in `tooling.md` in the research folder (`run.sh path research`). Request missing
+cover. Full detail in `tooling.md` in the research folder (`idleflow-run.sh path research`). Request missing
 skills with `/idleflow:skills-feedback`; report idleflow problems with `/idleflow:plugin-feedback`.
 
 ## Stack decisions

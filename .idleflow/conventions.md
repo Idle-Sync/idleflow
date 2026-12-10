@@ -66,7 +66,7 @@ docs_in_git: unset
 generated_docs: none
 
 idleflow keeps no generated docs of its own (`docs: no`). The generated blocks in `templates/`
-are shipped empty and filled by `run.sh docs` in each project that uses them, never here.
+are shipped empty and filled by `idleflow-run.sh docs` in each project that uses them, never here.
 
 ## Ignore rules
 

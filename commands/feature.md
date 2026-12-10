@@ -15,7 +15,7 @@ Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Agents are `idleflow:<name>` for the Agent
 Each step below is a heading and a pointer to its step file; read a step file when the run reaches that step. After a compaction, before going on, read again the step file of the step you are in, and `${CLAUDE_PLUGIN_ROOT}/procedures/feature-0-start.md` (its block, **Repo commands**, **The repo's gate**, **The services the tests need** and **`gate_runs: once`** apply in later steps), and under `ROUTING=on`, `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md`.
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 Issue: $ARGUMENTS
@@ -37,7 +37,7 @@ A first line `learning: <mode>` in `$ARGUMENTS` is removed before anything reads
 
 **Routing, everywhere in this run**, when `bash "$RUN" conf` shows `ROUTING=on`: step 0 reads `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md` right after `conf`; follow it at every spawn.
 
-**Lessons**, everywhere in this run: no agent reads the whole lessons file. The explorer, the planner, each implementer, the conformance reviewer and the retro get `Lessons: bash "<absolute path of run.sh>" lessons` beside the lessons path (the retro also `Lessons skill: ${CLAUDE_PLUGIN_ROOT}/skills/lessons/SKILL.md`), and look up the lessons for their files (paths after it, `--words <words>` for a concern no path names) as that skill's **Find** says.
+**Lessons**, everywhere in this run: no agent reads the whole lessons file. The explorer, the planner, each implementer, the conformance reviewer and the retro get `Lessons: bash "<absolute path of idleflow-run.sh>" lessons` beside the lessons path (the retro also `Lessons skill: ${CLAUDE_PLUGIN_ROOT}/skills/lessons/SKILL.md`), and look up the lessons for their files (paths after it, `--words <words>` for a concern no path names) as that skill's **Find** says.
 
 Record paths: wherever this file names `prd.md`, `progress.md`, `index.md`, the sessions folder, the research folder, the lessons file or the time log, use what `bash "$RUN" path prd|progress|index|vocabulary|sessions|research|lessons|time-log` prints (conventions "Records" may move them); agents get the resolved paths.
 
@@ -49,7 +49,7 @@ Either way: before the run stops or finishes, wait for or stop everything starte
 
 **Code map**, everywhere in this run, when `.idleflow/conventions.md` names one (`code_map` other than `none` or `unset`) and `bash "$RUN" commands` shows `code_map_query` approved: once the repo commands are approved in step 2, run `code_map_status` in the main checkout when it is set and approved; when it fails, say in one line that the code map is unavailable and give it to no agent. Otherwise every spawn of the explorer, the planner, an implementer, the correctness reviewer and the conformance reviewer gets `Code map: cd "<main checkout>" && <the code_map_query command>`. Never build the index in a worktree; only the status command, run once here, updates it.
 
-**Test strength**, everywhere in this run: once the repo commands are approved in step 2, `bash "$RUN" commands` shows whether `coverage` and `mutation` are approved. Every spawn of the test designer, an implementer and the correctness reviewer gets `Coverage: <the coverage command>` or `Coverage: none`, and `Mutation: <the mutation command>` or `Mutation: none`. Agents run them only in a task's worktree, through `run.sh exec`.
+**Test strength**, everywhere in this run: once the repo commands are approved in step 2, `bash "$RUN" commands` shows whether `coverage` and `mutation` are approved. Every spawn of the test designer, an implementer and the correctness reviewer gets `Coverage: <the coverage command>` or `Coverage: none`, and `Mutation: <the mutation command>` or `Mutation: none`. Agents run them only in a task's worktree, through `idleflow-run.sh exec`.
 
 **Vocabulary**, everywhere in this run, when the repo has a vocabulary file (`test -f "$(bash "$RUN" path vocabulary)"`):
 - Every agent that writes the repo's docs gets `Vocabulary: <that path>`: the planner, the doc-keeper, the retro, and the implementer of a task whose `owns:` covers a `.md` file.
@@ -121,15 +121,15 @@ Read and follow `${CLAUDE_PLUGIN_ROOT}/procedures/feature-9-retro.md` now.
 
 - Under `learning: shadow` the human builds; the two rules below about a task's worktree and its report have the one exception `procedures/learning.md` "Shadow" gives: you commit the human's changes there on their yes and write its `.idleflow-run/result.md`, and change nothing else.
 - Never implement, review, or plan yourself, whatever the size; splitting a task is planning. A small ask goes the light way as **A small ask** says. The one exception is a run that goes the light way (`care: blitz`, low-risk `care: mvp`, or a small ask), which you build yourself on its own branch, as **Blitz** and **MVP** in `procedures/modes.md` say.
-- Never paste a file into an agent prompt except a task's plan extract (`run.sh extract`).
+- Never paste a file into an agent prompt except a task's plan extract (`idleflow-run.sh extract`).
 - Never run a third debate round, more than `MAX_RETRIES` retries of one task, or a second conflict resolution. Stop and ask.
 - Commit messages in this run follow `co_author_claude` in `CLAUDE.md`, over any attribution the host asks for: under `no`, no line that credits an assistant or links a session (`Co-Authored-By` naming one, `Claude-Session:`, a claude.ai link, "Generated with ..."); under `yes`, exactly the `Co-Authored-By: Claude <noreply@anthropic.com>` trailer and nothing else of that kind; no meta commentary in any message or file.
 - Never edit a task's stored report; only the implementer's `.idleflow-run/result.md` fills it.
 - Never merge a task that lacks an `approved` status.
 - Never edit files in a task worktree yourself, and never edit code in the main checkout while tasks are building.
-- Never run `/reload-plugins` or update idleflow while a run is active. If `run.sh` prints a `started on idleflow` warning, stop at the next point where no implementer or reviewer is running, tell the human both versions, and ask whether to finish this run as it stands or stop it with `needs-human`.
+- Never run `/reload-plugins` or update idleflow while a run is active. If `idleflow-run.sh` prints a `started on idleflow` warning, stop at the next point where no implementer or reviewer is running, tell the human both versions, and ask whether to finish this run as it stands or stop it with `needs-human`.
 - Never let a task own a protected file (`prd.md`, `progress.md`, `index.md`, the vocabulary file, `CLAUDE.md`, the lessons file, anything under `.idleflow/`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/agents/`, `.claude/hooks/`). Every other file under `.claude/` is repo content a task may own. Project settings change through `/idleflow:customize` between runs, never inside one.
-- Never push, tag, open a pull request or start a workflow yourself. The only push is `run.sh ci push` and the only workflow started is the one `run.sh ci wait` starts, both on the run's CI branch after the human chose **Push and wait** (step 5's **CI evidence**, or step 6's **CI evidence for a task**, in `procedures/feature-5-ci.md`).
+- Never push, tag, open a pull request or start a workflow yourself. The only push is `idleflow-run.sh ci push` and the only workflow started is the one `idleflow-run.sh ci wait` starts, both on the run's CI branch after the human chose **Push and wait** (step 5's **CI evidence**, or step 6's **CI evidence for a task**, in `procedures/feature-5-ci.md`).
 - Never install anything into the repo. Accepted stack or library decisions become tasks. The only installs you run are the tooling commands the human accepted by name in R5, which change the human's Claude Code setup, not the repo.
 - **Inconsistent results.** Never rerun a gate, a check or an agent until it gives the answer you want. A result that differs between settings that should give the same one is a finding: give it to the task's implementer to trace to its cause, or, when the cause is outside the run's code, show the human the evidence. A fix goes at the cause; only a light-way run under `care: blitz` or `mvp` may work around it, as `skills/quick/SKILL.md` step 3 says.
 - Never agree with an answer the evidence contradicts without saying so once, with the evidence.

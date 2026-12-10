@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UserPromptSubmit and Stop hook: measures the session's context use. Reached only through the copy of
-# templates/context-hook.sh that `run.sh context install` puts in a repo's .idleflow/hooks/, so it runs
+# templates/context-hook.sh that `idleflow-run.sh context install` puts in a repo's .idleflow/hooks/, so it runs
 # only where idleflow is set up. The work is in idleflow.py (`contexthook`); a missing
 # runtime or any failure says nothing and allows the prompt.
 

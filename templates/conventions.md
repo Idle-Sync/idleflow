@@ -68,7 +68,7 @@ Options: procedures/conventions-guide.md §Release.
 
 ## Records
 
-Where this repo keeps idleflow's records; `run.sh path <name>` resolves each; unset or missing lines mean the default. Options: procedures/conventions-guide.md §Records.
+Where this repo keeps idleflow's records; `idleflow-run.sh path <name>` resolves each; unset or missing lines mean the default. Options: procedures/conventions-guide.md §Records.
 
 prd_file: idleflow-docs/prd.md
 progress_file: idleflow-docs/progress.md
@@ -105,7 +105,7 @@ Internal ids (T2, R3, C1) are never shown on their own in any tone.
 
 ## Repo fit
 
-A command here (`worktree_setup`, `gate`, `gate_quick`, `coverage`, `mutation`, `preview`, `services`, `services_start`, `code_map_query`, `code_map_status`, `component_add`) runs only as committed and approved on this clone (`run.sh approve <key>`). `unset`: undecided; `none`: the repo goes without. Options: procedures/conventions-guide.md §Repo fit.
+A command here (`worktree_setup`, `gate`, `gate_quick`, `coverage`, `mutation`, `preview`, `services`, `services_start`, `code_map_query`, `code_map_status`, `component_add`) runs only as committed and approved on this clone (`idleflow-run.sh approve <key>`). `unset`: undecided; `none`: the repo goes without. Options: procedures/conventions-guide.md §Repo fit.
 
 worktrees_in: sibling
 worktree_setup: unset
@@ -132,10 +132,10 @@ api_docs: unset
 
 - `gate`: the definition of done; run on the base before building, by each implementer after its last change, by the correctness reviewer, and after the merge. Under `gate_runs: once`, tasks run `gate_quick` and the full gate runs once after the merge.
 - `coverage` and `mutation`: when set, each implementer measures its changed lines with them and the correctness reviewer checks the result; unset, the implementer's hand-made mutation sweep stands in.
-- `preview`: started only through `run.sh preview`. Under `preview_in: main`, screens are checked once from the main checkout after the last merge, and the plan writes a browser criterion as `verify: browser after merge`.
-- `shared_resources`: a task whose plan section names one under `uses:` holds it while each of its commands runs through `run.sh exec`. Declare one only when it cannot be split per task.
+- `preview`: started only through `idleflow-run.sh preview`. Under `preview_in: main`, screens are checked once from the main checkout after the last merge, and the plan writes a browser criterion as `verify: browser after merge`.
+- `shared_resources`: a task whose plan section names one under `uses:` holds it while each of its commands runs through `idleflow-run.sh exec`. Declare one only when it cannot be split per task.
 - `worktree_setup`: never link the main checkout's `node_modules`, `.venv` or `venv` into a worktree.
-- `commit_format`: the subject says what changed and reads on its own in `git log`; run and task ids go in the body (`Run:`, `Task:`), never the subject; `run.sh commit-style` prints the format in force.
+- `commit_format`: the subject says what changed and reads on its own in `git log`; run and task ids go in the body (`Run:`, `Task:`), never the subject; `idleflow-run.sh commit-style` prints the format in force.
 - `care`: how careful a run is; `procedures/modes.md` has the steps. Missing or `unset` means `mvp`.
 - `code_map`: query it to find where to look, confirm every hit with a text search or by reading the file, and search without it when it fails.
 - `api_docs`: every run keeps the reference in that folder true to the code.
@@ -148,7 +148,7 @@ bench: unset
 licence: unset
 
 Options: procedures/conventions-guide.md §System track.
-- `track: system`: the system docs in the folder `run.sh path system` prints bind every plan and review; `app`: none of this applies.
+- `track: system`: the system docs in the folder `idleflow-run.sh path system` prints bind every plan and review; `app`: none of this applies.
 - `bench`: runs the committed benchmark suite and prints one `BUD-<n> <number> <unit>` line per budget it measures; approved like `gate`.
 - `licence`: the SPDX id chosen at init, or `none` for proprietary; `LICENSE` matches it.
 
@@ -162,7 +162,7 @@ Where idleflow writes its own ignore rules: `exclude` (this clone only) or `giti
 
 context_hook: unset
 
-Whether a hook measures how full a session's context window is (`run.sh context`): `local`, `repo` or `off`; unset means `local`. Options: procedures/conventions-guide.md §Context hook.
+Whether a hook measures how full a session's context window is (`idleflow-run.sh context`): `local`, `repo` or `off`; unset means `local`. Options: procedures/conventions-guide.md §Context hook.
 
 ## Pushback
 
@@ -170,7 +170,7 @@ Question a decision when the evidence says it is wrong: the conflict in one sent
 
 ## Tooling
 
-Skills, plugins and workflows accepted from the tooling advisor, one line each, with the job they cover; detail in `tooling.md` in the research folder (`run.sh path research`). Request missing skills with `/idleflow:skills-feedback`; report idleflow problems with `/idleflow:plugin-feedback`.
+Skills, plugins and workflows accepted from the tooling advisor, one line each, with the job they cover; detail in `tooling.md` in the research folder (`idleflow-run.sh path research`). Request missing skills with `/idleflow:skills-feedback`; report idleflow problems with `/idleflow:plugin-feedback`.
 
 <!-- tooling start -->
 

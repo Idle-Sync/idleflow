@@ -1,7 +1,7 @@
 # Lessons for this repo
 
 One line per lesson, written by the idleflow retro or with `/idleflow:lessons add`. No agent reads the
-whole file: each looks up the lessons for the files it works on (`run.sh lessons <paths>`), so the file
+whole file: each looks up the lessons for the files it works on (`idleflow-run.sh lessons <paths>`), so the file
 can grow. Prune what stopped being true, and strengthen a lesson that recurs rather than adding a
 near-duplicate.
 

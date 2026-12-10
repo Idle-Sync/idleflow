@@ -9,7 +9,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (how you talk to the huma
 Check and report first; change nothing until the human picks a fix.
 
 ```
-RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may contain spaces
+RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the path may contain spaces
 ```
 
 1. `bash "$RUN" doctor`. Each line is `ok|warn|fail|suggest <check>: <detail>`, with `| fix: <how>` when there is a fix. It exits 1 when a line is a `fail`; that is a result to show, not an error. Outside a git repo it prints no lines and fails: say `Not a git repo: idleflow needs one (git init).` and stop. Then `bash "$RUN" space` with a Bash timeout of 600 seconds; its lines have the same form and join the others.
@@ -17,7 +17,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/run.sh"     # keep the quotes: the path may c
 3. If nothing is `warn`, `fail` or `suggest`, reply `idleflow: all <N> checks pass` and stop.
 4. Ask once with AskUserQuestion, `multiSelect: true`: one option per `warn` or `fail` line with a fix, and one for a `suggest models-probe` line (its description says it sends one short request per model to the harness, costing a few tokens). Label = the check name; description = the detail and the fix. Leave out an `update` fix while `.idleflow/runs/active/` exists. Selected means fix it.
 5. Apply the selected fixes in this order, showing each command's output:
-   - `run.sh <args>` → `bash "$RUN" <args>`. `migrate` runs before every other fix.
+   - `idleflow-run.sh <args>` → `bash "$RUN" <args>`. `migrate` runs before every other fix.
    - the `claude-md` fixes → `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md`: **Audit** for `audit CLAUDE.md`, **Replace the block** for `replace the CLAUDE.md block`, then **Audit** for the lines outside the block.
    - `/idleflow:<command>` → read `${CLAUDE_PLUGIN_ROOT}/commands/<command>.md` and follow it, or `${CLAUDE_PLUGIN_ROOT}/skills/<command>/SKILL.md` when the name is a skill; the word after the name picks its step.
    - an update → run the quoted commands exactly, then say the new version takes effect only after a Claude Code restart.
