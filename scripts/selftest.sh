@@ -2226,9 +2226,9 @@ if [ -z "$on_windows" ]; then
 else
   skip "the files block names a file with a double quote" "NTFS allows no such name"
 fi
-( cd "$f" && printf '# Lessons\nlook them up (`run.sh lessons <paths>`); `run.sh deploy` is ours\n' > .idleflow/lessons.md )
+( cd "$f" && printf '# Lessons\nlook them up (`run.sh lessons <paths>`); `run.sh deploy` is ours\n`run.sh vocab` and `run.sh layout keep`\n' > .idleflow/lessons.md )
 ( cd "$f" && bash "$RUN" docs --check >/dev/null 2>&1 ); rc=$?; out="$(cd "$f" && bash "$RUN" docs)"
-check "docs gives idleflow's script its new name in the records copied from the templates, and leaves a project's own run.sh" '[ "$rc" = 1 ] && echo "$out" | has "^docs: regenerated .idleflow/lessons.md" && has -xF "look them up (\`idleflow-run.sh lessons <paths>\`); \`run.sh deploy\` is ours" "$f/.idleflow/lessons.md"'
+check "docs gives idleflow's script its new name in the records copied from the templates, and leaves a project's own run.sh" '[ "$rc" = 1 ] && echo "$out" | has "^docs: regenerated .idleflow/lessons.md" && has -xF "look them up (\`idleflow-run.sh lessons <paths>\`); \`run.sh deploy\` is ours" "$f/.idleflow/lessons.md" && has -xF "\`idleflow-run.sh vocab\` and \`idleflow-run.sh layout keep\`" "$f/.idleflow/lessons.md"'
 rm -rf "$f"
 
 echo "--- a first run fills Commands and can propose the gate"

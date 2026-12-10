@@ -4787,14 +4787,15 @@ Task: $tid")
       if [ "$mode" = --check ]; then stale+=("$f"); else cat "$tmp_doc" > "$f"; changed+=("$f"); fi
     done <<< "$files"
     # The records idleflow copied from its templates before this script was renamed name it as
-    # `run.sh <one of its commands>`; only that form is rewritten, so a project's own run.sh stays.
-    old_name='`run\.sh (docs|lessons|vocab|path|approve|preview|exec|commit-style|context) '
+    # `run.sh <one of the commands they named>`; only that form is rewritten, so a project's own
+    # run.sh stays.
+    old_name='`run\.sh (approve|commit-style|context|docs|exec|history|layout|lessons|path|preview|vocab)([ `])'
     for f in "$(index_rel)" "$(lessons_rel)" "$(vocabulary_rel)" "${CONVENTIONS#"$REPO"/}"; do
       [ -f "$f" ] && grep -Eq "$old_name" "$f" || continue
       if [ "$mode" = --check ]; then
         case " ${stale[*]-} " in *" $f "*) ;; *) stale+=("$f");; esac; continue
       fi
-      sed -E "s/$old_name/\`idleflow-run.sh \\1 /g" "$f" > "$tmp_doc" && cat "$tmp_doc" > "$f"
+      sed -E "s/$old_name/\`idleflow-run.sh \\1\\2/g" "$f" > "$tmp_doc" && cat "$tmp_doc" > "$f"
       case " ${changed[*]-} " in *" $f "*) ;; *) changed+=("$f");; esac
     done
     rm -f "$tmp_doc" "$tmp_block"
