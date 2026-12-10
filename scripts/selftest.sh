@@ -510,6 +510,13 @@ git merge -q side >/dev/null 2>&1 || true
 check "snapshot refuses during a merge" '[ -f .git/MERGE_HEAD ] && ! bash "$RUN" snapshot 2>/dev/null'
 git merge --abort 2>/dev/null || true
 
+echo "--- an ignore rule that keeps the conventions off git stops setup"
+ic="$(mktemp -d)"; ( cd "$ic" && git init -q && echo .idleflow/ >> .git/info/exclude && mkdir .idleflow && printf 'gate: echo ok\n' > .idleflow/conventions.md && echo x > a.txt && git add a.txt && commit -m base )
+icout="$(cd "$ic" && bash "$RUN" snapshot 2>&1)"; icrc=$?; icdoc="$(cd "$ic" && bash "$RUN" doctor 2>/dev/null; true)"
+check "snapshot stops with exit 4 when an ignore rule keeps the conventions off git, naming the rule, and the doctor fails it" '[ "$icrc" = 4 ] && echo "$icout" | has "conventions\.md is ignored (\.git/info/exclude:[0-9]*:\.idleflow/)" && echo "$icdoc" | has "^fail conventions-ignored: "'
+(cd "$ic" && bash "$RUN" purpose set solo >/dev/null); icout="$(cd "$ic" && bash "$RUN" snapshot 2>&1)"; icrc=$?
+check "with idleflow's files kept off git, the snapshot goes on and the repo commands come from the file" '[ "$icrc" = 0 ] && (cd "$ic" && bash "$RUN" commands) | has -x "unapproved gate: echo ok"'
+
 echo "--- loc / conf"
 check "loc counts code lines only"     '[ "$(bash "$RUN" loc)" = "$(cat src/big.py src/code.py .gitignore $(git ls-files .gitattributes) | wc -l | tr -d " ")" ]'
 lr="$scratch/locfx"; mkdir -p "$lr/d" && git -C "$lr" init -q && printf 'a\nb\n' > "$lr/a.php" && printf 'c' > "$lr/d/b.py" && printf 'x\n' > "$lr/d/gone.py" && printf 'x\0y\n' > "$lr/blob.bin" && git -C "$lr" config color.ui always

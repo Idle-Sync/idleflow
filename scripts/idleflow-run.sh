@@ -124,7 +124,8 @@
 #                                            unverified entries), one line each: `<task>: <entry> (review/<file>)`
 #   idleflow-run.sh merge <task-id>                -> merges the task branch into the current branch (no-ff); exit 3 on conflict, 4 otherwise
 #   idleflow-run.sh ignore <pattern>               -> adds the pattern to the ignore file `ignore_in:` names, prints that file
-#   idleflow-run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...)
+#   idleflow-run.sh snapshot                       -> commits the repo-level docs the orchestrator writes (conventions, CLAUDE.md, prd, ...);
+#                                            exit 4 when an ignore rule keeps the conventions off git while the purpose commits them
 #   idleflow-run.sh ci plan <job> [<commit>]       -> what a push for that job would do, for the human to approve: the branch, the
 #                                            commit (HEAD, or one on a task's branch of this run), and the workflows ci wait
 #                                            would start by hand when the push starts none
@@ -2282,6 +2283,14 @@ history_task_line() { # history_task_line <task id> (right after its merge commi
 # reaches the repo; unset until a first run or /idleflow:setup decides.
 purpose_value() { local v=""; [ -f "$IDLE/purpose" ] && v="$(head -1 "$IDLE/purpose" | tr -d '\r' | sed 's/ *$//')"; case "$v" in solo|team|own|oneoff) echo "$v";; *) echo unset;; esac; }
 purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1;; esac; }
+# The ignore rule that keeps the conventions off git, as `<file>:<line>:<pattern>`, when the purpose
+# commits them: then no repo command, gate or setting reaches a commit, and so no worktree.
+conventions_ignored() {
+  local v
+  if purpose_local || [ ! -f "$CONVENTIONS" ]; then return 1; fi
+  v="$("${G[@]}" check-ignore -v --no-index -- .idleflow/conventions.md 2>/dev/null)" || return 1
+  printf '%s\n' "${v%%$'\t'*}"
+}
 
 # idleflow's own ignore rules stay clone-local until the human picks `ignore_in: gitignore`,
 # so nothing about the tooling reaches a committed file unasked; never under a local purpose.
@@ -4121,6 +4130,10 @@ Task: $tid")
     fi
     # setup is over: the run now uses the conventions it just committed
     if [ -f "$ACTIVE/run.json" ] && ! run_has_tasks; then conventions_to_run; fi
+    if ign="$(conventions_ignored)"; then
+      echo "snapshot: .idleflow/conventions.md is ignored ($ign), so no repo command, gate or setting reaches a worktree; remove that rule, or keep idleflow's files off git (purpose set solo)" >&2
+      exit 4
+    fi
     ;;
   resume)
     park=""; save=""
@@ -5898,6 +5911,7 @@ Task: $tid")
       else check_line ok shared "$f is committed"; fi
     done
 
+    if ign="$(conventions_ignored)"; then check_line fail conventions-ignored ".idleflow/conventions.md is ignored ($ign), so no repo command, gate or setting reaches a commit or a worktree" "remove that rule, or keep idleflow's files off git: idleflow-run.sh purpose set solo"; fi
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .idleflow/runs/x; then check_line warn ignore ".idleflow/runs/ is not ignored" "idleflow-run.sh ignore .idleflow/runs/"; else check_line ok ignore ".idleflow/runs/ stays out of git"; fi
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "idleflow-run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi
 
