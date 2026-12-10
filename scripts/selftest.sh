@@ -82,7 +82,26 @@ guard_rc() { # guard_rc <file_path> <cwd>  -> exit code of the hook
 commit() { git -c user.name=t -c user.email=t@t commit -q "$@"; }
 
 echo "runtime: $(idleflow_rt_name)"
-d="$(mktemp -d)"; d="$(cd "$d" && pwd)"
+# Everything the suite makes is inside one folder mktemp made, private to this OS user: the repo, the
+# folders named after it (its worktrees, links, copies and backups) and, through TMPDIR, every later
+# mktemp. Nothing is made at a name in the shared temp folder another user could guess and create first.
+if ! sp="$(mktemp -d)" || ! sp="$(cd "$sp" && pwd)"; then echo "selftest: cannot make a private temp folder" >&2; exit 1; fi
+readonly SUITE_PARENT="$sp"
+cleanup() { cd / ; rm -rf "$SUITE_PARENT" 2>/dev/null || true; }
+trap cleanup EXIT
+if [ ! -O "$SUITE_PARENT" ] || [ -L "$SUITE_PARENT" ] || ! mkdir "$SUITE_PARENT/repo" "$SUITE_PARENT/tmp"; then
+  echo "selftest: cannot make a private temp folder" >&2; exit 1
+fi
+export TMPDIR="$SUITE_PARENT/tmp"
+# macOS's mktemp, given no template, makes its file in the per-user temp folder whatever TMPDIR says;
+# every mktemp of the suite, and of the bash scripts it runs (bash takes exported functions along),
+# gets a template inside TMPDIR instead. A test measure only: in real use that per-user folder is
+# private already, so the scripts' own mktemp stays as it is.
+mktemp() {
+  case "$*" in ""|-d|-u|"-d -u"|"-u -d") command mktemp "$@" "$TMPDIR/tmp.XXXXXXXXXX";; *) command mktemp "$@";; esac
+}
+export -f mktemp
+d="$SUITE_PARENT/repo"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
 # names, and send every later section's folders there; both are read-only, so such a check fails at
 # once instead
@@ -106,8 +125,6 @@ while IFS= read -r sd; do
 done <<< "$sds"
 export GIT_CONFIG_GLOBAL="$SUITE_GITCONFIG"
 can_symlink=""; ln -s "$d" "$d.probe" 2>/dev/null && [ -L "$d.probe" ] && can_symlink=1; rm -f "$d.probe"
-cleanup() { local r="$SUITE_ROOT"; cd / ; rm -rf "$r" "$r-tmp" "${r}__wt" "$r.link" "${r}__wt.link" "$r-mig" "$r-human" "${r}-human__wt" "$r-stray" "$r-pin" "$SUITE_GITCONFIG" 2>/dev/null || true; }
-trap cleanup EXIT
 # the suite's own root for task temp folders and port claims, so a suite running beside it never meets it
 export IDLEFLOW_TMP_ROOT="$d-tmp"; mkdir -p "$IDLEFLOW_TMP_ROOT"; utmp="$IDLEFLOW_TMP_ROOT/idleflow-$(id -u)"
 
@@ -3319,5 +3336,13 @@ mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tok
 (cd "$gq" && bash "$RUN" context evil >/dev/null 2>&1); cxc=$?
 check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! -e "$gq/pwned" ] && [ "$cxc" = 1 ]'
 
+# last, so every section before it is covered; each part is a variable, so a failure shows what it saw
+sp_mktemp="$(mktemp 2>&1)|$(bash -c 'mktemp -d' 2>&1)"
+sp_shared="$(dirname "$SUITE_PARENT")"
+sp_beside=""
+for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
+  if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
+done
+check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
