@@ -1113,7 +1113,7 @@ def is_implementer(payload):
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
     r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
-    r"""|idleflow\.py["']?\s+["']?(set|inc|own|finish)["']?\s"""
+    r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
 
