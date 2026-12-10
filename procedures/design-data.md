@@ -43,7 +43,13 @@ All are open-licence families on Google Fonts. Display face first, text face sec
 
 ## Design traditions
 
-Named traditions from print, information design, wayfinding, packaging and interface history, each held together by a discipline of its own: how it orders information, what its grid and type do, and what colour is for. A direction can start from one instead of from a screen style: it names the tradition and the one discipline it takes from it, takes the type direction as a kind of face first and the named family second (all open-licence families on Google Fonts), and reads the last column as a check its review applies. Like every row in this file it is a starting point. A tradition is taken when the product's subject, the brief or its references point to it, never as the next default; once chosen, the design system records it as `Style: <the tradition> (written for this project)`, with a Style family rule set for all six areas written from its discipline, and the last column as a `never:` in its Type or Colour use line. None of these is a style in the UX craft skill's `reference/styles.md`; where a row sits near one of those styles, what it names under "What disciplines it" is what it adds beyond that style's look.
+Named traditions from print, information design, wayfinding, packaging and interface history, each held together by a discipline of its own: how it orders information, what its grid and type do, and what colour is for.
+
+A direction can start from one instead of from a screen style: it names the tradition and the one discipline it takes from it, takes the type direction as a kind of face first and the named family second (all open-licence families on Google Fonts), and reads the last column as a check its review applies. Like every row in this file it is a starting point.
+
+A tradition is taken when the product's subject, the brief or its references point to it, never as the next default; once chosen, the design system records it as `Style: <the tradition> (written for this project)`, with a Style family rule set for all six areas written from its discipline, and the last column as a `never:` in its Type or Colour use line.
+
+None of these is a style in the UX craft skill's `reference/styles.md`; where a row sits near one of those styles, what it names under "What disciplines it" is what it adds beyond that style's look.
 
 | Tradition | What disciplines it | Real example | Suits | Type direction | What turns it into a costume |
 |---|---|---|---|---|---|

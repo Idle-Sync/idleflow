@@ -12,6 +12,16 @@ A Claude Code plugin for the whole life of a project, from an empty folder to a 
 | Keep it healthy | `/idleflow:doctor`, `/idleflow:progress`, `/idleflow:endsession`, `/idleflow:session-start`, `/idleflow:trim`, `/idleflow:customize`, `/idleflow:style`, `/idleflow:lessons` |
 | Report back | `/idleflow:plugin-feedback`, `/idleflow:skills-feedback` |
 
+Which design or UX entry point to use:
+
+| You want | Use |
+|---|---|
+| One new screen designed and seen before it is built | `/idleflow:design-quick`; inside a feature run, the designer does this |
+| A built screen critiqued, polished, or changed live | `/idleflow:design critique`, `polish`, `type`, `colour`, `motion` or `live` |
+| Where end users get stuck in the running app | `/idleflow:ux` (every journey, fixes through a run), `/idleflow:ux-quick` (one page or journey) |
+| What makes a UI read as AI-generated | `/idleflow:unslopify` (the whole project, fixed at the level you pick), `/idleflow:unslopify-quick` (one pass, any folder or site) |
+| The numbers, states and code for one practice | `/idleflow:ux-craft` |
+
 ### The pipeline: `/idleflow:feature` and `/idleflow:fix`
 
 ```

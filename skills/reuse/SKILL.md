@@ -11,7 +11,7 @@ Hand-written code for a capability an established library provides is a review f
 
 1. **Settled already.** A research-folder file on the capability, under a year old: use what it chose.
 2. **Already a dependency.** A dependency in the project's manifests or lockfiles that provides it: use it.
-3. **Research the options.** Find the established libraries that provide it, each from its official docs, its repository (latest release, its date, maintenance) and one source independent of its makers, as the plugin's `procedures/research-sources.md` says. Write `<the capability>.md` in the research folder: what is needed, each option's fit, cost and risk with a URL on every claim, and a recommendation. Ask the human which to use, recommendation first; add nothing until they answer.
+3. **Research the options.** Find the established libraries that provide it, each from the three kinds of source the plugin's `procedures/research-sources.md` names under **A tool or library**. Write `<the capability>.md` in the research folder: what is needed, each option's fit, cost and risk with a URL on every claim, and a recommendation. Ask the human which to use, recommendation first; add nothing until they answer.
 
 Build by hand only when no option fits, and the write-up says why.
 
