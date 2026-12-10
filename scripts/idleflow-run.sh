@@ -176,6 +176,9 @@
 #                                            .idleflow/hooks/context.sh, registered in .claude/settings.local.json (local)
 #                                            or .claude/settings.json (repo); prints installed|up to date
 #   idleflow-run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
+#   idleflow-run.sh rollover check|how|restart     -> check: `busy: <what>` (exit 1) while a run is active, else `ready`; how: the
+#                                            restart this session gets (tmux, systemd or none); restart: asks for it 5 seconds
+#                                            on (exit 3 with the command to run by hand when nothing can restart it)
 #   idleflow-run.sh docs [--check]                 -> regenerates the generated blocks in the repo's Markdown (--check: exit 1 if stale)
 #   idleflow-run.sh detect                         -> suggests Repo fit and Records settings from evidence in the repo (read-only)
 #   idleflow-run.sh repo-gate <base|main|task> [--quick] -> runs the approved gate (or gate_quick) there, times it; 1 failed, 7 unapproved
@@ -4682,6 +4685,53 @@ Task: $tid")
     [ "$n" -gt 0 ] && echo "$n"
     exit 0
     ;;
+  rollover)
+    # Hands a long session off to a fresh conversation (commands/rollover.md). A restart ends every
+    # process the session started, so it waits for idleflow's own work: an active run holds it.
+    rcmd="$("${G[@]}" config --local idleflow.rollover-command 2>/dev/null || true)"
+    [ -n "$rcmd" ] || rcmd='claude "/idleflow:session-start"'
+    # how this session would restart: its tmux pane, its systemd user unit, or nothing idleflow can ask
+    rhow=none; runit=""
+    if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null 2>&1; then rhow=tmux
+    elif command -v systemd-run >/dev/null 2>&1 && [ -r "${IDLEFLOW_TEST_CGROUP:-/proc/self/cgroup}" ]; then
+      runit="$(sed -n 's#.*/user@[0-9]*\.service/\(.*/\)\{0,1\}\([^/]*\.service\)$#\2#p' "${IDLEFLOW_TEST_CGROUP:-/proc/self/cgroup}" | tail -1)"
+      [ -z "$runit" ] || rhow=systemd
+    fi
+    rbusy() {
+      [ -f "$ACTIVE/run.json" ] || return 1
+      echo "busy: run $(bash "$0" get id 2>/dev/null) is active; finish it, or stop it so /idleflow:feature resume <run id> picks it up"
+    }
+    case "${1:-}" in
+      check)
+        rbusy && exit 1
+        if [ -n "$("${G[@]}" status --porcelain --untracked-files=no 2>/dev/null)" ]; then echo "note: uncommitted changes stay on disk; the handoff names them"; fi
+        echo "ready: nothing of idleflow's is running"
+        ;;
+      how)
+        case "$rhow" in
+          tmux) echo "tmux: pane $TMUX_PANE restarts with: $rcmd";;
+          systemd) echo "systemd: user unit $runit restarts; its start command must open a new conversation that runs /idleflow:session-start";;
+          *) echo "none: no tmux pane or systemd user unit runs this session; start a fresh one in $(native_path "$REPO") with: $rcmd";;
+        esac
+        ;;
+      restart)
+        rbusy && exit 1
+        sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+        case "$rhow" in
+          tmux)
+            tmux run-shell -b "sleep 5; tmux respawn-pane -k -t $(sq "$TMUX_PANE") -c $(sq "$REPO") $(sq "$rcmd")" \
+              || { echo "rollover: tmux would not schedule the restart" >&2; exit 2; }
+            echo "rollover: pane $TMUX_PANE restarts in 5 seconds with: $rcmd";;
+          systemd)
+            systemd-run --user --quiet --collect --on-active=5 -- systemctl --user restart "$runit" \
+              || { echo "rollover: systemd-run would not schedule the restart" >&2; exit 2; }
+            echo "rollover: user unit $runit restarts in 5 seconds; its start command must open a new conversation that runs /idleflow:session-start";;
+          *) echo "rollover: no tmux pane or systemd user unit runs this session, so it cannot restart itself; start a fresh one in $(native_path "$REPO") with: $rcmd"; exit 3;;
+        esac
+        ;;
+      *) echo "usage: idleflow-run.sh rollover check|how|restart" >&2; exit 2;;
+    esac
+    ;;
   context)
     case "${1:-}" in
       install)
@@ -5955,6 +6005,12 @@ Task: $tid")
           elif cl="$(context_line 2>/dev/null)"; then check_line ok context "installed ($reg); newest measurement: ${cl%%$'\t'*}"
           else check_line ok context "installed ($reg); no measurement yet, the first comes at the next prompt"; fi
         fi;;
+    esac
+    # what a long session needs to hand itself off: a tmux pane or a systemd user unit to restart in
+    rh="$(bash "$0" rollover how 2>/dev/null || true)"
+    case "$rh" in
+      none:*) check_line suggest rollover "no tmux pane or systemd user unit runs this session, so /idleflow:rollover writes the handoff and the human starts the fresh session" "start Claude Code inside tmux, or under a systemd user unit whose start command runs /idleflow:session-start";;
+      tmux:*|systemd:*) check_line ok rollover "/idleflow:rollover restarts this session (${rh%%:*})";;
     esac
     behind="$(bash "$0" behind 2>/dev/null || true)"
     if [ -n "$behind" ]; then check_line warn sync "this branch is $behind commit(s) behind its upstream: teammates' lessons and settings are missing" "git pull --ff-only"; fi

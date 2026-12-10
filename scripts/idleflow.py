@@ -2320,8 +2320,9 @@ def cmd_contexthook(plugin_conf):
                 pass
         if pct < warn:
             sys.exit(0)
-        msg = ("Context at %d%% (%d of %d tokens). Finish the step you are on, write the handoff "
-               "(/idleflow:endsession), and go on in a fresh session." % (pct, used, window))
+        msg = ("Context at %d%% (%d of %d tokens). Finish the step you are on, then hand off: "
+               "/idleflow:rollover waits for what is running, writes the handoff and restarts the "
+               "session fresh." % (pct, used, window))
         out = {"systemMessage": msg}
         if event == "UserPromptSubmit":
             out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": msg}
