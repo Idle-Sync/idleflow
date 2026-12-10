@@ -2893,6 +2893,36 @@ printf '{"version":2,"plugins":{}}\n' > "$cxh/.claude/plugins/installed_plugins.
 idleflow_rt set "$cx/.claude/settings.local.json" model '"test-7[1m]"'
 printf 'warn 10\nwindow *[1m]* 8000\nwindow *test-7* 10000\n' > "$cx/.idleflow/context.conf"
 cxin s2 UserPromptSubmit | (cd "$cx" && CLAUDE_CONFIG_DIR="$cxh/.claude" CLAUDE_PROJECT_DIR="$cx" bash "$cx/.idleflow/hooks/context.sh") > "$scratch/cx2.out"
+check "from warn the hook names the rollover, which waits for what runs before it restarts" 'has -F "/idleflow:rollover waits for what is running" "$scratch/cx2.out" && grep -q "rollover check" "$HERE/../commands/rollover.md" && grep -q "commands/endsession.md" "$HERE/../commands/rollover.md" && grep -q "/idleflow:session-start" "$HERE/../commands/rollover.md"'
+# rollover: refused while a run is active; each restart path found and asked through a stand-in tool
+rv="$scratch/rollover"; rof="$scratch/rollover-tools"; mkdir -p "$rv/.idleflow" "$rof"
+( cd "$rv" && git init -q && printf 'mode: repo\n' > .idleflow/conventions.md && echo x > a.txt && git add -A && commit -m base )
+for t in tmux systemd-run; do printf '#!/bin/sh\nprintf "%%s\\n" "%s $*" >> "%s"\n' "$t" "$rof/log" > "$rof/$t"; chmod +x "$rof/$t"; done
+printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/agent.service\n' > "$rof/cg-unit"
+printf '0::/user.slice/user-1000.slice/session-2.scope\n' > "$rof/cg-none"
+(cd "$rv" && bash "$RUN" new rollover-busy >/dev/null)
+rob="$(cd "$rv" && PATH="$rof:$PATH" TMUX=x TMUX_PANE=%9 bash "$RUN" rollover restart 2>&1)"; robc=$?
+check "rollover refuses while a run is active, and asks for no restart" '[ "$robc" = 1 ] && echo "$rob" | has "^busy: run .* is active" && [ ! -e "$rof/log" ]'
+(cd "$rv" && bash "$RUN" finish stopped >/dev/null 2>&1)
+git -C "$rv" worktree add -q -b idleflow/r1/T1 "$scratch/rollover-T1" 2>/dev/null
+row="$(cd "$rv" && bash "$RUN" rollover check)"; rowc=$?
+git -C "$rv" worktree remove --force "$scratch/rollover-T1"
+check "rollover also waits for a run's worktree, over which endsession writes no handoff" '[ "$rowc" = 1 ] && echo "$row" | has "^busy: worktree .*idleflow/r1/T1"'
+rot="$(cd "$rv" && PATH="$rof:$PATH" TMUX=x TMUX_PANE=%9 bash "$RUN" rollover restart 2>&1)"; rotc=$?
+check "inside tmux the rollover restarts the session in its own pane, a few seconds on, with a shell after it" '[ "$rotc" = 0 ] && (cd "$rv" && bash "$RUN" rollover check) | has -x "ready: nothing of idleflow.s is running" && has -F "tmux run-shell -b sleep 5; tmux respawn-pane -k -t '"'"'%9'"'"' -c " "$rof/log" && has -F "'"'"'claude \"/idleflow:session-start\"; exec " "$rof/log"'
+: > "$rof/log"; git -C "$rv" config --local idleflow.rollover-command "claude --model m#1 \"/idleflow:session-start\""
+(cd "$rv" && PATH="$rof:$PATH" TMUX=x TMUX_PANE=%9 bash "$RUN" rollover restart >/dev/null 2>&1)
+check "a # in the command reaches tmux doubled, so tmux reads it as itself" 'has -F "claude --model m##1" "$rof/log"'
+: > "$rof/log"
+rou="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-unit" bash "$RUN" rollover how)"
+check "a systemd unit restarts only once this clone names it, never one found by its cgroup alone" 'echo "$rou" | has "^none: no tmux pane or named systemd user unit"'
+git -C "$rv" config --local idleflow.rollover-unit agent.service
+ros="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-unit" bash "$RUN" rollover restart 2>&1)"; rosc=$?
+roh="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-unit" bash "$RUN" rollover how)"
+check "under a systemd user unit the rollover restarts that unit, and says what its start command must do" '[ "$rosc" = 0 ] && has -x "systemd-run --user --quiet --collect --on-active=5 -- systemctl --user restart agent.service" "$rof/log" && echo "$roh" | has "^systemd: user unit agent.service restarts; its start command must open a new conversation"'
+ron="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-none" bash "$RUN" rollover restart 2>&1)"; ronc=$?
+rod="$(cd "$rv" && env -u TMUX -u TMUX_PANE PATH="$rof:$PATH" IDLEFLOW_TEST_CGROUP="$rof/cg-none" bash "$RUN" doctor 2>/dev/null; true)"
+check "with neither, the rollover restarts nothing and names the command that starts fresh, and the doctor says what a restart needs" '[ "$ronc" = 3 ] && echo "$ron" | has -F "cannot restart itself; start a fresh one in" && echo "$ron" | has -F "claude --model m#1 \"/idleflow:session-start\"" && echo "$rod" | has "^suggest rollover: no tmux pane or named systemd user unit"'
 check "a pinned long-context model picks its window, and from warn the hook tells the session to hand off" 'has "UserPromptSubmit 15% (1200 tokens, window 8000, claude-test-7)$" "$cx/.idleflow/context/s2.log" && has -F "\"systemMessage\":\"Context at 15% (1200 of 8000 tokens)." "$scratch/cx2.out" && has -F "\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":" "$scratch/cx2.out" && [ "$(wc -l < "$cx/.idleflow/context/s1.log" | tr -d " ")" = 1 ]'
 # a pin the session no longer runs (a /model since) does not decide the window; a compaction after the latest turn logs nothing
 idleflow_rt set "$cx/.claude/settings.local.json" model '"other[1m]"'
