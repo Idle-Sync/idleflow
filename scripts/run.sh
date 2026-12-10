@@ -151,8 +151,10 @@
 #                                            a lesson whose scope globs match a path or whose scope or text holds a word,
 #                                            and every lesson with no scope (it applies everywhere)
 #   run.sh lessons --check                -> `old <line>` for a lesson with no scope, `stale <line> <glob>` for a scope glob
-#                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines
-#   run.sh ui                             -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
+#                                            no tracked file matches, `dup <line> <line>` for one lesson on two lines,
+#                                            `index` when the file's index of scopes is out of step with its lessons
+#   run.sh lessons --index                -> rewrites the lessons file's index of scopes from its lessons
+#   run.sh ui                            -> `yes <file>` when the repo has a UI (the file that shows it), else `no`
 #   run.sh conf                           -> prints resolved config values and the runtime in use
 #   run.sh path <name>                    -> where a record lives here: conventions, lessons, prd, progress, index, vocabulary, sessions, time-log,
 #                                            design-system, debt, learning, market-research, research, docs (the idleflow-docs folder),
@@ -3208,6 +3210,12 @@ JSON
     if [ "${1:-}" = --check ]; then
       "${G[@]}" ls-files > "$lp"
       lessons_scan check "$f" "$lp" || { echo "lessons: could not read $(lessons_rel)" >&2; exit 2; }
+      rc=0; idleflow_rt lessonsindex "$f" check 2>/dev/null || rc=$?
+      [ "$rc" != 1 ] || echo index
+      exit 0
+    fi
+    if [ "${1:-}" = --index ]; then
+      idleflow_rt lessonsindex "$f" write || { echo "lessons: could not write the index of $(lessons_rel)" >&2; exit 2; }
       exit 0
     fi
     LESSON_WORDS=""; : > "$lp"
@@ -5848,6 +5856,7 @@ Task: $tid")
       [ -z "$lstale" ] || check_line warn lessons-paths "scope paths that match no file: $lstale" "/idleflow:lessons backfill"
       ldup="$(printf '%s\n' "$lcheck" | awk '$1 == "dup" { printf "%s%s and %s", sep, $2, $3; sep = ", " }')"
       [ -z "$ldup" ] || check_line warn lessons-dup "the same lesson on more than one line (lines $ldup), as a union merge of two edits leaves it" "keep one line, with the higher (seen Nx) and both run ids"
+      [ -z "$(printf '%s\n' "$lcheck" | awk '$0 == "index"')" ] || check_line warn lessons-index "the index of scopes in $lessons_rel is out of step with its lessons" "run.sh lessons --index"
     fi
 
     debt_open="$(bash "$0" debt)"
