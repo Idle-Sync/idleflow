@@ -1453,7 +1453,7 @@ task_base() { # task_base <task-id>
 # moves on to the next port; one whose holder has died (a `wt add` killed while it held it) is taken
 # over (lock_dir). A claim is live while
 # its run is its repo's active run and its task holds that port or has none recorded yet (`wt add`
-# records it right after the claim); any other claim is stale and is replaced.
+# records a task's three ports together once all are claimed); any other claim is stale and is replaced.
 port_registry() { local u; u="$(user_tmp)" || return 1; echo "$u/ports"; }
 claim_live() { # claim_live <claim-file> <port>
   local orepo oid otid oport rj

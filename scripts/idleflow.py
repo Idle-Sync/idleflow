@@ -175,9 +175,11 @@ def cmd_runid(run_json, plugin_json):
     """The active run's id, with the warning when the run started on another idleflow version: what
     `get id`, `get plugin_version` and the plugin's version gave in three processes."""
     obj = load(run_json)
-    rid = obj.get("id")
-    if not isinstance(rid, str):
+    rid = obj.get("id") if isinstance(obj, dict) else None
+    if rid is None or rid == "":
         sys.exit(1)
+    if not isinstance(rid, str):
+        rid = json.dumps(rid, separators=(",", ":"), ensure_ascii=False)
     def text(v):
         return v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False)
     started = text(obj["plugin_version"]) if "plugin_version" in obj else "unknown"
