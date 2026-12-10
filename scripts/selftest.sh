@@ -512,6 +512,10 @@ git merge --abort 2>/dev/null || true
 
 echo "--- loc / conf"
 check "loc counts code lines only"     '[ "$(bash "$RUN" loc)" = "$(cat src/big.py src/code.py .gitignore $(git ls-files .gitattributes) | wc -l | tr -d " ")" ]'
+lr="$scratch/locfx"; mkdir -p "$lr/d" && git -C "$lr" init -q && printf 'a\nb\n' > "$lr/a.php" && printf 'c' > "$lr/d/b.py" && printf 'x\n' > "$lr/d/gone.py" && printf 'x\0y\n' > "$lr/blob.bin" && git -C "$lr" config color.ui always
+ln -s "$lr/missing" "$lr/dangling" 2>/dev/null; ln -s "$HERE/run.sh" "$lr/outside" 2>/dev/null; [ -L "$lr/outside" ] || rm -f "$lr/outside"   # Git Bash copies instead of linking
+( cd "$lr" && git add -A && commit -m locfx && rm d/gone.py ); lout="$(cd "$lr" && bash "$RUN" loc 2>&1)"; lrc=$?
+check "loc counts tracked text lines and skips links, binaries and deleted files" '[ "$lrc" = 0 ] && [ "$lout" = 3 ]'
 c="$(bash "$RUN" conf)"
 check "conf prints runtime"            'echo "$c" | has "^RUNTIME="'
 check "conf prints plugin version"     'echo "$c" | has "^PLUGIN_VERSION=[0-9]"'

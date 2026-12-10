@@ -4415,10 +4415,14 @@ Task: $tid")
     if [ -n "$f" ]; then echo "yes $f"; else echo no; fi
     ;;
   loc)
-    # Hand-written code lines in the repo: tracked files minus DIFF_EXCLUDE. Docs don't count.
+    # Hand-written code lines in the repo: tracked text files minus DIFF_EXCLUDE. Docs don't count.
+    # git counts them itself, so a tracked symlink, submodule, binary or deleted file is skipped,
+    # never read, whatever the human's colour or submodule config; its exit 1 means no line matched,
+    # anything above it a real failure.
     build_excl
-    n="$("${G[@]}" ls-files -z -- . ${EXCL[@]+"${EXCL[@]}"} | xargs -0 -r cat 2>/dev/null | wc -l | tr -d ' ')"
-    echo "${n:-0}"
+    rc=0; out="$("${G[@]}" grep --no-color --no-recurse-submodules -I -c -e '' -- . ${EXCL[@]+"${EXCL[@]}"})" || rc=$?
+    [ "$rc" -le 1 ] || { echo "loc: git grep failed (exit $rc)" >&2; exit 1; }
+    printf '%s\n' "$out" | awk -F: '{ n += $NF } END { print n + 0 }'
     ;;
   path)
     if [ "${1:-}" = "--relative" ]; then
