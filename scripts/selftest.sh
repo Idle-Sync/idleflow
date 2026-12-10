@@ -513,9 +513,12 @@ git merge --abort 2>/dev/null || true
 echo "--- an ignore rule that keeps the conventions off git stops setup"
 ic="$(mktemp -d)"; ( cd "$ic" && git init -q && echo .idleflow/ >> .git/info/exclude && mkdir .idleflow && printf 'gate: echo ok\n' > .idleflow/conventions.md && echo x > a.txt && git add a.txt && commit -m base )
 icout="$(cd "$ic" && bash "$RUN" snapshot 2>&1)"; icrc=$?; icdoc="$(cd "$ic" && bash "$RUN" doctor 2>/dev/null; true)"
-check "snapshot stops with exit 4 when an ignore rule keeps the conventions off git, naming the rule, and the doctor fails it" '[ "$icrc" = 4 ] && echo "$icout" | has "conventions\.md is ignored (\.git/info/exclude:[0-9]*:\.idleflow/)" && echo "$icdoc" | has "^fail conventions-ignored: "'
+check "snapshot stops with exit 4 when an ignore rule keeps the conventions off git, naming the rule, and the doctor fails it" '[ "$icrc" = 4 ] && echo "$icout" | has "conventions\.md cannot be committed (\.git/info/exclude:[0-9]*:\.idleflow/)" && echo "$icdoc" | has "^fail conventions-ignored: "'
 (cd "$ic" && bash "$RUN" purpose set solo >/dev/null); icout="$(cd "$ic" && bash "$RUN" snapshot 2>&1)"; icrc=$?
 check "with idleflow's files kept off git, the snapshot goes on and the repo commands come from the file" '[ "$icrc" = 0 ] && (cd "$ic" && bash "$RUN" commands) | has -x "unapproved gate: echo ok"'
+ik="$(mktemp -d)"; ( cd "$ik" && git init -q && mkdir .idleflow && printf 'gate: echo ok\n' > .idleflow/conventions.md && printf '%s\n' '.idleflow/*' '!.idleflow/conventions.md' > .gitignore && git add -A && commit -m base && printf '*.md\n' >> .git/info/exclude && printf 'gate: echo ok2\n' > .idleflow/conventions.md )
+ikout="$(cd "$ik" && bash "$RUN" snapshot 2>&1)"; ikrc=$?
+check "a rule that un-ignores the conventions, or one that matches them once committed, never stops setup" '[ "$ikrc" = 0 ] && (cd "$ik" && bash "$RUN" commands) | has -x "unapproved gate: echo ok2"'
 
 echo "--- loc / conf"
 check "loc counts code lines only"     '[ "$(bash "$RUN" loc)" = "$(cat src/big.py src/code.py .gitignore $(git ls-files .gitattributes) | wc -l | tr -d " ")" ]'
