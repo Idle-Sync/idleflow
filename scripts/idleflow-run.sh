@@ -6041,7 +6041,9 @@ Task: $tid")
     # How this machine runs its sessions is this clone's to decline, so the decline is kept in its git
     # config, not in the shared suggestions file
     rh="$(bash "$0" rollover how 2>/dev/null || true)"
-    [ "$("${G[@]}" config --local --get idleflow.rollover-declined 2>/dev/null || true)" != true ] || rh="declined:"
+    case "$rh" in none:*)
+      [ "$("${G[@]}" config --local --type=bool --get idleflow.rollover-declined 2>/dev/null || true)" != true ] || rh="declined:";;
+    esac
     case "$rh" in
       declined:*) check_line ok rollover "a restart for /idleflow:rollover was declined here (git config --local --unset idleflow.rollover-declined asks again)";;
       none:*) check_line suggest rollover "no tmux pane or named systemd user unit runs this session, so /idleflow:rollover writes the handoff and the human starts the fresh session" "start Claude Code inside tmux, or under a systemd user unit whose start command runs /idleflow:session-start, named with git config --local idleflow.rollover-unit <unit>";;
