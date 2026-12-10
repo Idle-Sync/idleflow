@@ -93,6 +93,14 @@ if [ ! -O "$SUITE_PARENT" ] || [ -L "$SUITE_PARENT" ] || ! mkdir "$SUITE_PARENT/
   echo "selftest: cannot make a private temp folder" >&2; exit 1
 fi
 export TMPDIR="$SUITE_PARENT/tmp"
+# macOS's mktemp, given no template, makes its file in the per-user temp folder whatever TMPDIR says;
+# every mktemp of the suite, and of the bash scripts it runs (bash takes exported functions along),
+# gets a template inside TMPDIR instead. A test measure only: in real use that per-user folder is
+# private already, so the scripts' own mktemp stays as it is.
+mktemp() {
+  case "$*" in ""|-d|-u|"-d -u"|"-u -d") command mktemp "$@" "$TMPDIR/tmp.XXXXXXXXXX";; *) command mktemp "$@";; esac
+}
+export -f mktemp
 d="$SUITE_PARENT/repo"
 # checks run through eval in this shell, so one that assigns `d` would turn the cleanup on whatever it
 # names, and send every later section's folders there; both are read-only, so such a check fails at
@@ -3289,12 +3297,12 @@ mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tok
 check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! -e "$gq/pwned" ] && [ "$cxc" = 1 ]'
 
 # last, so every section before it is covered; each part is a variable, so a failure shows what it saw
-sp_mktemp="$(mktemp 2>&1)"
+sp_mktemp="$(mktemp 2>&1)|$(bash -c 'mktemp -d' 2>&1)"
 sp_shared="$(dirname "$SUITE_PARENT")"
 sp_beside=""
 for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
   if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
 done
-check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
+check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
