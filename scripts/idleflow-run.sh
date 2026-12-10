@@ -4616,7 +4616,7 @@ Task: $tid")
             END { exit hit ? 0 : 3 }' "$@"; }
         for r in ${rewrite[@]+"${rewrite[@]}"}; do
           f="${r%%	*}"; from="${r#*	}"
-          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" layout_links "$REPO/$f" > "$REPO/$f.layout.tmp"; then
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" LINKS=rewrite SHOW="" layout_links "$REPO/$f" > "$REPO/$f.layout.tmp"; then
             mv "$REPO/$f.layout.tmp" "$REPO/$f"
             if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
             elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
@@ -4627,13 +4627,15 @@ Task: $tid")
           fi
         done
         # the Markdown it does not rewrite (the team's own docs) is never edited: a link there to a moved
-        # path is named, for the human to fix
-        rset="$(printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1)"
-        while IFS= read -r f; do
-          case "$f" in ""|.idleflow/runs/*) continue;; esac
-          if printf '%s\n' "$rset" | grep -xF -- "$f" >/dev/null; then continue; fi
-          MAP="$map" FROM="$(dirname "$f")" HERE_DIR="$(dirname "$f")" LINKS=report SHOW="layout: $f" layout_links "$REPO/$f" || true
-        done < <("${G[@]}" ls-files --cached --others --exclude-standard -- '*.md')
+        # path is named, for the human to fix. Only files that hold a link are read, one awk each.
+        rset=$'\n'"$(printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1)"$'\n'
+        while IFS= read -r -d '' f; do
+          case "$f" in .idleflow/runs/*) continue;; esac
+          case "$rset" in *$'\n'"$f"$'\n'*) continue;; esac
+          [ -f "$REPO/$f" ] || continue
+          case "$f" in */*) fd="${f%/*}";; *) fd=.;; esac
+          MAP="$map" FROM="$fd" HERE_DIR="$fd" LINKS=report SHOW="layout: $f" layout_links "$REPO/$f" || true
+        done < <("${G[@]}" grep -l -z -F --untracked -e '](' -- '*.md' 2>/dev/null || true)
         rm -f "$map"
         if [ "${#paths[@]}" -gt 0 ]; then
           uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
