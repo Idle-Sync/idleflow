@@ -3288,7 +3288,10 @@ mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tok
 (cd "$gq" && bash "$RUN" context evil >/dev/null 2>&1); cxc=$?
 check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! -e "$gq/pwned" ] && [ "$cxc" = 1 ]'
 
-# last, so every section before it is covered
-check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT|$(mktemp)" in "$SUITE_PARENT"/*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$(ls -A "$(dirname "$SUITE_PARENT")" 2>/dev/null | grep -F "$(basename "$SUITE_PARENT")" | grep -vxF "$(basename "$SUITE_PARENT")")" ]'
+# last, so every section before it is covered; each part is a variable, so a failure shows what it saw
+sp_mktemp="$(mktemp 2>&1)"
+sp_shared="$(dirname "$SUITE_PARENT")"
+sp_beside="$(ls -A "$sp_shared" 2>&1 | grep -F "$(basename "$SUITE_PARENT")" | grep -vxF "$(basename "$SUITE_PARENT")")"
+check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
