@@ -3479,6 +3479,10 @@ git -C "$st" mv src/pk/alpha src/pk/gamma; stc moved
 sto="$(sts)"; check "structure leaves out the commits made before a folder was renamed" 'echo "$sto" | has "^skip structure-locality: not measured: only "'
 awk 'BEGIN { for (i = 0; i < 900; i++) print "x = " i }' > "$st/src/pk/beta/utils.py"
 sto="$(sts)"; check "structure names long files and names that say nothing" 'echo "$sto" | has -F "structure-file-size: " && echo "$sto" | has -F "src/pk/beta/utils.py: 900" && echo "$sto" | has -F "1 file under a name that says nothing (src/pk/beta/utils.py)"'
+sto="$(sts)"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor suggests a fix for each failing part of the structure, as no failure of the setup" 'echo "$sto" | has "^fail structure-file-size" && echo "$stt" | has "^suggest structure-file-size: .*utils.py: 900.* | fix: " && ! echo "$stt" | has "^fail structure"'
+mkdir -p "$st/.idleflow"; echo "- declined: structure-file-size -> fix (doctor, today)" > "$st/.idleflow/suggestions.md"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor keeps a declined part of the structure quiet" '! echo "$stt" | has "structure-file-size"'
 # 36 files whose one small circle runs through a workspace package and an index file
 st="$(mktemp -d)"; git -C "$st" init -q
 for m in one two three four; do mkdir -p "$st/packages/$m/src"; echo "{\"name\": \"@o/$m\"}" > "$st/packages/$m/package.json"; done
