@@ -13,21 +13,23 @@ import re
 import shutil
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOLDERS = ("agents", "config", "procedures", "scripts", "skills", "templates")
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+FOLDERS = ("agents", "config", "docs/research", "procedures", "scripts", "skills", "templates")
+FILES = ("ISSUES.md", "vocabulary.md")
 # what only idleflow's own repo or Claude Code runs
-LEFT_OUT = ("selftest.sh", "shellcheck-new.sh", "route-mod-check.mjs", "port.py", "__pycache__")
+LEFT_OUT = ("selftest.sh", "shellcheck-new.sh", "route-mod-check.mjs", "port.py", "__pycache__", ".DS_Store")
 
 CODEX_NOTES = """# idleflow on Codex
 
 idleflow's text is written for Claude Code. Read it this way here:
 
 - `<plugin root>`: the folder that holds this file's `procedures` folder, as an absolute path. Write it out in every command; no variable holds it.
-- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts with `$` and its name. `$ARGUMENTS`: what the human typed after it.
-- `idleflow:<name>` as an agent: the custom agent `idleflow-<name>`. When it is not there, stop and tell the human to copy `<plugin root>/codex-agents/*.toml` to `~/.codex/agents/`. Add the line `Plugin root: <its absolute path>` to each agent's prompt. A `model:` or `effort:` idleflow names for a spawn is passed on only when the spawn takes one.
+- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts from `/skills`, or with `$` and its name. `$ARGUMENTS`: what the human typed after it.
+- `idleflow:<name>` as an agent: the custom agent `idleflow-<name>`. When it is not there, stop and tell the human to copy `<plugin root>/codex-agents/*.toml` to `~/.codex/agents/`. Add the line `Plugin root: <its absolute path>` to each agent's prompt. A `model:` or `effort:` idleflow names for a spawn is passed on only when the spawn takes one. An agent the project replaced (`idleflow-run.sh agent` names a file under `.claude/agents/`) cannot run here: stop and say so, never spawn the built-in one in its place.
 - AskUserQuestion: ask in a message, with the options numbered and the recommended one first, then wait for the answer.
 - Read, Write, Edit, Grep, Glob, Bash and Agent: your own tools for the same work. The Artifact tool: give the file's path.
-- The sandbox keeps `.git` read-only and the network off, so a commit, a worktree, a merge, a push or a download needs the human's approval. Ask for it; never work around a refusal.
+- The sandbox keeps `.git` read-only and the network off, so a commit, a worktree, a merge, a push or a download needs the human's approval. Ask for it; never work around a refusal. It also refuses a folder beside the repo: where `worktrees_in:` in `.idleflow/conventions.md` is not `inside`, offer to set it before the first worktree.
+- Claude Code alone has `claude plugin`, the context hook (`context install`) and `team-install`: skip them, and never offer them.
 - The guards are hooks, which run only once the human has trusted them (`/hooks`).
 """
 
@@ -78,9 +80,10 @@ def codex(top):
     out = os.path.join(top, "plugins", "idleflow")
     for folder in FOLDERS:
         shutil.copytree(os.path.join(ROOT, folder), os.path.join(out, folder), ignore=shutil.ignore_patterns(*LEFT_OUT))
-    shutil.copy(os.path.join(ROOT, "vocabulary.md"), out)
+    for file in FILES:
+        shutil.copy(os.path.join(ROOT, file), out)
 
-    taken = set(os.listdir(os.path.join(ROOT, "skills")))
+    taken = {d for d in os.listdir(os.path.join(ROOT, "skills")) if os.path.isfile(os.path.join(ROOT, "skills", d, "SKILL.md"))}
     for name in sorted(taken):
         skill(out, name, *split_prompt(os.path.join(ROOT, "skills", name, "SKILL.md")))
     commands = [file[:-3] for file in prompts("commands")]
@@ -93,7 +96,7 @@ def codex(top):
         for at, _, files in os.walk(os.path.join(out, folder)):
             for path in (os.path.join(at, f) for f in files if f.endswith(".md")):
                 text = read(path).replace("${CLAUDE_PLUGIN_ROOT}", "<plugin root>")
-                write(path, re.sub(r"\bcommands/(%s)\.md\b" % "|".join(commands), r"skills/\1/SKILL.md", text))
+                write(path, re.sub(r"\bcommands/(%s)\.md\b" % "|".join(commands + ["<command>"]), r"skills/\1/SKILL.md", text))
 
     for file in prompts("agents"):
         fields, body = split_prompt(os.path.join(out, "agents", file))
@@ -115,7 +118,7 @@ def codex(top):
     write(os.path.join(out, "config", "harness"), "codex\n")
     plugin = json.loads(read(os.path.join(ROOT, ".claude-plugin", "plugin.json")))
     # idleflow's scripts read the version here
-    write(os.path.join(out, ".claude-plugin", "plugin.json"), json.dumps(plugin, indent=2) + "\n")
+    write(os.path.join(out, ".claude-plugin", "plugin.json"), json.dumps({k: plugin[k] for k in ("name", "version")}) + "\n")
     os.makedirs(os.path.join(out, "assets"))
     shutil.copy(os.path.join(ROOT, ".claude-plugin", "icon.png"), os.path.join(out, "assets", "icon.png"))
     about = plugin["description"].replace("Claude Code", "Codex")
@@ -138,7 +141,11 @@ def main(args):
     top = os.path.abspath(args[1])
     if os.path.lexists(top):
         sys.exit("port: %s is already there; name a new folder" % top)
-    if os.path.commonpath([ROOT, os.path.realpath(top)]) == ROOT:
+    try:
+        inside = os.path.commonpath([ROOT, os.path.realpath(top)]) == ROOT
+    except ValueError:  # another drive
+        inside = False
+    if inside:
         sys.exit("port: the folder must be outside idleflow's own")
     codex(top)
     print("codex package: %s" % top)
