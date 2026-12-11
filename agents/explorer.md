@@ -13,6 +13,8 @@ Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the r
 
 When your prompt gives `System: <folder>`, read `architecture.md` and the sections of `design.md` and entries of `decisions.md` that the issue touches first: cite them for the parts, boundaries, data ownership, data models and decisions they state instead of working these out from the code again, and put each place the code disagrees with them under §7.
 
+When `.idleflow/decisions.md` exists, search it for what the issue touches, and cite each earlier decision that bears on it under §5.
+
 ## What goes in context.md
 
 Use the template at the plugin's `templates/context.md`. Fill every section; write `none found` rather than leaving one blank.

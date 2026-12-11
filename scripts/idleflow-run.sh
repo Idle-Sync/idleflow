@@ -2197,12 +2197,12 @@ decisions_log() { # decisions_log <run id>
   if [ ! -f "$log" ]; then printf '%s\n\n%s\n\n' "# Decisions" "Every decision of every run, oldest first. Written by idleflow as runs end; lines are only added." > "$log" || return 1; fi
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1)); [ "$n" -gt "$seen" ] || continue
-    # what follows a decision's own line (its reason, the rest of a pasted answer) stays with the run
-    case "$line" in " "*|"#"*) continue;; *": "*) ;; *) continue;; esac
-    who=human; text="$line"
+    # only the forms a decision is written in: what follows one (its reason, the rest of a pasted
+    # answer) stays with the run
+    who=human; text="${line#- }"
     case "$text" in
-      "- $DECIDED_TAG "*) who=idleflow; text="${text#"- $DECIDED_TAG "}";;
-      "- "*) text="${text#- }";;
+      "$DECIDED_TAG "*) who=idleflow; text="${text#"$DECIDED_TAG "}";;
+      *) [[ "$text" =~ ^([A-Z][0-9]+|[A-Za-z0-9_-]+\ cause|system|design-direction):\  ]] || continue;;
     esac
     if [[ "$text" =~ ^Q[0-9]+:\  ]]; then
       q=""

@@ -3328,7 +3328,7 @@ check "a doc written or turned down is not proposed again" '[ "$(cd "$pn" && bas
 ( cd "$pn" && sed -i.bak 's/^history_in: .*/history_in: repo/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak && git add -A && commit -q -m conv &&
   pid="$(bash "$RUN" new dec-a 2>/dev/null)" && echo "$pid" > .git/pid &&
   printf '%s\n' '- Q1: which store? (default: sqlite)' '- Q2: which port? (default: 80)' > .idleflow/runs/active/plan.1.md &&
-  printf '%s\n' 'Q1: postgres 16' 'Q1: postgres' 'Q2: default' 'B1: use the' 'second line' 'system: one owner of orders — context: a; options: b; chosen because: c; revisit when: d; supersedes: none' > .idleflow/runs/active/decisions.md &&
+  printf '%s\n' 'Q1: postgres 16' 'Q1: postgres' 'Q2: default' 'B1: use the' 'Note: second line' 'system: one owner of orders — context: a; options: b; chosen because: c; revisit when: d; supersedes: none' > .idleflow/runs/active/decisions.md &&
   bash "$RUN" decided "the tone" "plain" "why" "fancy — no" >/dev/null &&
   printf '## D-4: one owner of orders (2026-01-01, run %s)\n' "$pid" > idleflow-docs/system/decisions.md && git add -A idleflow-docs && commit -q -m docs && bash "$RUN" finish "done" ) >/dev/null 2>&1
 pid="$(cat "$pn/.git/pid" 2>/dev/null)"; pdl="$pn/.idleflow/decisions.md"
