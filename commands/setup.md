@@ -28,7 +28,7 @@ Pushback applies throughout, as in `procedures/repo-setup.md`.
 3. If `.idleflow/runs/active/` exists, say a run is in progress and stop.
 4. `bash "$RUN" loc`. At 0, say `No code here yet: /idleflow:init is for new projects.` and stop.
 5. The purpose, as step 1 says; `oneoff` ends setup there.
-6. `bash "$RUN" doctor`. The repo is **in place** when no line is `fail`, the `conventions`, `lessons` and `docs` lines are `ok`, the `design` line is `ok` or absent, and no line is `suggest fit`.
+6. `bash "$RUN" doctor`. The repo is **in place** when no line is `fail`, the `conventions`, `lessons` and `docs` lines are `ok`, the `design` line is `ok` or absent, and no line is `suggest fit`, `warn system-docs` or `warn project-docs`.
    - In place, and `explain:` (`novice`, `standard` or `expert`), `release:` (`unreleased` or `live`) and `care:` (`blitz`, `mvp`, `normal` or `strict`) all answered: say `idleflow is already set up here.`, then read `${CLAUDE_PLUGIN_ROOT}/commands/doctor.md` and follow it.
    - In place, and any of `explain:`, `release:`, `care:` unanswered: ask them as step 2b.1 says, write them, commit `.idleflow/conventions.md` and `.idleflow/purpose` alone (`chore: record idleflow settings`; nothing under `solo`), and treat the repo as set up.
    - Otherwise continue; each step below runs only for what is unanswered or missing.

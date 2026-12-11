@@ -4,7 +4,7 @@ Read by `idleflow:review-ux`, inside a run and from `/idleflow:ux`. This review 
 
 ## 1. Whose journeys
 
-Before opening anything, work out who the end users are and what they come to do, from `prd.md`, the issue or the run's plan, `design.md` and the app's entry points. A **journey** is one thing an end user comes to do, from where they arrive to the moment they can tell it is done. A task's review walks the journeys its change touches; an audit walks the journeys end users depend on most, including the first one a new end user takes.
+Before opening anything, work out who the end users are and what they come to do, from `journeys.md` when your prompt gives it, whose journeys come first, then `prd.md`, the issue or the run's plan, `design.md` and the app's entry points. A **journey** is one thing an end user comes to do, from where they arrive to the moment they can tell it is done. A task's review walks the journeys its change touches; an audit walks the journeys end users depend on most, including the first one a new end user takes.
 
 Walk each journey knowing the product only from what the screen shows, never from the code, the spec or the conventions. A step clear only to someone who read the code is a finding.
 

@@ -4,23 +4,25 @@ Read by `/idleflow:init` and `/idleflow:setup` once `track:` is written, and by 
 
 ## S1. The project docs
 
-`SYSTEM` is the folder `bash "$RUN" path system` prints (create it). Templates: `${CLAUDE_PLUGIN_ROOT}/templates/system/<name>.md`. Write them in this order, one doc at a time, each from its template: every project gets 1. `architecture.md` 2. `design.md` 3. `decisions.md`, and under `track: system` also 4. `invariants.md` 5. `budgets.md` 6. `stability.md` 7. `threat-model.md`.
+`SYSTEM` is the folder `bash "$RUN" path system` prints (create it). Templates: `${CLAUDE_PLUGIN_ROOT}/templates/system/<name>.md`. Write them in this order, one doc at a time, each from its template: every project gets 1. `architecture.md` 2. `design/<subsystem>.md` (template `design.md`) 3. `decisions.md`, and under `track: system` also 4. `invariants.md` 5. `budgets.md` 6. `stability.md` 7. `threat-model.md`.
 
 - `architecture.md` comes from the brainstorm, the stack research and `prd.md` on a new project, from the code on one that has it; the answer to what should still be true in two years goes in its last section.
-- `design.md` gets one section per subsystem the code already has, none on a new project: each later run adds the section of what it builds.
-- When `design.md` there still has the old system-track headings (`## Thesis`) and no `architecture.md` exists, run `bash "$RUN" system-docs split` first: it moves that file to `architecture.md`, whose sections it covers, and starts `design.md` from the template.
+- `design/` gets one file per subsystem the code already has, none on a new project: each later run adds the file of what it builds.
+- When a `design.md` there still has the old system-track headings (`## Thesis`) and no `architecture.md` exists, run `bash "$RUN" system-docs split` first: it moves that file to `architecture.md`, whose sections it covers.
+
+**Docs only some projects need.** `bash "$RUN" system-docs wanted` prints `<doc>: <what shows it>` for each the code calls for and the project lacks. Ask once, `multiSelect: true`, one option per line: label = what the doc is, description = what it holds and what shows it (a single line: **Write it** / **Leave it out**). Write each chosen one; for every other, append `- declined: project-docs -> <doc> (<date>)` to `.idleflow/suggestions.md`, which keeps it off until the human asks for it. No human present: write none and decline none.
 
 For each doc:
 - Fill first what the code (`context.md`), `brainstorm.md` and `prd.md` already answer; cite nothing you did not read.
 - Ask the human only what they cannot answer, in one AskUserQuestion call per doc, at most four questions, each with concrete options drawn from the project and the free-text "Other". "skip" leaves that section as its template line.
 - Show the doc's filled sections in a few lines and ask **Looks right** / **Change something** (free text, apply, show again). Then the next doc.
-- Keep each heading and field shape of the template exactly: scripts read `## INV-<n>:`, `## BUD-<n>:` and `limit:` lines. Number from 1. Never invent an invariant or a budget the human or the code did not give.
+- Keep each heading and field shape of the template exactly, but for a section it says to leave out: scripts read `## INV-<n>:`, `## BUD-<n>:` and `limit:` lines. Number from 1. Never invent an invariant or a budget the human or the code did not give.
 - `invariants.md`: `test:` names an existing test only after reading it; otherwise `none yet`.
 - `budgets.md`: one unit per budget; `limit:` is `<= <number> <unit>`, or `>= <number> <unit>` for throughput; `measured by:` names a benchmark, existing or to be built.
 - `decisions.md`: one entry per decision taken in this session that shapes the system (the track, the licence, the stack, each seam and each tension resolved in `architecture.md`), dated, `human` as its source.
 
 Care (`care:` in conventions) decides depth:
-- `blitz` and `mvp`: `architecture.md`, `design.md`, `invariants.md` and `budgets.md` as short checklists: one line per item in each section, and in the last two each entry's heading and fields with nothing more; `stability.md` and `decisions.md` as under `normal`; no `threat-model.md`.
+- `blitz` and `mvp`: `architecture.md`, the `design/` files, `invariants.md` and `budgets.md` as short checklists: one line per item in each section, and in the last two each entry's heading and fields with nothing more; `stability.md` and `decisions.md` as under `normal`; no `threat-model.md`.
 - `normal`: all of them in full.
 - `strict`: all of them in full, and every invariant has its enforcing test before the first feature run: each `test: none yet` becomes a task of the first run, and doc-keeper lists them until each has one.
 

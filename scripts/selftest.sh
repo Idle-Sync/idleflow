@@ -3323,7 +3323,7 @@ check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REP
 
 echo "--- project docs: an architecture and a design for every project"
 pdt="$HERE/../templates/system"
-check "the architecture template is the map and the design template a section per subsystem with its data model" '( for h in "What it is" "Parts" "Boundaries" "Where it runs" "Stack" "Rules every part follows" "Data ownership" "In two years"; do grep -qx "## $h" "$pdt/architecture.md" || exit 1; done ) && ( for f in flows contracts rules failures limits "data model" "checked against"; do grep -q "^$f: " "$pdt/design.md" || exit 1; done )'
+check "the architecture template is the map and the design template one subsystem with its data model" '( for h in "What it is" "Parts" "Core primitive" "Boundaries" "Where it runs" "Stack" "Rules every part follows" "Data ownership" "In two years"; do grep -qx "## $h" "$pdt/architecture.md" || exit 1; done ) && ( for f in flows contracts rules failures limits "data model" "checked against"; do grep -q "^$f: " "$pdt/design.md" || exit 1; done )'
 check "every project's planner, explorer, doc-keeper and retro get the folder, and the planner asks before a plan changes a boundary, a data owner or the stack" '[ "$(grep -l "path system\` prints exists" "$HERE"/../procedures/feature-1-explore.md "$HERE"/../procedures/feature-3-plan.md "$HERE"/../procedures/feature-9-retro.md | wc -l | tr -d " ")" = 3 ] && grep -q "change a boundary, the part that owns some data, or the stack puts that change under \"Open questions for the human\"" "$HERE/../procedures/planner-system.md"'
 check "only the system track forces the project docs into git; under track: app they follow the docs folder" 'grep -q "Under \`track: system\` the folder is always committed" "$HERE/../procedures/system-track.md" && ! grep -q "The system folder is always committed" "$HERE/../procedures/system-track.md"'
 pd="$SUITE_ROOT-tmp/project docs repo"; mkdir -p "$pd" && (
@@ -3335,7 +3335,7 @@ pd="$SUITE_ROOT-tmp/project docs repo"; mkdir -p "$pd" && (
 pdd="$(cd "$pd" && bash "$RUN" doctor 2>/dev/null; true)"
 check "the doctor names the prd.md sections on how the system is built, and an old system design to split" 'echo "$pdd" | has -F "warn prd-tech: idleflow-docs/prd.md still has sections on how the system is built: Two-year shape; API design |" && echo "$pdd" | has "^warn system-docs: .* | fix: idleflow-run.sh system-docs split$"'
 pds="$(cd "$pd" && bash "$RUN" system-docs split)"; pds2="$(cd "$pd" && bash "$RUN" system-docs split)"
-check "system-docs split moves the old design to architecture.md once, starts design.md from the template and commits the two alone" 'echo "$pds" | has "design.md -> idleflow-docs/system/architecture.md" && has -x "# Acme — architecture" "$pd/idleflow-docs/system/architecture.md" && has -x "## Seams" "$pd/idleflow-docs/system/architecture.md" && has -x "# Acme — system design" "$pd/idleflow-docs/system/design.md" && has "^data model: " "$pd/idleflow-docs/system/design.md" && [ "$(git -C "$pd" log -1 --name-only --format= | sort | tr "\n" " ")" = "idleflow-docs/system/architecture.md idleflow-docs/system/design.md " ] && echo "$pds2" | has "nothing to split"'
+check "system-docs split moves the old design to architecture.md once and commits that alone" 'echo "$pds" | has "design.md -> idleflow-docs/system/architecture.md" && has -x "# Acme — architecture" "$pd/idleflow-docs/system/architecture.md" && has -x "## Seams" "$pd/idleflow-docs/system/architecture.md" && [ ! -e "$pd/idleflow-docs/system/design.md" ] && [ "$(git -C "$pd" log -1 --no-renames --name-only --format= | sort | tr "\n" " ")" = "idleflow-docs/system/architecture.md idleflow-docs/system/design.md " ] && echo "$pds2" | has "nothing to split"'
 ( cd "$pd" && printf '%s\n' '# Acme — system design' '## Thesis' > idleflow-docs/system/design.md && git add -A && commit -q -m again )
 check "system-docs split refuses when an architecture.md is there already" '! (cd "$pd" && bash "$RUN" system-docs split 2>/dev/null) && [ -f "$pd/idleflow-docs/system/design.md" ]'
 ( cd "$pd" && sed -i.bak 's#^system_dir: unset$#system_dir: docs/architecture#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak )
@@ -3343,6 +3343,28 @@ check "system_dir puts the project docs where a team publishes its own" '[ "$(cd
 pdm="$(cd "$pd" && bash "$RUN" doctor 2>/dev/null; true)"
 ( cd "$pd" && mkdir -p docs/architecture && printf '# Acme — architecture\n' > docs/architecture/architecture.md && bash "$RUN" snapshot >/dev/null 2>&1 )
 check "the doctor asks for setup where the architecture is missing, and the snapshot commits the project docs wherever they live, on any track" 'echo "$pdm" | has "^warn system-docs: docs/architecture/architecture.md is missing" && git -C "$pd" ls-files --error-unmatch docs/architecture/architecture.md >/dev/null 2>&1'
+pn="$SUITE_ROOT-tmp/project docs wanted"; mkdir -p "$pn" && (
+  cd "$pn" && git init -q && mkdir -p .idleflow idleflow-docs/system/design src/auth && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md &&
+  sed -i.bak 's/^docs: .*/docs: yes/; s/^care: .*/care: mvp/; s/^release: .*/release: live/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak &&
+  echo x > src/page.tsx && echo x > src/auth/login.ts && echo x > fly.toml &&
+  printf '%s\n' '## Must do (v1)' '- a — done when: x' '- b — done when: y;' '  worked when: z' '## Constraints' '- c — done when: no' > idleflow-docs/prd.md &&
+  printf 'limits: x\nstale: y\n' > idleflow-docs/system/design/orders.md && git add -A && commit -q -m base
+)
+pnm="$(cd "$pn" && bash "$RUN" system-docs wanted; bash "$RUN" doctor 2>/dev/null; true)"
+( cd "$pn" && sed -i.bak 's/^care: .*/care: normal/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak )
+pnw="$(cd "$pn" && bash "$RUN" system-docs wanted)"; pnd="$(cd "$pn" && bash "$RUN" doctor 2>/dev/null; true)"
+check "the docs a project may need are proposed from what the code shows, and none under care: mvp" '[ "$pnw" = "$(printf "%s\n" "journeys: src/page.tsx" "threat-model: src/auth/login.ts" "runbook: fly.toml" "help: release: live in .idleflow/conventions.md")" ] && ! echo "$pnm" | has "^journeys:\|^warn project-docs\|^warn prd-measures"'
+check "the doctor names the missing docs, the stale ones and the Must do items with no worked when" 'echo "$pnd" | has "^warn project-docs: .*journeys: src/page.tsx; threat-model: " && echo "$pnd" | has "^warn stale-docs: .*: design/orders.md |" && echo "$pnd" | has "^warn prd-measures: 1 Must do"'
+( cd "$pn" && echo x > idleflow-docs/system/runbook.md && echo '- declined: project-docs -> journeys (2026-01-01)' > .idleflow/suggestions.md )
+check "a doc written or turned down is not proposed again" '[ "$(cd "$pn" && bash "$RUN" system-docs wanted | cut -d: -f1 | paste -sd , -)" = threat-model,help ]'
+( cd "$pn" && sed -i.bak 's/^history_in: .*/history_in: repo/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak && git add -A && commit -q -m conv &&
+  pid="$(bash "$RUN" new dec-a 2>/dev/null)" && echo "$pid" > .git/pid &&
+  printf '%s\n' '- Q1: which store? (default: sqlite)' '- Q2: which port? (default: 80)' > .idleflow/runs/active/plan.1.md &&
+  printf '%s\n' 'Q1: postgres 16' 'Q1: postgres' 'Q2: default' 'B1: use the' 'Note: second line' 'system: one owner of orders — context: a; options: b; chosen because: c; revisit when: d; supersedes: none' > .idleflow/runs/active/decisions.md &&
+  bash "$RUN" decided "the tone" "plain" "why" "fancy — no" >/dev/null &&
+  printf '## D-4: one owner of orders (2026-01-01, run %s)\n' "$pid" > idleflow-docs/system/decisions.md && git add -A idleflow-docs && commit -q -m docs && bash "$RUN" finish "done" ) >/dev/null 2>&1
+pid="$(cat "$pn/.git/pid" 2>/dev/null)"; pdl="$pn/.idleflow/decisions.md"
+check "a finished run's decisions join the project's log: the question with its answer, who decided, a lasting one's entry; committed as history_in says" 'has "^- [0-9-]* $pid (human): Q1: which store? — postgres$" "$pdl" && has "^- [0-9-]* $pid (human): Q2: which port? — 80$" "$pdl" && has "^- [0-9-]* $pid (plan): one owner of orders -> idleflow-docs/system/decisions.md D-4$" "$pdl" && has "^- [0-9-]* $pid (idleflow): the tone: plain$" "$pdl" && [ "$(grep -c "^- " "$pdl")" = 6 ] && git -C "$pn" ls-files --error-unmatch .idleflow/decisions.md >/dev/null 2>&1 && [ -z "$(git -C "$pn" status --porcelain --untracked-files=no)" ]'
 
 echo "--- scanners: spacing, framework and data colours, generated files, the display face, img sized by a stylesheet"
 sq="$(mktemp -d)"; sq="$(cd "$sq" && pwd)"
