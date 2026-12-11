@@ -3409,7 +3409,7 @@ check "a block with no end is not moved" '[ "$amr" = 1 ] && echo "$ame" | has "n
 amk() { ( cd "$am" && git reset -q --hard && git clean -qfdx -e .idleflow && rm -f .git/MERGE_HEAD .git/hooks/pre-commit .git/info/exclude && git checkout -q --orphan "k$RANDOM$RANDOM" && git rm -rqf --cached . && rm -f AGENTS.md && cat "$HERE/../templates/AGENTS.md" > CLAUDE.md && git add -A && commit -m base ) >/dev/null 2>&1; }
 ams() { ( cd "$am" && before="$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)"; bash "$RUN" agents-md move >/dev/null 2>&1 && exit 1; [ "$before" = "$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)" ] && ! { bash "$RUN" doctor 2>/dev/null; true; } | has "^suggest agents-md" ); }
 amk; ( cd "$am" && git rm -q --cached CLAUDE.md && echo CLAUDE.md > .gitignore && git add .gitignore && commit -m ignored ); check "a CLAUDE.md kept out of git is never published by the move" 'ams'
-amk; echo private > "$am/AGENTS.md"; check "an AGENTS.md the human has not committed is never committed by the move" 'ams'
+amk; echo private > "$am/AGENTS.md"; git -C "$am" config status.showUntrackedFiles no; check "an AGENTS.md the human has not committed is never committed by the move, even where git hides it" 'ams'; git -C "$am" config --unset status.showUntrackedFiles
 amk; ( cd "$am" && git rev-parse HEAD > .git/MERGE_HEAD ); check "the move waits for a merge in progress" 'ams'
 amk; mkdir -p "$am/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$am/.git/hooks/pre-commit"; chmod +x "$am/.git/hooks/pre-commit"
 check "a move whose commit is refused leaves both files as they were" '! (cd "$am" && bash "$RUN" agents-md move 2>/dev/null) && [ -z "$(git -C "$am" status --porcelain)" ] && [ ! -e "$am/AGENTS.md" ]'

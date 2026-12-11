@@ -557,6 +557,8 @@ agents_md_blocked() {
   elif has_rules_block AGENTS.md; then echo "AGENTS.md holds a block of idleflow's rules too; keep one by hand"
   elif ! "${G[@]}" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1; then echo "CLAUDE.md is kept out of git"
   elif "${G[@]}" check-ignore -q --no-index -- AGENTS.md; then echo "git ignores AGENTS.md"
+  # asked apart, since a git setting (status.showUntrackedFiles) can hide it from status
+  elif [ -e "$REPO/AGENTS.md" ] && ! "${G[@]}" ls-files --error-unmatch -- AGENTS.md >/dev/null 2>&1; then echo "AGENTS.md is not in git yet"
   elif [ -n "$("${G[@]}" status --porcelain -- CLAUDE.md AGENTS.md)" ]; then echo "CLAUDE.md or AGENTS.md has changes that are not committed"
   elif [ -f "$gd/MERGE_HEAD" ] || [ -f "$gd/CHERRY_PICK_HEAD" ] || [ -f "$gd/REVERT_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then echo "a merge or rebase is in progress"
   elif ! awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b && $0 == "<!-- idleflow end -->" { f = 1 } END { exit !f }' "$REPO/CLAUDE.md"; then echo "the block in CLAUDE.md has no line '<!-- idleflow end -->'"
