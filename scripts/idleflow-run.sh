@@ -4820,9 +4820,7 @@ Task: $tid")
     sed -i.bak '1s/ — system design$/ — architecture/' "$REPO/$sd/architecture.md" && rm -f "$REPO/$sd/architecture.md.bak"
     if "${G[@]}" ls-files --error-unmatch -- "$sd/architecture.md" >/dev/null 2>&1; then
       "${G[@]}" add -- "$sd/architecture.md"
-      # a design.md that was only staged has nothing in HEAD to remove
-      sdp=("$sd/architecture.md"); ! "${G[@]}" cat-file -e "HEAD:$sd/design.md" 2>/dev/null || sdp+=("$sd/design.md")
-      gcommit -m "docs: the system design moves to architecture.md" -- "${sdp[@]}" >/dev/null
+      gcommit -m "docs: the system design moves to architecture.md" -- "$sd/architecture.md" "$sd/design.md" >/dev/null
     fi
     echo "system-docs: $sd/design.md -> $sd/architecture.md; each subsystem's design goes in $sd/design/"
     ;;
@@ -6238,7 +6236,7 @@ Task: $tid")
         } END { for (i = 1; i <= n; i++) print order[i] "\t" last[order[i]] }' "$RUNS/config-proposals.md")
     fi
 
-    # the product in prd.md, how it is built in the project docs (architecture.md, design.md)
+    # the product in prd.md, how it is built in the project docs (architecture.md, design/)
     ptech="$(grep -i -E '^## (.*[^a-z])?(architecture|two-year|stack|data models?|schemas?|database|system design|apis?)([^a-z]|$)' "$REPO/$(prd_rel)" 2>/dev/null | head -3 | sed 's/^#* *//' | paste -sd ';' - | sed 's/;/; /g' || true)"
     [ -z "$ptech" ] || check_line warn prd-tech "$(prd_rel) still has sections on how the system is built: $ptech" "move them to $(system_rel)/architecture.md or design/ (procedures/repo-setup.md R2 step 5b)"
     sysd="$REPO/$(system_rel)"

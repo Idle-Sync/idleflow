@@ -16,7 +16,7 @@ For each doc:
 - Fill first what the code (`context.md`), `brainstorm.md` and `prd.md` already answer; cite nothing you did not read.
 - Ask the human only what they cannot answer, in one AskUserQuestion call per doc, at most four questions, each with concrete options drawn from the project and the free-text "Other". "skip" leaves that section as its template line.
 - Show the doc's filled sections in a few lines and ask **Looks right** / **Change something** (free text, apply, show again). Then the next doc.
-- Keep each heading and field shape of the template exactly: scripts read `## INV-<n>:`, `## BUD-<n>:` and `limit:` lines. Number from 1. Never invent an invariant or a budget the human or the code did not give.
+- Keep each heading and field shape of the template exactly, but for a section it says to leave out: scripts read `## INV-<n>:`, `## BUD-<n>:` and `limit:` lines. Number from 1. Never invent an invariant or a budget the human or the code did not give.
 - `invariants.md`: `test:` names an existing test only after reading it; otherwise `none yet`.
 - `budgets.md`: one unit per budget; `limit:` is `<= <number> <unit>`, or `>= <number> <unit>` for throughput; `measured by:` names a benchmark, existing or to be built.
 - `decisions.md`: one entry per decision taken in this session that shapes the system (the track, the licence, the stack, each seam and each tension resolved in `architecture.md`), dated, `human` as its source.
