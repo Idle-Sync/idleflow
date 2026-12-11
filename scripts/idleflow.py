@@ -386,42 +386,108 @@ def glob_match(rel, globs):
     return False
 
 
-def cmd_guard():
+# --- hook payloads ------------------------------------------------------------------------------
+# Each harness tells a hook about a tool call in its own shape. One reader turns them all into Claude
+# Code's, which the hooks are written for; Codex already sends that shape. A harness's docs may not say
+# what its tools call a path or a command, so every name in use is checked, whichever the tool acts on.
+PAYLOAD_NAMES = {"toolName": "tool_name", "toolInput": "tool_input", "sessionId": "session_id",
+                 "hookEventName": "hook_event_name", "transcriptPath": "transcript_path", "agentType": "agent_type"}
+PATH_NAMES = ("file_path", "notebook_path", "filePath", "target_file", "TargetFile", "AbsolutePath", "path")
+COMMAND_NAMES = ("command", "CommandLine", "cmd")
+
+
+def read_payload():
+    """The payload on stdin in Claude Code's shape; {} when it is not one."""
     try:
         # bytes, not text: under -I on Windows sys.stdin would decode as cp1252 and a
         # non-ASCII worktree path would then match nothing, so the guard would fail open
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except Exception:
-        sys.exit(0)
-    tool_input = payload.get("tool_input") or {}
-    raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-    if not raw:
-        sys.exit(0)
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    for theirs, ours in PAYLOAD_NAMES.items():
+        if theirs in payload and ours not in payload:
+            payload[ours] = payload[theirs]
+    call = payload.get("toolCall")  # Antigravity
+    if isinstance(call, dict) and "tool_input" not in payload:
+        payload["tool_name"], payload["tool_input"] = call.get("name"), call.get("args")
+    if not isinstance(payload.get("tool_input"), dict):
+        payload["tool_input"] = {}
+    if not isinstance(payload.get("cwd"), str) or not payload["cwd"]:
+        spaces = payload.get("workspacePaths")
+        first = spaces[0] if isinstance(spaces, list) and spaces else payload.get("workspaceRoot")
+        payload["cwd"] = first if isinstance(first, str) and first else os.getcwd()
+    return payload
+
+
+def payload_paths(payload):
+    """The files a call would write: an edit tool's one, or each that a Codex patch names."""
+    given = payload["tool_input"]
+    if payload.get("tool_name") == "apply_patch":
+        text = "\n".join(given[k] for k in COMMAND_NAMES + ("patch", "input") if isinstance(given.get(k), str))
+        # any line that may be a file header, however it is spaced; an added line starts with + and is none
+        heads = [re.match(r"\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+to)\s*:\s*(.+)", line.strip()) for line in text.splitlines()]
+        found = [h.group(1) for h in heads if h]
+    else:
+        found = [given[k] for k in PATH_NAMES if isinstance(given.get(k), str)]
+    cwd = win_path(payload["cwd"])
+    # a patch's paths are relative to where it runs; a path from Git Bash (/c/x) is made native first
+    return [os.path.join(cwd, win_path(f)) for f in found if f]
+
+
+def payload_commands(payload):
+    """The shell commands a call may run. A patch is text, whatever it is passed as."""
+    if payload.get("tool_name") == "apply_patch":
+        return []
+    return [payload["tool_input"][k] for k in COMMAND_NAMES if isinstance(payload["tool_input"].get(k), str)]
+
+
+def refuse(payload, text):
+    """Block the call: exit 2 with the reason on stderr, and for a harness that reads a decision from
+    stdout instead (Antigravity), that as well."""
+    sys.stderr.write(text)
+    if "toolCall" in payload:
+        print(json.dumps({"decision": "deny", "reason": text.strip()}))
+    sys.exit(2)
+
+
+def cmd_guard():
+    payload = read_payload()
+    paths = payload_paths(payload) if payload else []
+    for raw in paths:
+        try:
+            guard_path(payload, raw)
+        except (ValueError, OSError):  # a name no file can have; the call's other files are still checked
+            pass
+    if payload and not paths and payload.get("tool_name") == "apply_patch" and find_map(payload["cwd"]) is not None:
+        refuse(payload, "[idleflow] BLOCKED: the files this patch changes could not be read from it.\n")
+    sys.exit(0)
+
+
+def guard_path(payload, raw):
     path = norm(raw)
-    cwd = payload.get("cwd") or os.getcwd()
+    cwd = payload["cwd"]
 
     mp = find_map(os.path.dirname(path)) or find_map(cwd)
     if mp is None:
-        sys.exit(0)
+        return
     try:
         omap = load(mp)
     except Exception:
-        sys.exit(0)
+        return
 
     # The run's own state is never edited through the editing tools: the orchestrator goes
     # through idleflow-run.sh, and a task that could rewrite ownership.json, run.json or a worktree
     # marker could grant itself globs, approve itself, or make this guard find no map.
     name = os.path.basename(path)
     if "/.idleflow/runs/" in fold(path) and is_implementer(payload):
-        sys.stderr.write("[idleflow] BLOCKED: an implementer writes only inside its worktree; %s is the run's record "
+        refuse(payload, "[idleflow] BLOCKED: an implementer writes only inside its worktree; %s is the run's record "
                          "(reviews, reports and state are written by the reviewers and the orchestrator).\n" % name)
-        sys.exit(2)
     if "/.idleflow/runs/" in path and name in ("ownership.json", "run.json", "gate.json"):
-        sys.stderr.write("[idleflow] BLOCKED: %s is run state; use scripts/idleflow-run.sh (set, own, inc) instead.\n" % name)
-        sys.exit(2)
+        refuse(payload, "[idleflow] BLOCKED: %s is run state; use scripts/idleflow-run.sh (set, own, inc) instead.\n" % name)
     if "/.idleflow-run/" in path and name != "result.md":
-        sys.stderr.write("[idleflow] BLOCKED: %s is a worktree marker; only .idleflow-run/result.md may be written.\n" % name)
-        sys.exit(2)
+        refuse(payload, "[idleflow] BLOCKED: %s is a worktree marker; only .idleflow-run/result.md may be written.\n" % name)
 
     for tid, t in (omap.get("tasks") or {}).items():
         wt = norm(t.get("worktree", ""))
@@ -432,15 +498,14 @@ def cmd_guard():
             owns = t.get("owns") or []
             implicit = [".idleflow-run/result.md"] + list(omap.get("shared") or [])
             if glob_match(rel, list(owns) + implicit):
-                sys.exit(0)
-            sys.stderr.write(
+                return
+            refuse(payload,
                 "[idleflow] BLOCKED: %s is not owned by task %s.\n"
                 "Owned globs: %s\n"
                 "If this file must change, stop and report it in your task report under "
                 "'blocked_on' so the orchestrator can reassign ownership. Do not work around this.\n"
                 % (rel, tid, json.dumps(owns))
             )
-            sys.exit(2)
 
     # Not in a worktree. While tasks are building, the main checkout is off limits for code:
     # an implementer that forgot to cd would otherwise write where no reviewer looks.
@@ -448,13 +513,11 @@ def cmd_guard():
     if repo and (fold(path) == fold(repo) or fold(path).startswith(fold(repo) + "/")) and building(os.path.dirname(mp)):
         rel = path[len(repo) + 1:] if fold(path) != fold(repo) else ""
         if not orchestrator_file(rel):
-            sys.stderr.write(
+            refuse(payload,
                 "[idleflow] BLOCKED: %s is in the main checkout while tasks are building.\n"
                 "Implementers edit only inside their worktree; the orchestrator edits only "
                 ".idleflow/runs/**, .idleflow/lessons.md and suggestions.md, docs/**, root *.md and .gitignore during the build.\n" % rel
             )
-            sys.exit(2)
-    sys.exit(0)
 
 
 def building(run_dir):
@@ -585,14 +648,14 @@ def attr_read(path):
 
 
 def cmd_attribution():
-    try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-        cmd = (payload.get("tool_input") or {}).get("command")
-        cwd = payload.get("cwd") or os.getcwd()
-    except Exception:
-        sys.exit(0)
-    if not isinstance(cmd, str):
-        sys.exit(0)
+    payload = read_payload()
+    for cmd in payload_commands(payload) if payload else []:
+        attribution_check(payload, cmd)
+    sys.exit(0)
+
+
+def attribution_check(payload, cmd):
+    cwd = payload["cwd"]
     # a backslash at the end of a line continues the same command on the next; the lines as written
     # are still scanned, since quoted text keeps them apart
     raw = cmd
@@ -645,12 +708,11 @@ def cmd_attribution():
                 pass
     for t in texts:
         if ATTR_LINES.search(t):
-            sys.stderr.write(
+            refuse(payload,
                 "[idleflow] BLOCKED: under co_author_claude: no in AGENTS.md or CLAUDE.md, no commit, tag, release or pull request "
                 "carries a line that credits an assistant or links a session (a co-author trailer naming "
                 "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n")
-            sys.exit(2)
-    sys.exit(0)
+    return
 
 
 # --- kill guard ---------------------------------------------------------------
@@ -1187,40 +1249,41 @@ def without_commit_messages(cmd):
 
 
 def cmd_killguard():
-    try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-        cmd = (payload.get("tool_input") or {}).get("command")
-    except Exception:
-        sys.exit(0)
+    payload = read_payload()
+    for cmd in payload_commands(payload) if payload else []:
+        kill_check(payload, cmd)
+    sys.exit(0)
+
+
+def kill_check(payload, cmd):
     # A plugin's hooks run in every session on the machine; this one acts only inside an idleflow
     # run (the main checkout of an active run or one of its task worktrees), as the ownership
     # guard does, and leaves every other session's commands alone. The session's project folder
     # counts as well as the shell's cwd, so a cd out of the run does not turn the guard off.
-    places = [payload.get("cwd") or os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR") or ""]
+    places = [payload["cwd"], os.environ.get("CLAUDE_PROJECT_DIR") or os.environ.get("GROK_WORKSPACE_ROOT") or ""]
+    spaces = payload.get("workspacePaths")
+    places += [p for p in (spaces if isinstance(spaces, list) else []) + [payload.get("workspaceRoot")] if isinstance(p, str)]
     if all(not p or find_map(p) is None for p in places):
-        sys.exit(0)
-    if isinstance(cmd, str) and is_implementer(payload):
+        return
+    if is_implementer(payload):
         plain = without_commit_messages(cmd)
     else:
         plain = ""
     # as written, and with each line the shell joins to the next (an odd run of backslashes ends it) joined
     if any(orchestrator_only(c) for c in (plain, re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", plain))):
-        sys.stderr.write("[idleflow] BLOCKED: approving, merging and changing the run's state are the "
+        refuse(payload, "[idleflow] BLOCKED: approving, merging and changing the run's state are the "
                          "orchestrator's; an implementer runs only exec, wait, stop and the commands its prompt names.\n")
-        sys.exit(2)
-    why = kill_by_pattern(cmd) if isinstance(cmd, str) else ""
+    why = kill_by_pattern(cmd)
     if why == "complex":
-        sys.stderr.write("[idleflow] BLOCKED: this command is too long or too deeply nested to check for "
+        refuse(payload, "[idleflow] BLOCKED: this command is too long or too deeply nested to check for "
                          "kills by name or pattern. Split it, or write a long text with the Write tool.\n")
-        sys.exit(2)
     if why:
-        sys.stderr.write(
+        refuse(payload,
             "[idleflow] BLOCKED: this ends processes by name or pattern, which also ends other "
             "sessions' work on this machine. End only a process you started, by the PID you kept "
             "(kill <pid>, or kill -- -<pid> for its group); give a command that may hang the Bash "
             "tool's timeout instead of killing it afterwards.\n")
-        sys.exit(2)
-    sys.exit(0)
+    return
 
 
 def cmd_port_free(port):
