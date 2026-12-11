@@ -426,7 +426,9 @@ def payload_paths(payload):
     given = payload["tool_input"]
     if payload.get("tool_name") == "apply_patch":
         text = "\n".join(given[k] for k in COMMAND_NAMES + ("patch", "input") if isinstance(given.get(k), str))
-        found = re.findall(r"^[ \t]*\*\*\*[ \t]+(?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$", text, re.M)
+        # any line that may be a file header, however it is spaced; an added line starts with + and is none
+        heads = [re.match(r"\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+to)\s*:\s*(.+)", line.strip()) for line in text.splitlines()]
+        found = [h.group(1) for h in heads if h]
     else:
         found = [given[k] for k in PATH_NAMES if isinstance(given.get(k), str)]
     cwd = win_path(payload["cwd"])
@@ -434,12 +436,11 @@ def payload_paths(payload):
     return [os.path.join(cwd, win_path(f)) for f in found if f]
 
 
-def payload_command(payload):
-    """The shell command a call would run, or None. A patch is text, whatever it is passed as."""
+def payload_commands(payload):
+    """The shell commands a call may run. A patch is text, whatever it is passed as."""
     if payload.get("tool_name") == "apply_patch":
-        return None
-    found = [payload["tool_input"][k] for k in COMMAND_NAMES if isinstance(payload["tool_input"].get(k), str)]
-    return "\n".join(found) if found else None
+        return []
+    return [payload["tool_input"][k] for k in COMMAND_NAMES if isinstance(payload["tool_input"].get(k), str)]
 
 
 def refuse(payload, text):
@@ -645,9 +646,12 @@ def attr_read(path):
 
 def cmd_attribution():
     payload = read_payload()
-    cmd = payload_command(payload) if payload else None
-    if cmd is None:
-        sys.exit(0)
+    for cmd in payload_commands(payload) if payload else []:
+        attribution_check(payload, cmd)
+    sys.exit(0)
+
+
+def attribution_check(payload, cmd):
     cwd = payload["cwd"]
     # a backslash at the end of a line continues the same command on the next; the lines as written
     # are still scanned, since quoted text keeps them apart
@@ -703,7 +707,7 @@ def cmd_attribution():
                 "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit, tag, release or pull request "
                 "carries a line that credits an assistant or links a session (a co-author trailer naming "
                 "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n")
-    sys.exit(0)
+    return
 
 
 # --- kill guard ---------------------------------------------------------------
@@ -1241,16 +1245,19 @@ def without_commit_messages(cmd):
 
 def cmd_killguard():
     payload = read_payload()
-    cmd = payload_command(payload) if payload else None
-    if cmd is None:
-        sys.exit(0)
+    for cmd in payload_commands(payload) if payload else []:
+        kill_check(payload, cmd)
+    sys.exit(0)
+
+
+def kill_check(payload, cmd):
     # A plugin's hooks run in every session on the machine; this one acts only inside an idleflow
     # run (the main checkout of an active run or one of its task worktrees), as the ownership
     # guard does, and leaves every other session's commands alone. The session's project folder
     # counts as well as the shell's cwd, so a cd out of the run does not turn the guard off.
     places = [payload["cwd"], os.environ.get("CLAUDE_PROJECT_DIR") or os.environ.get("GROK_WORKSPACE_ROOT") or ""]
     if all(not p or find_map(p) is None for p in places):
-        sys.exit(0)
+        return
     if is_implementer(payload):
         plain = without_commit_messages(cmd)
     else:
@@ -1269,7 +1276,7 @@ def cmd_killguard():
             "sessions' work on this machine. End only a process you started, by the PID you kept "
             "(kill <pid>, or kill -- -<pid> for its group); give a command that may hang the Bash "
             "tool's timeout instead of killing it afterwards.\n")
-    sys.exit(0)
+    return
 
 
 def cmd_port_free(port):
