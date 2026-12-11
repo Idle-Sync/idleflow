@@ -10,4 +10,5 @@ rules: <the algorithms and the rules it applies>
 failures: <how each failure is handled: retried, surfaced, rolled back>
 limits: <its limits and how it scales>
 data model: <each entity: fields with types, relations, the rules that must always hold, its lifecycle, and how a change to it is migrated>
+measured by: <each event the app records for a "worked when" in `prd.md`, and where; or none>
 checked against: <the schema or migration files this data model is read from, or none yet>

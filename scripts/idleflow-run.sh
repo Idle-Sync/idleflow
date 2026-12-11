@@ -179,6 +179,9 @@
 #   idleflow-run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
 #   idleflow-run.sh system-docs split              -> moves an old system-track design.md to architecture.md once, starts
 #                                            design.md from the template and commits the two
+#   idleflow-run.sh system-docs wanted             -> `<doc>: <what shows it>` for each of journeys, threat-model, runbook and
+#                                            help the code calls for, the project lacks and the human has not turned
+#                                            down; nothing under care blitz or mvp
 #   idleflow-run.sh rollover check|how|restart     -> check: `busy: <what>` (exit 1) while a run is active, else `ready`; how: the
 #                                            restart this session gets (tmux, systemd or none); restart: asks for it 5 seconds
 #                                            on (exit 3 with the command to run by hand when nothing can restart it)
@@ -472,6 +475,26 @@ ui_evidence() {
   for ext in css scss sass less styl vue svelte astro jsx tsx html htm xaml storyboard xib tscn unity prefab uasset umap; do ui+=(":(glob)**/*.$ext"); done
   for f in test tests __tests__ spec fixtures docs htmlcov coverage; do ui+=(":(glob,exclude)**/$f/**"); done
   "${G[@]}" ls-files -- "${ui[@]}" ${EXCL[@]+"${EXCL[@]}"} 2>/dev/null | sed -n 1p
+}
+# The project docs only some projects need, each as `<doc>: <what in the repo shows it>`: the ones the
+# code calls for that are missing and that the human has not turned down. Read-only; evidence is judged
+# loosely, since each is only proposed. Under care blitz or mvp, and on a repo idleflow only visits, none.
+docs_wanted() {
+  local sysd f skip=()
+  case "$(conventions_value care)" in normal|strict) ;; *) return 0;; esac
+  if purpose_local || [ "$(conventions_value docs)" != yes ]; then return 0; fi
+  sysd="$(system_rel)"
+  wanted() { # wanted <doc> <what shows it>
+    if [ -z "$2" ] || [ -f "$REPO/$sysd/$1.md" ]; then return 0; fi
+    ! grep -qF -- "- declined: project-docs -> $1 " "$IDLE/suggestions.md" 2>/dev/null || return 0
+    echo "$1: $2"
+  }
+  wanted journeys "$(ui_evidence)"
+  for f in test tests __tests__ spec fixtures docs node_modules vendor .idleflow "$DOCS_DIR" .github; do skip+=(":(glob,exclude)**/$f/**"); done
+  # accounts, payments, personal data or outside input
+  wanted threat-model "$("${G[@]}" ls-files -- . "${skip[@]}" 2>/dev/null | awk 'tolower($0) ~ /(^|[\/_.-])(auth|authentication|oauth|login|signin|signup|passwords?|payments?|billing|checkout|accounts?|users?|api|routes?|controllers?|handlers?|webhooks?)([\/_.-]|$)/ && !n++ { print }')"
+  wanted runbook "$("${G[@]}" ls-files -- ':(glob)**/fly.toml' ':(glob)**/vercel.json' ':(glob)**/netlify.toml' ':(glob)**/wrangler.*' ':(glob)**/Procfile' ':(glob)**/render.yaml' ':(glob)**/railway.*' ':(glob)**/app.yaml' ':(glob)**/serverless.y*ml' ':(glob)**/Chart.yaml' ':(glob)**/*.tf' ':(glob).github/workflows/*deploy*' 2>/dev/null | sed -n 1p)"
+  if [ "$(conventions_value release)" = live ]; then wanted help "release: live in .idleflow/conventions.md"; fi
 }
 # Files every task may add its own lines to (a changelog, an index the repo's checks require rows
 # in); parallel tasks cannot own one file, so these sit outside ownership and merge by union.
@@ -905,7 +928,7 @@ run_learning() {
 }
 # The records runs only append to, so teammates' appends never conflict: the debt file is not one,
 # since a run also removes its entries.
-append_records() { lessons_rel; progress_rel; echo .idleflow/suggestions.md; time_log_rel; learning_log_rel; }
+append_records() { lessons_rel; progress_rel; echo .idleflow/suggestions.md; echo .idleflow/decisions.md; time_log_rel; learning_log_rel; }
 union_merge_files() { { append_records; shared_files; } 2>/dev/null | awk -v debt="$(debt_rel 2>/dev/null)" '$0 != debt && !seen[$0]++'; }
 # Only files git tracks ever merge, so an ignored record (kept local) needs no rule.
 union_merge_targets() {
@@ -2126,30 +2149,86 @@ history_local() { purpose_local || [ "$(conventions_value history_in)" != repo ]
 history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 # the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
 # tracked file idleflow changes between the commits that record it
-HISTORY_OUT=':(top,exclude).idleflow/idleflow-work-history.md'
+HISTORY_OUT=(':(top,exclude).idleflow/idleflow-work-history.md' ':(top,exclude).idleflow/decisions.md')
 history_ready() {
   local f x; f="$(history_file)"; x="$(exclude_file)"
   mkdir -p "$IDLE"
   [ -f "$f" ] || printf '%s\n\n%s\n' "# idleflow work history" "One section per run, a line per task it merged. Written by idleflow as tasks merge and runs finish; look an id up with idleflow-run.sh history <id>." > "$f"
-  if history_local; then add_ignore "$x" "/.idleflow/idleflow-work-history.md" >/dev/null
-  elif [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "/.idleflow/idleflow-work-history.md" >/dev/null; then
-    # switched to repo: idleflow's own exclude line goes, so the history can be committed
-    { grep -vxF -- "/.idleflow/idleflow-work-history.md" "$x" || true; } > "$x.$$.tmp"; mv "$x.$$.tmp" "$x"
-  fi
+  local r
+  for r in "/.idleflow/idleflow-work-history.md" "/.idleflow/decisions.md"; do
+    if history_local; then add_ignore "$x" "$r" >/dev/null
+    elif [ -f "$x" ] && tr -d '\r' < "$x" | grep -xF -- "$r" >/dev/null; then
+      # switched to repo: idleflow's own exclude line goes, so the file can be committed
+      { grep -vxF -- "$r" "$x" || true; } > "$x.$$.tmp"; mv "$x.$$.tmp" "$x"
+    fi
+  done
   return 0
 }
-# shared with the team (history_in: repo): the history is committed alone, so it reaches every clone;
-# says why when it cannot be
+# shared with the team (history_in: repo): the history and the decisions log are committed alone, so
+# they reach every clone; says why when one cannot be
 history_commit() { # history_commit <run id>
-  local hf=".idleflow/idleflow-work-history.md"
+  local hf hfs=()
   ! history_local || return 0
-  [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "work history: a merge is in progress, so $hf was not committed; commit it by hand" >&2; return 1; }
-  if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
-    echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2; return 1
+  for hf in .idleflow/idleflow-work-history.md .idleflow/decisions.md; do
+    [ -f "$REPO/$hf" ] || continue
+    if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
+      echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2
+      [ "$hf" = .idleflow/decisions.md ] || return 1
+      continue
+    fi
+    hfs+=("$hf")
+  done
+  [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "work history: a merge is in progress, so ${hfs[*]} was not committed; commit it by hand" >&2; return 1; }
+  if ! "${G[@]}" add -- "${hfs[@]}" || ! { "${G[@]}" diff --cached --quiet -- "${hfs[@]}" || gcommit -m "chore: work history of run $1" -- "${hfs[@]}"; }; then
+    echo "work history: ${hfs[*]} could not be committed; commit it by hand" >&2; return 1
   fi
-  if ! "${G[@]}" add -- "$hf" || ! { "${G[@]}" diff --cached --quiet -- "$hf" || gcommit -m "chore: work history of run $1" -- "$hf"; }; then
-    echo "work history: $hf could not be committed; commit it by hand" >&2; return 1
-  fi
+}
+# Every decision of every run, one line each, kept after the run's folder is gone (.idleflow/decisions.md,
+# committed or not as history_in says): the day, the run, who decided and what (`plan` for the plan's own
+# record, which names no one). An answer to a plan's question carries the question; a lasting decision
+# names its entry in the project docs' decisions.md. The run's file is only added to, so the count of its
+# lines already logged is what keeps a run parked and taken up again from logging one twice.
+decisions_log() { # decisions_log <run id>
+  local src="$RUNS/$1/decisions.md" mark="$RUNS/$1/decisions.logged" log="$IDLE/decisions.md"
+  local day line who text q def d i n=0 seen
+  [ -s "$src" ] || return 0
+  seen="$(cat "$mark" 2>/dev/null || true)"; case "$seen" in ""|*[!0-9]*) seen=0;; esac
+  day="$(date +%F)"
+  if [ ! -f "$log" ]; then printf '%s\n\n%s\n\n' "# Decisions" "Every decision of every run, oldest first. Written by idleflow as runs end; lines are only added." > "$log" || return 1; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1)); [ "$n" -gt "$seen" ] || continue
+    # only the forms a decision is written in: what follows one (its reason, the rest of a pasted
+    # answer) stays with the run
+    who=human; text="${line#- }"
+    case "$text" in
+      "$DECIDED_TAG "*) who=idleflow; text="${text#"$DECIDED_TAG "}";;
+      *) [[ "$text" =~ ^([A-Z][0-9]+|[A-Za-z0-9_-]+\ cause|system|design-direction):\  ]] || continue;;
+    esac
+    if [[ "$text" =~ ^Q[0-9]+:\  ]]; then
+      q=""
+      # the question as first asked: the oldest kept plan that has it
+      i=1
+      while [ -z "$q" ]; do
+        d="$RUNS/$1/plan.$i.md"; [ -f "$d" ] || d="$RUNS/$1/plan.md"
+        [ -f "$d" ] || break
+        q="$(tr -d '\r' < "$d" | Q="- ${text%%:*}: " awk 'index($0, ENVIRON["Q"]) == 1 && !s { s = substr($0, length(ENVIRON["Q"]) + 1); print s }')"
+        [ "$d" != "$RUNS/$1/plan.md" ] || break
+        i=$((i + 1))
+      done
+      if [ -n "$q" ]; then
+        def=""; case "$q" in *" (default: "*")") def="${q##* (default: }"; def="${def%)}"; q="${q% (default: *}";; esac
+        case "${text#*: }" in default|"default (human not present)") [ -z "$def" ] || text="${text%%:*}: $def";; esac
+        text="${text%%:*}: $q — ${text#*: }"
+      fi
+    elif [[ "$text" =~ ^S[0-9]+:\  ]]; then who=plan
+    elif [[ "$text" == "system: "* ]]; then
+      who=plan; text="${text#system: }"; text="${text%% — context: *}"
+      d="$({ cat "$REPO/$(system_rel)/decisions.md" 2>/dev/null || true; } | T="$text" R=", run $1)" awk '/^## D-[0-9]+: / && index($0, ENVIRON["T"]) && index($0, ENVIRON["R"]) && !s { s = $2; sub(/:$/, "", s); print s }')"
+      [ -z "$d" ] || text="$text -> $(system_rel)/decisions.md $d"
+    fi
+    printf -- '- %s %s (%s): %s\n' "$day" "$1" "$who" "$text" >> "$log"
+  done < <(tr -d '\r' < "$src")
+  echo "$n" > "$mark"
 }
 # a line of the run's section is replaced (its key matched at the start), or added at the section's end;
 # the section is added when missing
@@ -2437,6 +2516,7 @@ park_active() { # park_active <what to say first> [<anyway> [<how to park anyway
   move_active "$RUNS/$old" "parking the unfinished run" || exit 1
   if [ -f "$RUNS/$old/run.json" ]; then
     idleflow_rt set "$RUNS/$old/run.json" status '"abandoned"' || true
+    decisions_log "$old" || true
     if history_put "$old" "- run:" "$(history_run_line "$RUNS/$old/run.json" abandoned)"; then history_commit "$old" || true; fi
   fi
   echo "parked unfinished run as .idleflow/runs/$old" >&2
@@ -3214,7 +3294,7 @@ JSON
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     care_below "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" normal || { echo "blitz: run $id is not a light run: its care is not below normal (idleflow-run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
-    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
     blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
     idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
@@ -4413,6 +4493,7 @@ Task: $tid")
       echo "finish: run $id moved to $(native_path "$RUNS/$id"), but recording its end failed; set its status there and add its line to $(native_path "$RUNS/log.jsonl") by hand" >&2
       exit 1
     fi
+    decisions_log "$id" || echo "finish: run $id finished, but its decisions could not be added to .idleflow/decisions.md" >&2
     if history_put "$id" "- run:" "$(history_run_line "$RUNS/$id/run.json" "$status")"; then history_commit "$id" || true
     else echo "finish: run $id finished, but its work history line could not be written" >&2; fi
     echo "run $id finished: $status"
@@ -4725,7 +4806,9 @@ Task: $tid")
   system-docs)
     # The system track's design.md once held what architecture.md holds now: split moves it there once,
     # starts design.md from the template, and commits the two files alone.
-    [ "${1:-}" = split ] || { echo "usage: idleflow-run.sh system-docs split" >&2; exit 2; }
+    # wanted prints the docs the code calls for and the project lacks.
+    if [ "${1:-}" = wanted ]; then docs_wanted; exit 0; fi
+    [ "${1:-}" = split ] || { echo "usage: idleflow-run.sh system-docs split|wanted" >&2; exit 2; }
     sd="$(system_rel)"
     if [ ! -f "$REPO/$sd/design.md" ] || ! grep -qx '## Thesis' "$REPO/$sd/design.md"; then
       echo "system-docs: $sd/design.md has no old system-track sections; nothing to split"; exit 0
@@ -5105,7 +5188,7 @@ Task: $tid")
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
         if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
         if [ "$gb" = "$head" ]; then
-          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ]; then
+          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
           fi
           dir="$REPO"
@@ -6165,6 +6248,20 @@ Task: $tid")
     elif [ -f "$CONVENTIONS" ] && ! purpose_local && [ ! -f "$sysd/architecture.md" ]; then
       check_line warn system-docs "$(system_rel)/architecture.md is missing, so plans have no map of the parts, their boundaries and who owns which data" "/idleflow:setup (writes the project docs)"
     fi
+    pwant="$(docs_wanted | paste -sd ';' - | sed 's/;/; /g')"
+    [ -z "$pwant" ] || check_line warn project-docs "the code calls for docs the project lacks: $pwant" "/idleflow:setup (asks which to write; one turned down stays off)"
+    pstale="$(grep -l '^stale:' "$sysd"/*.md 2>/dev/null | sed 's|.*/||' | paste -sd ' ' - || true)"
+    [ -z "$pstale" ] || check_line warn stale-docs "lines marked stale: in $(system_rel)/: $pstale" "bring each marked section in line with the code, or the code with it, and remove the mark"
+    # a Must do item with its check and no measure of whether it worked; under blitz and mvp nobody measures yet
+    case "$(conventions_value care)" in normal|strict)
+      pmeas="$(tr -d '\r' 2>/dev/null < "$REPO/$(prd_rel)" | awk '
+        function flush() { if (it ~ /done when:/ && it !~ /worked when:/ && it !~ /^- </) n++; it = "" }
+        /^## / { flush(); m = /^## Must do/; next }
+        m && /^- / { flush(); it = $0; next }
+        m && it != "" { it = it " " $0 }
+        END { flush(); print n + 0 }' || true)"
+      [ "${pmeas:-0}" = 0 ] || check_line warn prd-measures "$pmeas Must do item(s) in $(prd_rel) have no worked when:" "agree with the human the measure that shows end users got the value, and its target, and add it after done when:";;
+    esac
 
     progress="$REPO/$(progress_rel)"
     if grep -q '^## Milestones' "$REPO/$(prd_rel)" 2>/dev/null; then check_line warn milestones "milestones are still in $(prd_rel); $(progress_rel) now holds them and $(prd_rel) only the product" "move them as procedures/repo-setup.md R2 step 5 says"

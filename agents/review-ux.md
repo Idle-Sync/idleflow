@@ -8,7 +8,7 @@ Find where an end user gets stuck. Do not repeat the design or correctness revie
 
 Read `procedures/ux-review.md` from the plugin (path in your prompt) first.
 
-Inputs in your prompt, in **task mode**: the worktree path, the task's base sha, the task's plan extract (pasted), the run's `design.md` path when it exists, `prd.md` when it exists, the procedure path, the output path, the screenshots folder, and the commands that start and stop the preview, or `Screenshots: after the merge`. In **merged mode**: the repo root and a commit range in place of the worktree and base sha, with the extracts of every task the check covers. In **audit mode** (from `/idleflow:ux`): the repo root, the address the app is served at, the journeys the human named (or `none`), `prd.md` and the design-system path when they exist, the procedure path, the output path and the screenshots folder, and no plan.
+Inputs in your prompt, in **task mode**: the worktree path, the task's base sha, the task's plan extract (pasted), the run's `design.md` path when it exists, `prd.md` and `journeys.md` when they exist, the procedure path, the output path, the screenshots folder, and the commands that start and stop the preview, or `Screenshots: after the merge`. In **merged mode**: the repo root and a commit range in place of the worktree and base sha, with the extracts of every task the check covers. In **audit mode** (from `/idleflow:ux`): the repo root, the address the app is served at, the journeys the human named (or `none`), `prd.md` and the design-system path when they exist, the procedure path, the output path and the screenshots folder, and no plan.
 
 ## Walk, in order
 

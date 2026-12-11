@@ -275,7 +275,10 @@ How idleflow treats a project whose end users are programs and developers. Set b
   plan and asks before a plan changes a boundary, a data owner or the stack. `app` (the default; a
   missing line means `app`) adds nothing more. `system` is for an engine, library, backend runtime,
   database layer, protocol or other infrastructure: `invariants.md`, `budgets.md`, `stability.md` and
-  `threat-model.md` there also bind every run. Each plan task names
+  `threat-model.md` there also bind every run. Under `care: normal` or `strict` any project may also
+  keep `journeys.md`, `threat-model.md`, `runbook.md` and `help.md` there, each proposed when the code
+  calls for it and kept off by a `- declined: project-docs -> <doc>` line in
+  `.idleflow/suggestions.md`. Under `track: system` each plan task names
   the invariants (`INV-<n>`) and budgets (`BUD-<n>`) its change could touch, and `idleflow-run.sh plan-check`
   requires both fields; test design adds property, fuzz or simulation cases for named invariants
   and end-to-end and packaging cases for API tasks; the correctness reviewer blocks on a broken

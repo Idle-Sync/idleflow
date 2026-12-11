@@ -26,7 +26,7 @@ Final message to the human, and nothing more, in this order:
 5. When `unseen` printed lines: first, in one line, `<n> UI checks were never seen rendered (<what was missing>): the UI is not reviewed by eye for them`, then those lines by task.
 6. When a design or UX review took screenshots, show them with their findings as `procedures/talking.md` **Showing something visual** says.
 7. When `services_started` was not empty, one line saying the run ran that command to start the services and left whatever it started running.
-7b. Under `track: system`, the `threat model gaps:` lines of the security reviews: each boundary, asset or actor the threat model lacks, for the human to add to it.
+7b. The `threat model gaps:` lines of the security reviews: each boundary, asset or actor the threat model lacks, for the human to add to it.
 8. Scope, when `scope show` printed a `- scope change` line (under `flag` and `quiet` alike): the agreed tasks, lines and minutes against the final ones, each change with who asked and what it added, and each answer given; each `- scope split off` line with its `/idleflow:feature` command, saying it was split off the run and is kept in the work history; a cut back made for a human who was not there, said as such. Then each milestone's `scope:` line from **Milestone scope** that reports growth past the threshold.
 9. The plan's "By hand after merge" lines (changes to git-ignored files the human makes in the main checkout).
 10. For each tool the test design proposed: the tool, what it would measure, and that it becomes `coverage:` or `mutation:` in `.idleflow/conventions.md` once the project has it.
