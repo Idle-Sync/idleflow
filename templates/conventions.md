@@ -66,6 +66,15 @@ Options: procedures/conventions-guide.md §Release.
 - `live`, or `unset`: every rule that protects end users and callers applies.
 - Stored data in a format other programs read back keeps its compatibility rules either way.
 
+## Structure
+
+topology: unset
+grouping: unset
+shared_dir: unset
+tests_in: unset
+
+A set line decides where new code goes, after the framework's own folders. Under `grouping: feature`, code in `shared_dir` imports no feature. Options: procedures/conventions-guide.md §Structure.
+
 ## Records
 
 Where this repo keeps idleflow's records; `idleflow-run.sh path <name>` resolves each; unset or missing lines mean the default. Options: procedures/conventions-guide.md §Records.
