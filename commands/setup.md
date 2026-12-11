@@ -50,7 +50,7 @@ When it prints a purpose, ask **Keep it** / **Change it** (then the four options
 
 The purpose answers part of the setup; setup asks only what it leaves open, each remaining question with the purpose's default marked Recommended. For a new or changed purpose, write these lines into `.idleflow/conventions.md` (copy `templates/conventions.md` first when missing) before R1, so R1 and R2 ask only the rest:
 
-- `solo`: `ignore_in: exclude`, `history_in: local`, `context_hook: local` and `docs_in_git: no`, then `bash "$RUN" ignore <folder>/` with the folder `bash "$RUN" path --relative docs` prints. No `CLAUDE.md` block and no **Team** question (step 6); project docs Recommended **No**.
+- `solo`: `ignore_in: exclude`, `history_in: local`, `context_hook: local` and `docs_in_git: no`, then `bash "$RUN" ignore <folder>/` with the folder `bash "$RUN" path --relative docs` prints. No `AGENTS.md` block and no **Team** question (step 6); project docs Recommended **No**.
 - `team`: `history_in: repo` and `docs_in_git: yes`; project docs Recommended **Yes**, and the **Team** question's first option.
 - `own`: `docs: yes`, then the full setup.
 
@@ -64,7 +64,7 @@ Write `.idleflow/runs/active/issue.md`: `Set this repository up for idleflow. Ma
 
 Run **R1** (readability mode, ignore file, commit subjects) for whatever is unanswered.
 
-**Project docs**, when `docs:` is `unset` in `.idleflow/conventions.md` (ask; do not infer it as R2 does for a feature run), the purpose's default marked Recommended (step 1): **Yes** — `prd.md`, `progress.md`, `index.md`, the research and the session notes in `idleflow-docs/` and a `CLAUDE.md` block keep every session and teammate on the same page, and the doc-keeper keeps them true; cons: more files to keep current. **No** — idleflow runs without project docs; cons: no shared progress or handoff. Write the answer, then run **R2**. After R2, re-resolve `bash "$RUN" path lessons` and copy `templates/lessons.md` there if missing; copy `templates/time-log.md` to `bash "$RUN" path time-log` if missing.
+**Project docs**, when `docs:` is `unset` in `.idleflow/conventions.md` (ask; do not infer it as R2 does for a feature run), the purpose's default marked Recommended (step 1): **Yes** — `prd.md`, `progress.md`, `index.md`, the research and the session notes in `idleflow-docs/` and a block of rules in `AGENTS.md` keep every session and teammate on the same page, and the doc-keeper keeps them true; cons: more files to keep current. **No** — idleflow runs without project docs; cons: no shared progress or handoff. Write the answer, then run **R2**. After R2, re-resolve `bash "$RUN" path lessons` and copy `templates/lessons.md` there if missing; copy `templates/time-log.md` to `bash "$RUN" path time-log` if missing.
 
 ## 2b. Fit the repo's own rules
 
@@ -110,7 +110,7 @@ Run **R5** when nothing is under "Tooling" yet (setup counts as size L). When `b
 
 ## 5. Project docs (when `docs: yes`)
 
-1. `CLAUDE.md` (not under the purpose `solo`) "Commands": a generated block is filled by `bash "$RUN" docs`; hand-written Install/Test/Run lines (an older template) are filled from `context.md` §5. Leave `co_author_claude:` and `releases:` as they are; when still placeholders, ask both in one AskUserQuestion call with the options `/idleflow:init` step 3 gives. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4, and its **Audit** for the lines outside idleflow's block.
+1. `AGENTS.md`, or the `CLAUDE.md` that holds the block (not under the purpose `solo`), "Commands": a generated block is filled by `bash "$RUN" docs`; hand-written Install/Test/Run lines (an older template) are filled from `context.md` §5. Leave `co_author_claude:` and `releases:` as they are; when still placeholders, ask both in one AskUserQuestion call with the options `/idleflow:init` step 3 gives. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4, and its **Audit** for the lines outside idleflow's block.
 2. `index.md`, when still the template: write it from the repo (`git ls-files` top-level directories, the entry points in `context.md` §2, the commands), keeping "Start here" and "Run it"; text outside its generated blocks under 80 lines. Nothing a path check would not confirm.
 3. `prd.md`, when still the template: ask **Write it now** / **Later** (the first feature run's planner reads it from the issue). On now: three questions in one AskUserQuestion call (what the project is for and who uses it, what must be true by the next milestone, what is out of scope); spawn `idleflow:planner` in PRD mode with `.idleflow/runs/active/brainstorm.md` holding the answers verbatim plus `context.md` §1–§2 as a summary, `.idleflow/conventions.md` and `${CLAUDE_PLUGIN_ROOT}/templates/prd.md` (no market research). The planner also writes the milestones into `progress.md`; then, for each `### M<n>:` heading there, `bash "$RUN" scope milestone "M<n>:" --freeze` agrees its boxes. Never write a PRD from the code alone.
 4. **Vocabulary backfill.** When the vocabulary file exists (`bash "$RUN" path vocabulary`) and `bash "$RUN" vocab --all` exits 1, ask **Regularise the vocabulary now** (follow the "Backfill" section of `${CLAUDE_PLUGIN_ROOT}/skills/vocab/SKILL.md`) / **Later** (`/idleflow:vocab backfill` any time).
@@ -141,6 +141,6 @@ Final message, nothing more: one line each for the purpose, readability mode, ca
 ## Rules you never break
 
 - Never write application code, change a build file or install a dependency into the repo. Gaps become proposals; accepted proposals become tasks in a feature run.
-- Never overwrite a human's content in `CLAUDE.md`, `README.md`, `prd.md` or `progress.md`: fill templates and add entries only.
-- Never ask a question whose answer is already in `.idleflow/conventions.md` or `CLAUDE.md`.
+- Never overwrite a human's content in `AGENTS.md`, `CLAUDE.md`, `README.md`, `prd.md` or `progress.md`: fill templates and add entries only.
+- Never ask a question whose answer is already in `.idleflow/conventions.md`, `AGENTS.md` or `CLAUDE.md`.
 - No meta commentary in any file or commit.
