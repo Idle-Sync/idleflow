@@ -25,6 +25,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$HERE/idleflow-run.sh"
 GUARD="$HERE/ownership-guard.sh"
+KILLG="$HERE/kill-guard.sh"
 # shellcheck source=/dev/null
 source "$HERE/rt.sh"
 
@@ -37,6 +38,9 @@ fail() { echo "  FAIL  $1"; fails=$((fails+1)); }
 # was there; so a check never pipes into grep -q.
 has() { grep "$@" >/dev/null; }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; evidence "$2"; fi; }
+# the summary that ends the suite, or the part of it this job runs (SELFTEST_PART, below)
+suite_end() { echo; if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; exit 0; else echo "FAIL: $fails check(s)"; exit 1; fi; }
+case "${SELFTEST_PART:-}" in ""|1|2) ;; *) echo "selftest: SELFTEST_PART is 1 or 2, not '$SELFTEST_PART'" >&2; exit 2;; esac
 # pass_task <task-id>: what step 7 leaves before approving, an approving correctness review and a gate
 # that passed, written only where the test made none, then `approved` (in the checkout of the active run)
 pass_task() {
@@ -202,6 +206,17 @@ check "finish refuses an empty id"     '! bash "$RUN" finish x 2>/dev/null && [ 
 cp "$scratch/run.bak" .idleflow/runs/active/run.json
 check "run.json has no CRLF"           '! grep -q $'"'"'\r'"'"' .idleflow/runs/active/run.json'
 
+# The shared start ends here. The Windows job runs the suite as two parts at once (SELFTEST_PART=1 or
+# 2): part 1 is everything up to the "part 2 starts here" line further down, part 2 this shared start
+# and everything from that line on, so every section runs in exactly one part. A section after that
+# line needs nothing an earlier section made beyond this start.
+check "the suite splits into its two parts at exactly one line" '[ "$(grep -c "^# selftest: part 2 starts here$" "$HERE/selftest.sh")" = 1 ]'
+if [ "${SELFTEST_PART:-}" = 2 ]; then
+  # shellcheck source=/dev/null
+  source <(sed -n '/^# selftest: part 2 starts here$/,$p' "$HERE/selftest.sh")
+  suite_end
+fi
+
 echo "--- worktree / ownership"
 wt="$(bash "$RUN" wt add T1)"
 check "wt add prints path"             '[ -n "$wt" ] && [ -d "$wt" ]'
@@ -303,7 +318,6 @@ check "an id git, Windows or run.json keys cannot use is refused" '! bash "$RUN"
 rm -f "${d}__wt/keep-me"
 
 echo "--- kill guard"
-KILLG="$HERE/kill-guard.sh"
 kill_rc() { # kill_rc <command> [cwd] [project dir] -> exit code of the hook; the cwd defaults to task T1's worktree
   local j c; j="$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; j="${j//$'\n'/\\n}"
   c="$(native "${2:-$wt}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
@@ -2147,6 +2161,8 @@ printf 'x\n' > .claude/conventions.md
 check "migrate refuses two copies"        '! bash "$RUN" migrate 2>/dev/null'
 cd "$d"
 
+# selftest: part 2 starts here
+[ "${SELFTEST_PART:-}" != 1 ] || suite_end
 echo "--- detect: settings a repo with its own rules needs"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name H && git config user.email h@h \
   && mkdir -p .idleflow docs/sessions tools && printf 'mode: repo\n' > .idleflow/conventions.md && echo l > lessons.md \
@@ -3351,5 +3367,4 @@ for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
   if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
 done
 check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
-echo
-if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
+suite_end

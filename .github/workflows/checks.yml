@@ -35,11 +35,16 @@ jobs:
   selftest-windows:
     # Git Bash: jobs and their process groups behave differently there (#143), and native programs
     # (python.exe) are not Git Bash processes
-    name: selftest (windows)
+    name: selftest (windows, part ${{ matrix.part }})
     runs-on: windows-latest
-    # Starting a process costs tens of milliseconds under Git Bash, so the suite runs about six times
-    # slower here than on Linux (42 minutes against 7 on main at 14262ec). 90 leaves room while #382
-    # splits the suite and cuts process starts; a job cancelled at 90 is a hang, not a slow runner.
+    # Starting a process costs tens of milliseconds under Git Bash, so the whole suite runs several
+    # times slower here than on Linux (50 to 79 minutes on main in December 2026). It runs as two
+    # parts at once (SELFTEST_PART in scripts/selftest.sh), each about half; a part cancelled at 90
+    # is a hang, not a slow runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     timeout-minutes: 90
     defaults:
       run:
@@ -50,6 +55,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: scripts/selftest.sh
+        env:
+          SELFTEST_PART: ${{ matrix.part }}
         run: |
           bash --version | head -1
           bash scripts/selftest.sh
