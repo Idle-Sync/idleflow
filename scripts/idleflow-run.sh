@@ -163,8 +163,9 @@
 #   idleflow-run.sh path --relative <name>         -> the same, relative to the repo root (not conventions, lessons, runs or blueprints)
 #   idleflow-run.sh layout [move|keep]             -> idleflow's files still in a place the idleflow-docs/ and .idleflow/ layout moved
 #                                            them from, as "<old> -> <new>" lines (none: nothing printed); `move` moves them,
-#                                            rewrites links to them and commits that alone; `keep` records `layout: old`
-#   idleflow-run.sh migrate                        -> moves files a pre-.idleflow/ version kept under .claude/ and commits the move
+#                                            rewrites links to them and commits that alone; `keep` leaves what is
+#                                            there to the project (`layout: new`)
+#   idleflow-run.sh migrate                        -> moves files an older version kept under .claude/, and once its docs to idleflow-docs/, each in a commit
 #   idleflow-run.sh doctor                         -> checks the repo's idleflow setup, one "ok|warn|fail|suggest <check>: <detail> | fix: <how>" line each; exits 1 when a line is a fail
 #   idleflow-run.sh update-check                   -> prints one line when a newer idleflow is tagged on GitHub, nothing otherwise
 #   idleflow-run.sh session-name                   -> the path for a new session note (time-author, numbered or per-person, from conventions)
@@ -401,13 +402,13 @@ layout_path() {
   if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ] && layout_due "$name" "$old"; then echo "$old"; else echo "$new"; fi
 }
 # layout_due <name> <old place>: 0 when the file there is idleflow's and waits for the one move of a repo
-# set up before the layout: no layout decided yet, and either the file says itself it is idleflow's, or
-# the conventions name no place the layout brought while idleflow's main docs sit in the old places
+# set up before the layout: no layout decided yet, the conventions name no place the layout brought, and
+# either the file says itself it is idleflow's or idleflow's main docs sit in the old places
 layout_due() {
   case "$(conventions_value layout)" in ""|unset) ;; *) return 1;; esac
-  case "$1" in debt|learning) layout_ours "$1" "$2"; return;; esac
-  [ "$(conventions_value docs)" = yes ] || return 1
   ! grep -E "^[a-z_]+: *$DOCS_DIR(/|[[:space:]]*\$)" "$CONVENTIONS" >/dev/null 2>&1 || return 1
+  case "$1" in debt|learning|sessions) layout_ours "$1" "$2"; return;; esac
+  [ "$(conventions_value docs)" = yes ] || return 1
   [ -f "$REPO/prd.md" ] || [ -f "$REPO/progress.md" ] || compgen -G "$REPO/docs/sessions/s_*.md" >/dev/null
 }
 # the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
@@ -4580,7 +4581,8 @@ Task: $tid")
             [ "$(conventions_value "$key")" = "$old" ] && set_conventions_value "$key" "$new"
           done <<< "$LAYOUT_MOVES"
           [ "$(conventions_value lessons_in)" != docs ] || [ -e "$REPO/docs/lessons.md" ] || set_conventions_value lessons_in idleflow
-          set_conventions_value layout new
+          # what this move left behind may still be idleflow's, so the layout is not decided yet
+          [ -n "$(layout_pending all)" ] || set_conventions_value layout new
           if "${G[@]}" ls-files --error-unmatch -- .idleflow/conventions.md >/dev/null 2>&1; then
             if is_dirty .idleflow/conventions.md; then echo "layout: .idleflow/conventions.md had uncommitted changes, so its new lines are left for you to commit with them"
             else paths+=(.idleflow/conventions.md); fi
@@ -4678,7 +4680,7 @@ Task: $tid")
     # the one move of a repo set up before idleflow-docs/: its files keep working where they are while a
     # run's worktrees exist or two copies of one need the human, and move at a later start
     migrate_layout() {
-      local due old new ln
+      local due old new ln gd
       if purpose_local; then return 0; fi
       due="$(layout_pending due)"; [ -n "$due" ] || return 0
       while read -r old new; do
@@ -4686,6 +4688,14 @@ Task: $tid")
       done <<< "$due"
       if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
         echo "migrate: idleflow's docs move to $DOCS_DIR/ once the run with worktrees has ended"; return 0
+      fi
+      # anything that would make the move fail, or its commit land in the wrong place, only puts it off
+      while read -r old new; do
+        [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- "$old")" ] || { echo "migrate: idleflow's docs move to $DOCS_DIR/ once $old has no uncommitted changes"; return 0; }
+      done <<< "$due"
+      gd="$("${G[@]}" rev-parse --absolute-git-dir)"
+      if [ -f "$gd/MERGE_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] || ! "${G[@]}" symbolic-ref -q HEAD >/dev/null; then
+        echo "migrate: idleflow's docs move to $DOCS_DIR/ once a branch is checked out with no merge or rebase in progress"; return 0
       fi
       if ln="$(layout_linked "$due")"; then echo "migrate: $ln is a symbolic link, so idleflow's docs stay where they are"; return 0; fi
       bash "$0" layout move due
