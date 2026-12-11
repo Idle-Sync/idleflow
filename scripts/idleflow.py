@@ -57,6 +57,20 @@ def load(path):
         return json.load(f)
 
 
+def win_retry(op, *args):
+    """op(*args), tried again for up to 2 s on Windows, where a file or folder another process has
+    open for a moment (a reader, a virus scanner, the search indexer) refuses a rename or a removal
+    with PermissionError; anywhere else, or after that, the error stands."""
+    t0 = time.time()
+    while True:
+        try:
+            return op(*args)
+        except PermissionError:
+            if not WIN or time.time() - t0 > 2:
+                raise
+            time.sleep(0.02)
+
+
 def save(path, obj):
     # LF and raw UTF-8, so the bytes are the same on every platform. Written beside
     # the file and renamed over it, so a reader in another run never sees it half written.
@@ -64,7 +78,7 @@ def save(path, obj):
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         json.dump(obj, f, indent=1, ensure_ascii=False)
         f.write("\n")
-    os.replace(tmp, path)
+    win_retry(os.replace, tmp, path)
 
 
 class locked:
@@ -80,6 +94,15 @@ class locked:
             try:
                 os.mkdir(self.d)
                 return self
+            except PermissionError:
+                # Windows: a lock folder just removed can stay a moment while a handle to it closes,
+                # and a mkdir then is refused; it is busy, never stale
+                if not WIN:
+                    raise
+                if time.time() - t0 > 20:
+                    sys.stderr.write("[idleflow] %s: another update has held it for 20 s\n" % self.d)
+                    sys.exit(1)
+                time.sleep(0.02)
             except FileExistsError:
                 try:
                     if time.time() - os.path.getmtime(self.d) > 10:
@@ -94,7 +117,7 @@ class locked:
 
     def __exit__(self, *exc):
         try:
-            os.rmdir(self.d)
+            win_retry(os.rmdir, self.d)
         except OSError:
             pass
 
