@@ -389,7 +389,7 @@ def glob_match(rel, globs):
 # --- hook payloads ------------------------------------------------------------------------------
 # Each harness tells a hook about a tool call in its own shape. One reader turns them all into Claude
 # Code's, which the hooks are written for; Codex already sends that shape. A harness's docs may not say
-# what its tools call a path or a command, so every name in use is taken, the first that is there.
+# what its tools call a path or a command, so every name in use is checked, whichever the tool acts on.
 PAYLOAD_NAMES = {"toolName": "tool_name", "toolInput": "tool_input", "sessionId": "session_id",
                  "hookEventName": "hook_event_name", "transcriptPath": "transcript_path", "agentType": "agent_type"}
 PATH_NAMES = ("file_path", "notebook_path", "filePath", "target_file", "TargetFile", "AbsolutePath", "path")
@@ -425,10 +425,10 @@ def payload_paths(payload):
     """The files a call would write: an edit tool's one, or each that a Codex patch names."""
     given = payload["tool_input"]
     if payload.get("tool_name") == "apply_patch":
-        text = next((given[k] for k in COMMAND_NAMES + ("patch", "input") if isinstance(given.get(k), str)), "")
-        found = re.findall(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$", text, re.M)
+        text = "\n".join(given[k] for k in COMMAND_NAMES + ("patch", "input") if isinstance(given.get(k), str))
+        found = re.findall(r"^[ \t]*\*\*\*[ \t]+(?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$", text, re.M)
     else:
-        found = [next((given[k] for k in PATH_NAMES if isinstance(given.get(k), str) and given[k]), "")]
+        found = [given[k] for k in PATH_NAMES if isinstance(given.get(k), str)]
     cwd = win_path(payload["cwd"])
     # a patch's paths are relative to where it runs; a path from Git Bash (/c/x) is made native first
     return [os.path.join(cwd, win_path(f)) for f in found if f]
@@ -438,7 +438,8 @@ def payload_command(payload):
     """The shell command a call would run, or None. A patch is text, whatever it is passed as."""
     if payload.get("tool_name") == "apply_patch":
         return None
-    return next((payload["tool_input"][k] for k in COMMAND_NAMES if isinstance(payload["tool_input"].get(k), str)), None)
+    found = [payload["tool_input"][k] for k in COMMAND_NAMES if isinstance(payload["tool_input"].get(k), str)]
+    return "\n".join(found) if found else None
 
 
 def refuse(payload, text):
@@ -452,8 +453,11 @@ def refuse(payload, text):
 
 def cmd_guard():
     payload = read_payload()
-    for raw in payload_paths(payload) if payload else []:
+    paths = payload_paths(payload) if payload else []
+    for raw in paths:
         guard_path(payload, raw)
+    if payload and not paths and payload.get("tool_name") == "apply_patch" and find_map(payload["cwd"]) is not None:
+        refuse(payload, "[idleflow] BLOCKED: the files this patch changes could not be read from it.\n")
     sys.exit(0)
 
 
