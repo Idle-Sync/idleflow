@@ -182,7 +182,10 @@
 #   idleflow-run.sh system-docs wanted             -> `<doc>: <what shows it>` for each of journeys, threat-model, runbook and
 #                                            help the code calls for, the project lacks and the human has not turned
 #                                            down; nothing under care blitz or mvp
-#   idleflow-run.sh rollover check|how|restart     -> check: `busy: <what>` (exit 1) while a run is active, else `ready`; how: the
+#   idleflow-run.sh code-map where|who-calls|uses <name> -> where a name is defined, who calls or imports it, what it
+#                                            calls and imports, from the generated map of the repo's code; exit 1
+#                                            when the map has nothing. `code-map install` adds the parsers
+#   idleflow-run.sh rollover check|how|restart    -> check: `busy: <what>` (exit 1) while a run is active, else `ready`; how: the
 #                                            restart this session gets (tmux, systemd or none); restart: asks for it 5 seconds
 #                                            on (exit 3 with the command to run by hand when nothing can restart it)
 #   idleflow-run.sh docs [--check]                 -> regenerates the generated blocks in the repo's Markdown (--check: exit 1 if stale)
@@ -475,6 +478,21 @@ ui_evidence() {
   for ext in css scss sass less styl vue svelte astro jsx tsx html htm xaml storyboard xib tscn unity prefab uasset umap; do ui+=(":(glob)**/*.$ext"); done
   for f in test tests __tests__ spec fixtures docs htmlcov coverage; do ui+=(":(glob,exclude)**/$f/**"); done
   "${G[@]}" ls-files -- "${ui[@]}" ${EXCL[@]+"${EXCL[@]}"} 2>/dev/null | sed -n 1p
+}
+# The private environment that holds the code map's parsers, shared by every project of this human
+CODEMAP_ENV="${HOME:-/nonexistent}/.idleflow/codemap"
+codemap_python() { if [ -f "$CODEMAP_ENV/Scripts/python.exe" ]; then echo "$CODEMAP_ENV/Scripts/python.exe"; else echo "$CODEMAP_ENV/bin/python"; fi; }
+# the Python the map runs on: that environment's while it works (a Python upgrade can break it), else idleflow's
+codemap_py() {
+  local py; py="$(codemap_python)"
+  if [ -f "$CODEMAP_ENV/ready" ] && _idleflow_py_ok "$py"; then echo "$py"; else echo "${_IDLEFLOW_PY:-}"; fi
+}
+# what the map lacks for the languages this project uses, as codemap.py needs prints it
+codemap_needs() {
+  local py; py="$(codemap_py)"
+  [ -n "$py" ] || return 0
+  build_excl
+  "${G[@]}" ls-files -z -- . ${EXCL[@]+"${EXCL[@]}"} 2>/dev/null | "$py" -I "$(native_path "$HERE/codemap.py")" needs 2>/dev/null | tr -d '\r' || true
 }
 # The project docs only some projects need, each as `<doc>: <what in the repo shows it>`: the ones the
 # code calls for that are missing and that the human has not turned down. Read-only; evidence is judged
@@ -4827,6 +4845,42 @@ Task: $tid")
     fi
     echo "system-docs: $sd/design.md -> $sd/architecture.md; $sd/design.md starts from the template"
     ;;
+  code-map)
+    # The generated map of the repo's code (scripts/codemap.py): where a name is defined, who calls or
+    # imports it, what it uses. Kept in .idleflow/codemap.sqlite, never in git, and brought up to the
+    # main checkout's files by each query.
+    case "${1:-}" in
+      install)
+        # the parsers of the languages this project uses, in a private environment every project of this
+        # human shares; only prebuilt wheels at fixed versions, so installing runs no package's code
+        needs="$(codemap_needs)"; [ -n "$needs" ] || { echo "code-map: every language this project uses is mapped already"; exit 0; }
+        "${_IDLEFLOW_PY:-false}" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null || { echo "code-map: the parsers need Python 3.10 or newer; without them only Python files are mapped" >&2; exit 1; }
+        mkdir -p "$CODEMAP_ENV"
+        [ "$(codemap_py)" = "$(codemap_python)" ] || "$_IDLEFLOW_PY" -I -m venv --clear "$(native_path "$CODEMAP_ENV")" || { echo "code-map: the environment could not be made in $CODEMAP_ENV (on Debian and Ubuntu: install python3-venv)" >&2; exit 1; }
+        pkgs=(); while read -r _ p; do pkgs+=("$p"); done < <(printf '%s\n' "$needs" | sort -u -k2)
+        "$(codemap_python)" -I -m pip install -q --disable-pip-version-check --only-binary :all: "${pkgs[@]}" \
+          || { echo "code-map: the parsers could not be installed; files without one are searched with grep" >&2; exit 1; }
+        : > "$CODEMAP_ENV/ready"
+        left="$(codemap_needs | awk '$1 != "-" { print $1 }' | paste -sd ' ' -)"
+        [ -z "$left" ] || { echo "code-map: installed, but still cannot map: $left" >&2; exit 1; }
+        echo "code-map: now maps $(printf '%s\n' "$needs" | awk '$1 != "-" { print $1 }' | paste -sd ' ' -)"
+        ;;
+      where|who-calls|uses)
+        if [ "$#" -ne 2 ] || [ -z "$2" ]; then echo "usage: idleflow-run.sh code-map where|who-calls|uses <name>" >&2; exit 2; fi
+        # the checkout it is run in, a task worktree included, never the main checkout behind it
+        top="$(git rev-parse --show-toplevel)"
+        if [ -L "$top/.idleflow" ] || [ -L "$top/.idleflow/codemap.sqlite" ]; then echo "code-map: .idleflow or its map is a symbolic link; search with grep" >&2; exit 1; fi
+        # a map the repo carries was made by someone else, and is not opened
+        if [ -n "$(git -C "$top" ls-files -- ':(icase).idleflow/codemap.sqlite*')" ]; then echo "code-map: .idleflow/codemap.sqlite is in git, so it is not used; search with grep" >&2; exit 1; fi
+        mkdir -p "$top/.idleflow"; add_ignore "$(exclude_file)" "/.idleflow/codemap.sqlite*" >/dev/null
+        py="$(codemap_py)"; [ -n "$py" ] || { echo "code-map: no Python found; search with grep" >&2; exit 1; }
+        build_excl
+        git -C "$top" ls-files -z --cached --others --exclude-standard -- . ${EXCL[@]+"${EXCL[@]}"} \
+          | "$py" -I "$(native_path "$HERE/codemap.py")" query "$(native_path "$top")" "$(native_path "$top/.idleflow/codemap.sqlite")" "$1" "$2"
+        ;;
+      *) echo "usage: idleflow-run.sh code-map where|who-calls|uses <name> | code-map install" >&2; exit 2;;
+    esac
+    ;;
   rollover)
     # Hands a long session off to a fresh conversation (commands/rollover.md). A restart ends every
     # process the session started, so it waits for idleflow's own work: an active run holds it.
@@ -6308,6 +6362,12 @@ Task: $tid")
       if ! grep -qF -- "- declined: code_map -> " "$IDLE/suggestions.md" 2>/dev/null; then
         n="$(bash "$0" loc 2>/dev/null || echo 0)"
         if [ "${n:-0}" -ge "${LARGE_REPO_LOC:-100000}" ]; then check_line suggest code_map "$n hand-written code lines (LARGE_REPO_LOC $LARGE_REPO_LOC) and no code map" "/idleflow:setup researches the code-map options"; fi
+      fi
+      # the languages this project uses that the generated code map cannot read yet
+      if ! purpose_local && ! grep -qF -- "- declined: code-map -> install " "$IDLE/suggestions.md" 2>/dev/null \
+         && "${_IDLEFLOW_PY:-false}" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+        needs="$(codemap_needs | awk '$1 != "-" { print $1 }' | paste -sd ' ' -)"
+        [ -z "$needs" ] || check_line suggest code-map "the code map agents search cannot read these languages of this project yet: $needs" "idleflow-run.sh code-map install"
       fi
     fi
 

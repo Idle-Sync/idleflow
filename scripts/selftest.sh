@@ -3334,6 +3334,36 @@ check "a doc written or turned down is not proposed again" '[ "$(cd "$pn" && bas
 pid="$(cat "$pn/.git/pid" 2>/dev/null)"; pdl="$pn/.idleflow/decisions.md"
 check "a finished run's decisions join the project's log: the question with its answer, who decided, a lasting one's entry; committed as history_in says" 'has "^- [0-9-]* $pid (human): Q1: which store? — postgres$" "$pdl" && has "^- [0-9-]* $pid (human): Q2: which port? — 80$" "$pdl" && has "^- [0-9-]* $pid (plan): one owner of orders -> idleflow-docs/system/decisions.md D-4$" "$pdl" && has "^- [0-9-]* $pid (idleflow): the tone: plain$" "$pdl" && [ "$(grep -c "^- " "$pdl")" = 6 ] && git -C "$pn" ls-files --error-unmatch .idleflow/decisions.md >/dev/null 2>&1 && [ -z "$(git -C "$pn" status --porcelain --untracked-files=no)" ]'
 
+echo "--- the code map: where a name is defined, who calls it, what it uses"
+cm="$(mktemp -d)"; cmh="$(mktemp -d)"
+( cd "$cm" && git init -q && mkdir -p lib && printf 'class Store:\n    def save(self, x):\n        return check(x)\n\ndef check(x):\n    return len(x)\n' > lib/store.py \
+  && printf 'from lib.store import Store, check\n\ndef run():\n    Store().save(1)\n\nrun()\n' > app.py && echo 'function f() {}' > web.js && printf 'def broken(:\n' > bad.py && git add -A && commit -m x )
+# an empty HOME: the map of a machine whose parsers are not installed
+cmq() { ( cd "$cm" && HOME="$cmh" bash "$RUN" code-map "$@" 2>"$scratch/cm.err" ); }
+check "code-map says where a name is defined, by its plain or dotted name" '[ "$(cmq where save)" = "lib/store.py:2 method Store.save" ] && [ "$(cmq where Store.save)" = "lib/store.py:2 method Store.save" ]'
+check "code-map says who calls a name and who imports it" '[ "$(cmq who-calls check)" = "$(printf "lib/store.py:3 called in Store.save\napp.py:1 imports it")" ] && [ "$(cmq who-calls run)" = "app.py:6 called in the file'"'"'s top level" ]'
+check "code-map says what a name calls and imports" 'cmq uses run > "$scratch/cm.out"; has -xF "app.py:3 run" "$scratch/cm.out" && has -xF "  calls save at lib/store.py:2" "$scratch/cm.out" && has -F "its file imports: " "$scratch/cm.out"'
+check "a name the map lacks exits 1, and the files it cannot read are named for grep" '! cmq where f && has "nothing for f; search with grep" "$scratch/cm.err" && has -F "not mapped, search these with grep: javascript (1 files), 1 files that could not be read, such as bad.py" "$scratch/cm.err"'
+( cd "$cm" && printf '\n\ndef later():\n    check(2)\n' >> app.py && printf 'def fresh(): pass\n' > new.py )
+cml="$(cmq who-calls check)"; cmn="$(cmq where fresh)"; rm -f "$cm/new.py"
+check "each query follows the files: an edit, a new file and one that is gone" 'echo "$cml" | has -x "app.py:10 called in later" && [ "$cmn" = "new.py:1 function fresh" ] && ! cmq where fresh'
+echo garbage-that-is-no-database-at-all > "$cm/.idleflow/codemap.sqlite"
+check "a map file that is damaged is made again, and the map never shows in git" '[ "$(cmq where check)" = "lib/store.py:5 function check" ] && ! git -C "$cm" status --porcelain | has idleflow'
+( cmq where save & cmq who-calls check & cmq where Store & wait ) > "$scratch/cm.out" 2>&1
+check "queries at the same time all answer" '[ "$(wc -l < "$scratch/cm.out" | tr -d " ")" = 5 ]'
+( cd "$cm" && git worktree add -q -b cmw "$cm-w" && printf 'def only_here():\n    check(1)\n' > "$cm-w/app.py" ) >/dev/null 2>&1
+check "a query from a worktree answers for that worktree's files" '[ "$(cd "$cm-w" && HOME="$cmh" bash "$RUN" code-map where only_here 2>/dev/null)" = "app.py:1 function only_here" ] && ! cmq where only_here'
+mkdir -p "$cmh/.idleflow/codemap/bin"; : > "$cmh/.idleflow/codemap/ready"
+check "a parser environment that no longer runs is passed over" '[ "$(cmq where check)" = "lib/store.py:5 function check" ]'
+rm -f "$cmh/.idleflow/codemap/ready"
+awk 'BEGIN { for (i = 0; i < 3000; i++) print "def f(): g()" }' > "$cm/many.py"
+cmt="$(date +%s)"; cmq uses f > "$scratch/cm.out"; cmt=$(($(date +%s) - cmt)); rm -f "$cm/many.py"
+check "an answer is cut to 80 lines and does not work out the rest" '[ "$(wc -l < "$scratch/cm.out" | tr -d " ")" = 81 ] && [ "$cmt" -lt 30 ]'
+( cd "$cm" && git add -f .idleflow/codemap.sqlite ) >/dev/null 2>&1
+check "a map the repo carries in git is never opened" '! cmq where check && has "is in git, so it is not used" "$scratch/cm.err"'
+( cd "$cm" && git rm -q --cached -f .idleflow/codemap.sqlite ) >/dev/null 2>&1
+check "the doctor offers the parsers of the languages the project uses, until turned down" '{ (cd "$cm" && HOME="$cmh" bash "$RUN" doctor 2>/dev/null); true; } | has -x "suggest code-map: the code map agents search cannot read these languages of this project yet: javascript | fix: idleflow-run.sh code-map install" && printf -- "- declined: code-map -> install (doctor, 2026-01-01)\n" > "$cm/.idleflow/suggestions.md" && ! { (cd "$cm" && HOME="$cmh" bash "$RUN" doctor 2>/dev/null); true; } | has "^suggest code-map:"'
+
 echo "--- scanners: spacing, framework and data colours, generated files, the display face, img sized by a stylesheet"
 sq="$(mktemp -d)"; sq="$(cd "$sq" && pwd)"
 ( cd "$sq" && git init -q && mkdir -p app \
@@ -3405,7 +3435,7 @@ gp="$(cd "$gq" && bash "$RUN" plan-check 2>&1)"
 check "plan-check refuses a group with more tasks than the run may build at once" 'echo "$gp" | has "group 1 runs 5 tasks at once (T4 T5 T6 T7 T8); the cap for this run is 4"'
 gr() { printf '{"cwd":"%s","agent_type":"%s","tool_input":{"%s":"%s"}}' "$1" "$2" "$3" "$4" | bash "$5" >/dev/null 2>&1; echo $?; }
 check "an implementer cannot write the run's records, its reviews included; a reviewer can" '[ "$(gr "$gw2" idleflow:implementer file_path "$ga/review/T2-correct.md" "$GUARD")" = 2 ] && [ "$(gr "$gq" idleflow:review-correct file_path "$ga/review/T2-correct.md" "$GUARD")" = 0 ]'
-check "an implementer cannot approve, merge or set run state through idleflow-run.sh; it can exec" '[ "$(gr "$gw2" idleflow:implementer command "bash $RUN approved T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer-hard command "bash \\\"\$RUN\\\" set tasks.T2.status x" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "bash $RUN exec T2 -- true" "$KILLG")" = 0 ] && [ "$(gr "$gq" "" command "bash $RUN approved T2" "$KILLG")" = 0 ]'
+check "an implementer cannot approve, merge or set run state through idleflow-run.sh; it can exec" '[ "$(gr "$gw2" idleflow:implementer command "bash $RUN approved T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer-hard command "bash \\\"\$RUN\\\" set tasks.T2.status x" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "bash $RUN exec T2 -- true" "$KILLG")" = 0 ] && [ "$(gr "$gw2" idleflow:implementer command "bash $RUN code-map install" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "bash $RUN code-map where x" "$KILLG")" = 0 ] && [ "$(gr "$gq" "" command "bash $RUN approved T2" "$KILLG")" = 0 ]'
 check "the guard catches a quoted subcommand, another variable, the JSON helper's writes (one or many) and a git merge of a task branch; it lets a commit message through" '[ "$(gr "$gw2" idleflow:implementer command "bash $RUN \\\"approved\\\" T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "python3 $HERE/idleflow.py set x tasks.T2.status y" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "python3 $HERE/idleflow.py setmany x tasks.T2.status y" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "python3 $HERE/idleflow.py getmany x tasks.T2.status" "$KILLG")" = 0 ] && [ "$(gr "$gw2" idleflow:implementer command "git -C $gq merge idleflow/x/T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "git commit -m idleflow-run.sh-own" "$KILLG")" = 0 ]'
 check "the guard knows idleflow's script by its name, and lets a project's own run.sh through" '[ "$(gr "$gw2" idleflow:implementer command "bash /p/scripts/idleflow-run.sh merge T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "bash ./run.sh merge" "$KILLG")" = 0 ] && [ "$(gr "$gw2" idleflow:implementer command "./run.sh set x" "$KILLG")" = 0 ]'
 wto="$(cd "$gw2" && bash "$RUN" set tasks.T2.status '"approved"' 2>&1)"; wtc=$?

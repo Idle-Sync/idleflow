@@ -106,7 +106,7 @@ When `bash "$RUN" purpose` prints `team` and `system_dir:` is `unset`, ask once 
 
 ## 4. Tooling
 
-Run **R5** when nothing is under "Tooling" yet (setup counts as size L).
+Run **R5** when nothing is under "Tooling" yet (setup counts as size L). When `bash "$RUN" doctor` prints `suggest code-map`, offer it as `commands/doctor.md` step 6 says.
 
 ## 5. Project docs (when `docs: yes`)
 
