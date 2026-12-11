@@ -1152,10 +1152,35 @@ def is_implementer(payload):
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
     r"""((^|[\s/"'=;&|(`])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?[^\S\n]+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(?=[\s;&|()<>`]|$)"""
-    r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
-    r"""|\bgit\b[^;&|\n]*\bmerge\b(?!-)[^;&|\n]*\bidleflow/""")
-# a commit message in single quotes, which the shell never runs whatever it mentions
-COMMIT_MESSAGE = re.compile(r"""(\bgit\b[^;&|\n'"]*\bcommit\b(?:[^;&|\n'"]|'')*?\s(?:-[a-z]*m|--message)[= ]?)'[^']+'""")
+    r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s""")
+
+
+def orchestrator_only(cmd):
+    """Whether a command is one of those above. Each step reads it once, since the hook sees every command."""
+    if ORCHESTRATOR_RUN.search(cmd):
+        return True
+    for part in re.split(r"[;&|\n]", cmd):
+        git, at = re.search(r"\bgit\b", part), part.rfind("idleflow/")
+        if git and at > git.end() and re.search(r"\bmerge\b(?!-base\b)", part[git.end():at]):
+            return True
+    return False
+
+
+def without_commit_messages(cmd):
+    """The command less each single-quoted message of a plain `git commit`, which the shell never runs
+    whatever it mentions. Only where the quotes are surely the shell's own: nothing before them that
+    quotes, comments, expands or evals; anything else is left as it is."""
+    for _ in range(20):
+        start = cmd.find("'")
+        end = cmd.find("'", start + 1)
+        before = cmd[:max(start, 0)]
+        if end < 0 or any(c in before for c in "\"#<`$\\") or "eval" in before:
+            break
+        words = re.split(r"[;&|\n(){}]", before)[-1]
+        if words.split()[:1] != ["git"] or "commit" not in words.split() or not re.search(r"\s(-[a-z]*m|--message)[= ]?$", words):
+            break
+        cmd = before + "message" + cmd[end + 1:]
+    return cmd
 
 
 def cmd_killguard():
@@ -1172,13 +1197,11 @@ def cmd_killguard():
     if all(not p or find_map(p) is None for p in places):
         sys.exit(0)
     if isinstance(cmd, str) and is_implementer(payload):
-        plain, n = cmd, 1
-        while n:
-            plain, n = COMMIT_MESSAGE.subn(r"\1''", plain)
+        plain = without_commit_messages(cmd)
     else:
         plain = ""
     # as written, and with each line the shell joins to the next (an odd run of backslashes ends it) joined
-    if any(ORCHESTRATOR_RUN.search(c) for c in (plain, re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", plain))):
+    if any(orchestrator_only(c) for c in (plain, re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", plain))):
         sys.stderr.write("[idleflow] BLOCKED: approving, merging and changing the run's state are the "
                          "orchestrator's; an implementer runs only exec, wait, stop and the commands its prompt names.\n")
         sys.exit(2)
