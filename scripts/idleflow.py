@@ -104,16 +104,32 @@ class locked:
                     sys.exit(1)
                 time.sleep(0.02)
             except FileExistsError:
-                try:
-                    if time.time() - os.path.getmtime(self.d) > 10:
-                        os.rmdir(self.d)
-                        continue
-                except OSError:
-                    pass
+                self.take_over()
                 if time.time() - t0 > 20:
                     sys.stderr.write("[idleflow] %s: another update has held it for 20 s\n" % self.d)
                     sys.exit(1)
                 time.sleep(0.02)
+
+    def take_over(self):
+        """Remove a lock that a dead process left. One waiter at a time judges and removes it, so none
+        removes the new lock of another that was quicker; a judge that died is itself removed."""
+        judge = self.d + ".old"
+        try:
+            if time.time() - os.path.getmtime(self.d) <= 10:
+                return
+            try:
+                os.mkdir(judge)
+            except FileExistsError:
+                if time.time() - os.path.getmtime(judge) > 10:
+                    os.rmdir(judge)
+                return
+            try:
+                if time.time() - os.path.getmtime(self.d) > 10:
+                    os.rmdir(self.d)
+            finally:
+                os.rmdir(judge)
+        except OSError:
+            pass
 
     def __exit__(self, *exc):
         try:
@@ -1135,7 +1151,7 @@ def is_implementer(payload):
 # task branch. A word that only mentions one (a commit message) is not a call, and neither is a
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
-    r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(\s|$)"""
+    r"""((^|[\s/"'=;&|(`])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(?=[\s;&|)`]|$)"""
     r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
@@ -1153,7 +1169,7 @@ def cmd_killguard():
     places = [payload.get("cwd") or os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR") or ""]
     if all(not p or find_map(p) is None for p in places):
         sys.exit(0)
-    if isinstance(cmd, str) and is_implementer(payload) and ORCHESTRATOR_RUN.search(cmd):
+    if isinstance(cmd, str) and is_implementer(payload) and ORCHESTRATOR_RUN.search(re.sub(r"\\\r?\n", "", cmd)):
         sys.stderr.write("[idleflow] BLOCKED: approving, merging and changing the run's state are the "
                          "orchestrator's; an implementer runs only exec, wait, stop and the commands its prompt names.\n")
         sys.exit(2)

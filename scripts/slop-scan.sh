@@ -227,6 +227,7 @@ function endrule() {
   inrule = 0
 }
 FNR == 1 {
+  headsel = 0
   css = (FILENAME ~ /\.(css|scss|sass|less)$/)
   view = (FILENAME ~ /\.(html|htm|jsx|tsx|vue|svelte|astro|mdx)$/); markup = !css
   tokens = (FILENAME ~ /(^|\/)(tailwind|theme|tokens|design-tokens)[^\/]*$/) || (FILENAME ~ /(^|\/)_?(globals|variables|tokens|theme|colou?rs)\.(css|scss|sass|less)$/)
