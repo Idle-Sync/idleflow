@@ -88,7 +88,7 @@ programs read back keeps its compatibility rules either way.
 Where new code goes. Set by `/idleflow:init` and `/idleflow:setup` for a project with two or more
 parts that deploy on their own, or accounts; `unset` leaves it to the code already there.
 
-- `topology`: `single` (one part deploys from this repo), `monorepo` (several do) or `split` (the
+- `topology`: `single` (the whole project is one part), `monorepo` (several parts deploy from this repo) or `split` (the
   project's other parts are in other repos).
 - `grouping`: `feature` (a folder per thing the product does) or `layer` (a folder per kind of code).
 - `shared_dir`: the folder for code more than one feature or part uses; `none` when nothing is shared.

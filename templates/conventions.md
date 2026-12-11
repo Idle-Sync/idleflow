@@ -73,7 +73,7 @@ grouping: unset
 shared_dir: unset
 tests_in: unset
 
-A set line decides where new code goes, after the framework's own folders. Code in `shared_dir` imports no feature, and no feature imports another. Options: procedures/conventions-guide.md §Structure.
+A set line decides where new code goes, after the framework's own folders. Under `grouping: feature`, code in `shared_dir` imports no feature. Options: procedures/conventions-guide.md §Structure.
 
 ## Records
 
