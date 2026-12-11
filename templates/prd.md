@@ -10,7 +10,7 @@ milestones and what is done live in `progress.md`.
 - <who> — <what they need to do>
 
 ## Must do (v1)
-- <observable capability> — done when: <how a human checks it>
+- <observable capability> — done when: <how a human checks it>; worked when: <the measure that shows end users got the value, and its target>
 
 ## Nice to have (later)
 - <capability> — why it waits
