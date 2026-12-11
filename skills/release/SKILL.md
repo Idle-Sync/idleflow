@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Propose the version tag, release notes and publish commands for a completed milestone, in a repo whose CLAUDE.md says releases: github-tagged. Use when a progress milestone completes, at the end of a run or a session."
+description: "Propose the version tag, release notes and publish commands for a completed milestone, in a repo whose AGENTS.md or CLAUDE.md says releases: github-tagged. Use when a progress milestone completes, at the end of a run or a session."
 argument-hint: "[milestone]"
 allowed-tools: Bash, Read, Write, Grep
 ---
@@ -11,7 +11,7 @@ allowed-tools: Bash, Read, Write, Grep
 RUN="<plugin root>/scripts/idleflow-run.sh"   # the plugin root is two folders above this skill's base directory; keep the quotes
 ```
 
-Only under `releases: github-tagged` in `CLAUDE.md`; otherwise say nothing is tagged here and stop.
+Only under `releases: github-tagged` in `AGENTS.md` or `CLAUDE.md`; otherwise say nothing is tagged here and stop.
 
 1. **The milestone.** The one the argument names, or the newest under "Milestones" in the progress file (`bash "$RUN" path progress`) whose boxes are all ticked and that has no tag yet (`git tag --list 'v*'`). With none, say so and stop.
 2. **The version.** Semantic version from the newest `v` tag (none: `v0.1.0`): minor bump per milestone, patch for fixes only, major when a public interface changes in a way callers must follow.

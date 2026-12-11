@@ -2295,10 +2295,10 @@ rm -rf "$f"
 
 echo "--- a first run fills Commands and can propose the gate"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name Ada && git config user.email a@a && mkdir -p .idleflow \
-  && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && cp "$HERE/../templates/CLAUDE.md" CLAUDE.md \
+  && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && cp "$HERE/../templates/AGENTS.md" AGENTS.md && cp "$HERE/../templates/CLAUDE.md" CLAUDE.md \
   && printf '{"scripts":{"test":"vitest run"}}' > package.json && printf '{}' > package-lock.json && git add -A && git commit -qm start )
 ( cd "$f" && bash "$RUN" docs >/dev/null )
-check "CLAUDE.md Commands is filled from the repo"    'grep -qxF -- "- \`npm ci\` — install (package-lock.json)" "$f/CLAUDE.md" && grep -qxF -- "- \`npm run test\` — runs \`vitest run\`" "$f/CLAUDE.md"'
+check "AGENTS.md Commands is filled from the repo"    'grep -qxF -- "- \`npm ci\` — install (package-lock.json)" "$f/AGENTS.md" && grep -qxF -- "- \`npm run test\` — runs \`vitest run\`" "$f/AGENTS.md"'
 check "the template leaves the gate open to a proposal" '(cd "$f" && bash "$RUN" detect) | has "^suggest gate: npm run test —"'
 printf -- '- declined: gate -> npm run test (run r1)\n' > "$f/.idleflow/suggestions.md"
 check "a declined gate is not proposed again"          '! (cd "$f" && bash "$RUN" detect) | has "^suggest gate:"'
@@ -2410,7 +2410,7 @@ check "the attribution guard refuses a session link alone on its line and lets a
 check "the attribution guard reads a message file named by its full path, and on Windows a cd to a Git Bash drive path" '! attr "git commit -F $ag/msg.txt" && case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) dp="$(cygpath -m "$ag" | sed "s#^\([A-Za-z]\):#/\L\1#")"; ! (ag="$scratch" attr "cd $dp && git commit -F msg.txt");; *) true;; esac'
 check "the attribution guard refuses a credit line in release notes and tag messages, and lets plain ones through" '! attr "gh release create v1 --notes-file msg.txt" && ! attr "gh release edit v1 -F msg.txt" && ! attr "gh release create v1 --notes \"Claude-Session: abc\"" && ! attr "git tag -a v1 -F msg.txt" && ! attr "git tag -s v1 -m \"x\" -m \"Claude-Session: abc\"" && ! attr "git -C . tag -a v1 -F sess.txt" && ! attr "git tag -a v1 -m v1 && git push --tags && gh release create v1 --notes-file msg.txt" && ! attr "$(printf "git tag -a v1 -m v1\ngh release create v1 -F msg.txt")" && ! attr "gh release create v1 --notes \"\$(cat msg.txt)\"" && ! attr "git notes add -F msg.txt" && ! attr "gh api repos/o/r/releases -F body=@msg.txt" && ! attr "$(printf "gh release create v1 \\\\\n  --notes-file msg.txt")" && ! attr "$(printf "git commit \\\\\n  -F msg.txt")" && ! attr "N=\$(cat msg.txt); gh release create v1 --notes \"\$N\"" && ! attr "gh api repos/o/r/releases --input msg.txt" && ! attr "$(printf "git commit -F - <<\\047EOF\\047\\nfix a\\\\\\nClaude-Session: x\\nEOF")" && attr "gh release create v1 --notes-file ok.txt" && attr "git tag -a v1 -m \"v1: first release\"" && attr "git tag -l" && attr "gh release view v1"'
 check "the attribution guard lets through text that mentions a trailer, other commands, and a repo that allows credit" 'attr "git commit -F ok.txt" && attr "git commit -m \"fix: plain\"" && attr "echo Co-Authored-By: Claude" && attr "git commit -m \"fix\" -m \"Co-Authored-By: Claude Smith <claude@example.com>\"" && attr "git commit -m fix && tar -F msg.txt -c x" && printf "co_author_claude: yes\n" > "$ag/CLAUDE.md" && attr "git commit -F msg.txt"'
-cmx="$scratch/claudemdfx"; mkdir -p "$cmx/sub" && git -C "$cmx" init -q && cp "$HERE/../templates/CLAUDE.md" "$cmx/CLAUDE.md" && git -C "$cmx" add -A
+cmx="$scratch/claudemdfx"; mkdir -p "$cmx/sub" && git -C "$cmx" init -q && cp "$HERE/../templates/AGENTS.md" "$cmx/CLAUDE.md" && git -C "$cmx" add -A
 check "the doctor passes the current block and warns on capitals, an older block and a file over 200 lines" '(cd "$cmx" && { bash "$RUN" doctor 2>/dev/null; true; } | has "^ok claude-md:" && printf "You MUST run the tests.\n" >> CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: CLAUDE.md has 1 lines of emphasis" && printf "<!-- idleflow start -->\n## Start of every session\n<!-- idleflow end -->\n" > sub/CLAUDE.md && git add sub/CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: the idleflow block in sub/CLAUDE.md holds procedures" && seq 1 210 >> CLAUDE.md && { bash "$RUN" doctor 2>/dev/null; true; } | has "^warn claude-md: CLAUDE.md has 2[0-9][0-9] lines")'
 check "each issue form's title hint is the form ISSUES.md gives its kind" '( for k in bug workflow idea pushback; do form="$(grep -o "^| \`$k\` | \`$k: <[^\`]*>\` |\$" "$HERE/../ISSUES.md" | sed "s/^| \`$k\` | \`//; s/\` |\$//")"; [ -n "$form" ] && grep -qF "Title: \"$form\"" "$HERE/../.github/ISSUE_TEMPLATE/$k.md" || exit 1; done ) && ! grep -qE "^\| \`(idea|pushback)\` \| \`[a-z]+: <what is wrong" "$HERE/../ISSUES.md"'
 # A frontmatter value is YAML: an unquoted one may not hold ": " or " #", nor start with a character
@@ -3390,6 +3390,20 @@ check "a doc written or turned down is not proposed again" '[ "$(cd "$pn" && bas
   printf '## D-4: one owner of orders (2026-01-01, run %s)\n' "$pid" > idleflow-docs/system/decisions.md && git add -A idleflow-docs && commit -q -m docs && bash "$RUN" finish "done" ) >/dev/null 2>&1
 pid="$(cat "$pn/.git/pid" 2>/dev/null)"; pdl="$pn/.idleflow/decisions.md"
 check "a finished run's decisions join the project's log: the question with its answer, who decided, a lasting one's entry; committed as history_in says" 'has "^- [0-9-]* $pid (human): Q1: which store? — postgres$" "$pdl" && has "^- [0-9-]* $pid (human): Q2: which port? — 80$" "$pdl" && has "^- [0-9-]* $pid (plan): one owner of orders -> idleflow-docs/system/decisions.md D-4$" "$pdl" && has "^- [0-9-]* $pid (idleflow): the tone: plain$" "$pdl" && [ "$(grep -c "^- " "$pdl")" = 6 ] && git -C "$pn" ls-files --error-unmatch .idleflow/decisions.md >/dev/null 2>&1 && [ -z "$(git -C "$pn" status --porcelain --untracked-files=no)" ]'
+
+echo "--- the rules for coding agents live in AGENTS.md"
+am="$(mktemp -d)"
+( cd "$am" && git init -q && mkdir -p .idleflow idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && echo r > README.md && printf '# Ours' > AGENTS.md &&
+  { printf '# Mine\n\n'; sed 's/^co_author_claude: .*/co_author_claude: no/' "$HERE/../templates/AGENTS.md"; printf '\nafter\n'; } > CLAUDE.md && git add -A && commit -m old && echo staged > other.txt && git add other.txt )
+amd="$(cd "$am" && bash "$RUN" doctor 2>/dev/null; true)"
+amo="$(cd "$am" && bash "$RUN" agents-md move 2>&1)"
+check "the doctor offers to move a block from CLAUDE.md, and the move puts it in AGENTS.md after what is there, imports it in its place and commits the two alone" 'echo "$amd" | has "^suggest agents-md: " && [ "$(cat "$am/CLAUDE.md")" = "$(printf "# Mine\n\n@AGENTS.md\n\nafter")" ] && [ "$(sed -n 1,3p "$am/AGENTS.md")" = "$(printf "# Ours\n\n<!-- idleflow start -->")" ] && [ "$(tail -n 1 "$am/AGENTS.md")" = "<!-- idleflow end -->" ] && [ "$(git -C "$am" log -1 --name-only --format= | sort | tr "\n" " ")" = "AGENTS.md CLAUDE.md " ] && [ "$(git -C "$am" diff --cached --name-only)" = other.txt ] && [ "$(cd "$am" && bash "$RUN" agents-md move)" = "agents-md: CLAUDE.md has no block to move" ]'
+check "the doctor takes a block in either file, and asks for none once it is in AGENTS.md" '! echo "$amd" | has "AGENTS.md block" && ! { (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "AGENTS.md block\|^suggest agents-md"'
+amg() { printf '{"cwd":"%s","tool_input":{"command":"git commit -m x -m \\"Co-Authored-By: Claude <noreply@anthropic.com>\\""}}' "$am" | bash "$HERE/attribution-guard.sh" >/dev/null 2>&1; echo $?; }
+check "the attribution rule holds from AGENTS.md" '[ "$(amg)" = 2 ]'
+( cd "$am" && git reset -q && rm -f other.txt && git checkout -q HEAD~1 -- CLAUDE.md && printf '# Ours\n' > AGENTS.md && sed -i.bak '/idleflow end/d' CLAUDE.md && rm -f CLAUDE.md.bak && git add -A && commit -m unended )
+ame="$(cd "$am" && bash "$RUN" agents-md move 2>&1)"; amr=$?
+check "a block with no end is not moved" '[ "$amr" = 1 ] && echo "$ame" | has "nothing was moved" && [ -z "$(git -C "$am" status --porcelain)" ]'
 
 echo "--- the code map: where a name is defined, who calls it, what it uses"
 cm="$(mktemp -d)"; cmh="$(mktemp -d)"

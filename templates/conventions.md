@@ -31,7 +31,7 @@ Read by idleflow's agents at the start of every run. Commit this file; edit it b
   commit. Plans live in `prd.md` and `progress.md` "Next", nowhere else.
 - **Edit docs, never copy them.** A committed doc is changed in place; git keeps its history. No
   `-v2`, `-new`, `-final` or dated copy, and no second doc on a subject one already covers.
-- **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `CLAUDE.md`.
+- **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `AGENTS.md` or `CLAUDE.md`.
 
 ## Readability mode
 

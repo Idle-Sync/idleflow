@@ -27,7 +27,7 @@ This file explains each section and setting of a repo's `.idleflow/conventions.m
   and code comment. The conformance reviewer rejects on it.
 - **Docs describe the code as it is.** A change that makes a sentence wrong fixes it in the same
   commit. Plans live in `prd.md` and `progress.md` "Next", nowhere else.
-- **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `CLAUDE.md`.
+- **Attribution and releases** follow the `co_author_claude:` and `releases:` lines in `AGENTS.md` or `CLAUDE.md`.
 
 ## Readability mode
 
@@ -50,11 +50,11 @@ In every mode, a construct that takes two readings to understand is wrong.
 
 `yes`: the repo keeps `prd.md`, `progress.md`, `index.md` and `vocabulary.md` in `idleflow-docs/`
 (`idleflow-docs/research/` for library and stack research, `idleflow-docs/sessions/` for
-end-of-session notes) and a block in `CLAUDE.md`; the doc-keeper grounds every doc against the code
+end-of-session notes) and a block in `AGENTS.md`; the doc-keeper grounds every doc against the code
 at the start of each run and the retro updates them after every run. Set to `yes` automatically for
 greenfield runs or when those files exist. `no` leaves them out. Either way idleflow's own records
 (the conventions, lessons, time log, debt file) live in `.idleflow/`, the repo root keeps only
-`README.md` and `CLAUDE.md` of what idleflow writes, and idleflow writes nothing into `docs/`.
+`README.md`, `AGENTS.md` and `CLAUDE.md` of what idleflow writes, and idleflow writes nothing into `docs/`.
 
 **`docs_in_git`** (default `unset`)
 
@@ -106,7 +106,7 @@ mean the default.
   counts as that old default, not as a choice.
 - `generated_docs`: the Markdown files whose generated blocks `idleflow-run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
-  and `CLAUDE.md` even when kept out of git. Name the files when the repo holds Markdown whose
+  `AGENTS.md` and `CLAUDE.md` even when kept out of git. Name the files when the repo holds Markdown whose
   markers are content (a template it ships).
 - `index_rewrite`: `yes` lets the retro rewrite the index after a run; `no` leaves it to the repo's
   own process (tasks add their rows through `shared_files`).
