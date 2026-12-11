@@ -94,7 +94,7 @@ mean the default.
   `care: blitz` or `care: mvp` run skipped or let through, one `## ` entry per item, committed; the
   run that fixes an entry removes it in the same commit. `learning_log` is written only under
   `learning: teach`. The vocabulary file holds one term per concept for the repo's docs (`idleflow-run.sh vocab`).
-- `system_dir`: the folder of the project docs (`architecture.md`, `design.md`, `decisions.md`, and the
+- `system_dir`: the folder of the project docs (`architecture.md`, `design/`, `decisions.md`, and the
   system track's others), `idleflow-docs/system` when unset. A team repo may keep them beside the docs
   it publishes; setup asks once.
 - `layout`: `new` (default) keeps the docs people read in `idleflow-docs/` and idleflow's records in
@@ -270,7 +270,7 @@ without.
 How idleflow treats a project whose end users are programs and developers. Set by `/idleflow:init` and
 `/idleflow:setup`; `procedures/system-track.md` says how the docs, licence and CI pieces are made.
 
-- `track`: every project keeps `architecture.md`, `design.md` and `decisions.md` in the folder
+- `track`: every project keeps `architecture.md`, `design/` and `decisions.md` in the folder
   `idleflow-run.sh path system` prints (from `templates/system/`); the planner reads them before each
   plan and asks before a plan changes a boundary, a data owner or the stack. `app` (the default; a
   missing line means `app`) adds nothing more. `system` is for an engine, library, backend runtime,
