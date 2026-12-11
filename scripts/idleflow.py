@@ -37,6 +37,7 @@ Subcommands:
   setmany <file> <key> <json> [...]       several sets under one lock and one write
   runid <run.json> <plugin.json>         the active run's id, warning on stderr when it started on another version
   conventionslines <file>                 a hash per line, for templates/conventions-past-lines.txt
+  usage  <run.json> [write]               the run's tokens by billing class, per agent and model; write keeps them in it
   lessonsindex <lessons.md> [check|write]  the lessons file's index of scopes: exit 1 when out of step, or rewrite it
 """
 import json
@@ -2336,6 +2337,106 @@ def ctx_last_turn(transcript):
     return None
 
 
+# --- token use of a run -------------------------------------------------------------------------
+# Claude Code keeps every turn's token use in the session's transcript, and each agent's in a
+# transcript of its own beside it. A run's use is the turns of its sessions from its start to its end,
+# so whatever else those sessions did meanwhile counts too. The four classes are billed differently.
+USAGE = (("input", "input_tokens"), ("cache_write", "cache_creation_input_tokens"),
+         ("cache_read", "cache_read_input_tokens"), ("output", "output_tokens"))
+
+
+def usage_lines(path, start):
+    """The lines of a transcript from a little before <start> on, found from its end: it only grows."""
+    step = 4 * 1024 * 1024
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        pos = f.tell()
+        while pos > 0:
+            pos = max(0, pos - step)
+            f.seek(pos)
+            stamp = re.search(rb'"timestamp"\s*:\s*"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', f.read(step))
+            if stamp and stamp.group(1).decode() < start:
+                break
+        f.seek(pos)
+        for line in f:
+            if b'"usage"' in line and b'"assistant"' in line:
+                yield line
+
+
+def usage_turns(path, start, end):
+    """{message id: (model, [tokens per class])}; a turn is written several times as it streams in, so
+    its largest counts stand."""
+    turns = {}
+    for line in usage_lines(path, start):
+        try:
+            row = json.loads(line.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        msg = row.get("message") if isinstance(row, dict) and row.get("type") == "assistant" else None
+        use = msg.get("usage") if isinstance(msg, dict) else None
+        stamp = str(row.get("timestamp") or "")[:19] if isinstance(row, dict) else ""
+        if not isinstance(use, dict) or not start <= stamp <= end or msg.get("model") == "<synthetic>":
+            continue
+        counts = [use.get(key) if isinstance(use.get(key), int) else 0 for _, key in USAGE]
+        mid = msg.get("id") or line
+        had = turns.get(mid, ("", [0] * len(USAGE)))[1]
+        turns[mid] = (str(msg.get("model") or "unknown"), [max(a, b) for a, b in zip(had, counts)])
+    return turns
+
+
+def cmd_usage(path, mode=""):
+    import glob
+    run = load(path)
+    start, end = str(run.get("started") or "")[:19], str(run.get("finished") or "9")[:19]
+    sids = [s for s in run.get("sessions") or [] if isinstance(s, str)]
+    if mode == "write":
+        end = "9"  # its end is now
+        sids.append(os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    sids = sorted({s for s in sids if re.match(r"^[A-Za-z0-9-]+$", s)})
+    home = win_path(os.environ.get("CLAUDE_CONFIG_DIR") or "") or os.path.join(os.path.expanduser("~"), ".claude")
+    if mode != "write" and run.get("finished") and isinstance(run.get("usage"), list):
+        rows = run["usage"]
+    else:
+        groups = {}
+        for sid in sids:
+            for main in glob.glob(os.path.join(glob.escape(home), "projects", "*", sid + ".jsonl")):
+                agents = glob.glob(os.path.join(glob.escape(main[:-6]), "subagents", "**", "agent-*.jsonl"), recursive=True)
+                for name in [main] + sorted(agents):
+                    kind = "orchestrator"
+                    if name != main:
+                        try:
+                            kind = re.sub(r"^idleflow:", "", str(load(name[:-6] + ".meta.json").get("agentType") or "unknown"))
+                        except Exception:
+                            kind = "unknown"
+                    try:
+                        turns = usage_turns(name, start, end)
+                    except OSError:
+                        continue
+                    for model in {m for m, _ in turns.values()}:
+                        group = groups.setdefault((kind, model), [0] * (len(USAGE) + 1))
+                        group[0] += 1
+                        for m, counts in turns.values():
+                            if m == model:
+                                group[1:] = [a + b for a, b in zip(group[1:], counts)]
+        rows = [dict([("agent", k), ("model", m), ("agents", g[0])] + [(n, g[i + 1]) for i, (n, _) in enumerate(USAGE)])
+                for (k, m), g in sorted(groups.items())]
+    if mode == "write":
+        with locked(path):
+            run = load(path)
+            run["sessions"] = sids
+            if rows:
+                run["usage"] = rows
+            save(path, run)
+    if not rows:
+        print("usage: no token counts found for this run")
+        return
+    shape = "%-20s %-24s %6s %12s %12s %12s %12s"
+    print(shape % (("agent", "model", "agents") + tuple(n for n, _ in USAGE)))
+    for row in rows:
+        print(shape % ((row["agent"], row["model"], row["agents"]) + tuple(row[n] for n, _ in USAGE)))
+    print(shape % (("total", "", "") + tuple(sum(row[n] for row in rows) for n, _ in USAGE)))
+
+
 def cmd_contexthook(plugin_conf):
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -2723,7 +2824,7 @@ def main(argv):
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
         "models": cmd_models,
         "conventionsslim": cmd_conventionsslim, "conventionslines": cmd_conventionslines,
-        "lessonsindex": cmd_lessonsindex,
+        "lessonsindex": cmd_lessonsindex, "usage": cmd_usage,
     }
     if cmd not in table:
         sys.stderr.write("idleflow.py: unknown subcommand %r\n" % cmd)

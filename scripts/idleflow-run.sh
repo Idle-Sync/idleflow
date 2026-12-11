@@ -143,6 +143,8 @@
 #   idleflow-run.sh finish [status]                -> deletes the run's CI branch when it pushed one, ends the run's jobs and previews
 #                                            still running, renames active/ to <id>/, then logs the run to
 #                                            .idleflow/runs/log.jsonl; exit 1, still active, when it cannot move
+#   idleflow-run.sh usage [<run-id>]               -> the tokens the run's sessions and agents used, per agent and model: input,
+#                                            cache_write, cache_read and output (the active run without an id)
 #   idleflow-run.sh loc                            -> prints hand-written code lines in the repo (DIFF_EXCLUDE applied)
 #   idleflow-run.sh history [<run-id>] [<task-id>] -> the work history (.idleflow/idleflow-work-history.md): its path, a run's
 #                                            section, or a task's lines (merge writes a task's line, a rejected round,
@@ -2955,8 +2957,10 @@ case "$cmd" in
     base="$("${G[@]}" symbolic-ref --short -q HEAD || echo HEAD)"
     base_sha="$("${G[@]}" rev-parse -q --verify HEAD 2>/dev/null || true)"
     kj=""; [ -z "$kind" ] || kj=",\"kind\":\"$kind\""
+    # the session that starts it, whose transcripts hold what the run uses (usage)
+    case "${CLAUDE_CODE_SESSION_ID:-}" in ""|*[!A-Za-z0-9-]*) sess="[]";; *) sess="[\"$CLAUDE_CODE_SESSION_ID\"]";; esac
     cat > "$ACTIVE/run.json" <<JSON
-{"id":"$id","plugin_version":$(json_str "$(plugin_version)"),"by":$(json_str "$(git config user.name || echo unknown)"),"slug":"$safe","base":$(json_str "$base"),"base_sha":"$base_sha","started":"$(date -u +%FT%TZ)","status":"planning","size":null,"tasks":{},"retries":0,"fixes":0,"gate_trips":0,"review_findings":0${kj}}
+{"id":"$id","plugin_version":$(json_str "$(plugin_version)"),"by":$(json_str "$(git config user.name || echo unknown)"),"slug":"$safe","base":$(json_str "$base"),"base_sha":"$base_sha","started":"$(date -u +%FT%TZ)","status":"planning","size":null,"tasks":{},"retries":0,"fixes":0,"gate_trips":0,"review_findings":0,"sessions":$sess${kj}}
 JSON
     echo "{\"repo\":$(json_str "$(native_path "$REPO")"),\"shared\":[],\"tasks\":{}}" > "$ACTIVE/ownership.json"
     # the human's own uncommitted changes as the run starts: snapshot never commits them (idleflow's
@@ -4489,6 +4493,8 @@ Task: $tid")
     move_active "$RUNS/$id" finish || exit 1
     PORTS_RUN_ID="$id" release_ports
     [ -z "$rt" ] || rm -rf "$rt"
+    # what the run's sessions and agents used, kept in run.json before the log takes its copy
+    idleflow_rt usage "$RUNS/$id/run.json" write >/dev/null 2>&1 || echo "finish: the run's token use could not be read" >&2
     if ! idleflow_rt finish "$RUNS/$id/run.json" "$status" "$RUNS/log.jsonl"; then
       echo "finish: run $id moved to $(native_path "$RUNS/$id"), but recording its end failed; set its status there and add its line to $(native_path "$RUNS/log.jsonl") by hand" >&2
       exit 1
@@ -4497,6 +4503,15 @@ Task: $tid")
     if history_put "$id" "- run:" "$(history_run_line "$RUNS/$id/run.json" "$status")"; then history_commit "$id" || true
     else echo "finish: run $id finished, but its work history line could not be written" >&2; fi
     echo "run $id finished: $status"
+    ;;
+  usage)
+    # the tokens a run used, per agent and model, by billing class: finish keeps them in run.json
+    if [ -n "${1:-}" ]; then
+      case "$1" in */*|.*) echo "usage: '$1' is not a run id" >&2; exit 1;; esac
+      f="$RUNS/$1/run.json"; [ "$(active_id 2>/dev/null || true)" != "$1" ] || f="$ACTIVE/run.json"
+    else active_id >/dev/null; f="$ACTIVE/run.json"; fi
+    [ -f "$f" ] || { echo "usage: no run ${1:-} under .idleflow/runs/" >&2; exit 1; }
+    idleflow_rt usage "$f"
     ;;
   history)
     # what a run or task did, from the work history: a run id prints its section, a task id (with or

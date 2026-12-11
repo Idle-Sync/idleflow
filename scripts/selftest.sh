@@ -24,6 +24,8 @@
 # section calls for never invoked (SC2329).
 # shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
+# run inside a Claude Code session, no test may read that session's own transcripts
+unset CLAUDE_CODE_SESSION_ID
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$HERE/idleflow-run.sh"
 GUARD="$HERE/ownership-guard.sh"
@@ -2910,6 +2912,21 @@ check "remove keeps a done run's folder until a session note endsession wrote ha
 check "remove keeps the folder of a run that stopped before done, so it can be resumed" '[ -n "$bid" ] && [ -f "$wh/.idleflow/runs/$bid/run.json" ] && (cd "$wh" && bash "$RUN" history "$bid") | has "; needs-human; .*records .idleflow/runs/$bid/$"'
 check "a parked run commits the shared history and leaves the checkout clean" '[ -n "$cid" ] && git -C "$wh" log -1 --format=%s | has -x "chore: work history of run $cid" && [ -z "$(git -C "$wh" status --porcelain --untracked-files=no)" ] && (cd "$wh" && bash "$RUN" history "$cid") | has "^- run: [^;]*; started [^;]*; abandoned; care "'
 check "a shared work history is committed at the end of a run, and a removed run's folder leaves its lines" '[ -n "$hid" ] && git -C "$wh" log --format=%s -- .idleflow/idleflow-work-history.md | has -x "chore: work history of run $hid" && [ ! -d "$wh/.idleflow/runs/$hid" ] && (cd "$wh" && bash "$RUN" history "$hid") | has "^- T1: .*merged as .*1 file: b.txt; reviews: correct" && (cd "$wh" && bash "$RUN" history "$hid") | has "records removed once the session that ran it is handed off$"'
+echo "--- token use: what a run's sessions and agents used, by billing class"
+us="$(mktemp -d)"; usc="$(mktemp -d)"; usp="$usc/projects/p"; mkdir -p "$usp/s-1/subagents"
+( cd "$us" && git init -q && mkdir -p .idleflow && printf 'mode: repo\n' > .idleflow/conventions.md && git add -A && commit -m init && CLAUDE_CODE_SESSION_ID=s-1 bash "$RUN" new use-a > "$us/.git/uid" ) >/dev/null 2>&1
+usid="$(cat "$us/.git/uid" 2>/dev/null)"; ust="$(date -u +%Y-%m-%dT%H:%M:%S)"
+# a turn: <message id> <timestamp> <model> <input> <cache write> <cache read> <output>
+ust1() { printf '{"type":"assistant","timestamp":"%s.000Z","message":{"id":"%s","model":"%s","usage":{"input_tokens":%s,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":%s}}}\n' "$2" "$1" "$3" "$4" "$5" "$6" "$7"; }
+{ ust1 m0 2001-01-01T00:00:00 big 900 900 900 900; ust1 m1 "$ust" big 1 20 300 5; ust1 m1 "$ust" big 1 20 300 40; ust1 m2 "$ust" big 2 0 100 10; ust1 m3 "$ust" "<synthetic>" 7 7 7 7; echo '{"type":"user","usage":"assistant"}'; echo 'not json "usage" "assistant"'; } > "$usp/s-1.jsonl"
+ust1 a1 "$ust" small 3 4 5 6 > "$usp/s-1/subagents/agent-x.jsonl"; printf '{"agentType":"idleflow:explorer"}' > "$usp/s-1/subagents/agent-x.meta.json"
+ust1 b1 "$ust" big 8 8 8 8 > "$usp/s-2.jsonl"
+uso="$(cd "$us" && CLAUDE_CONFIG_DIR="$usc" bash "$RUN" usage | awk '{ $1 = $1; print }')"
+check "usage adds up the turns since the run started, per agent and model and billing class, a streamed turn once, another session's never" '[ "$uso" = "$(printf "%s\n" "agent model agents input cache_write cache_read output" "explorer small 1 3 4 5 6" "orchestrator big 1 3 20 400 50" "total 6 24 405 56")" ]'
+( cd "$us" && CLAUDE_CODE_SESSION_ID=s-2 CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) >/dev/null 2>&1; rm -f "$usp"/*.jsonl
+check "finish keeps the token use in run.json and the log, with the session that finished it, so it outlives the transcripts" '(cd "$us" && CLAUDE_CONFIG_DIR="$usc" bash "$RUN" usage "$usid") | has "^orchestrator  *big  *2  *11 " && has -F "\"cache_write\":28" "$us/.idleflow/runs/log.jsonl"'
+( cd "$us" && bash "$RUN" new use-b >/dev/null 2>&1; CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) > "$scratch/us.out" 2>&1
+check "a run whose transcripts are not there finishes as before" 'has "finished: done" "$scratch/us.out" && ! has "token use could not" "$scratch/us.out"'
 echo "--- context use: measured by a hook in idleflow repos only"
 cx="$(mktemp -d)"; cxh="$(mktemp -d)"
 mkdir -p "$cxh/.claude/plugins"
