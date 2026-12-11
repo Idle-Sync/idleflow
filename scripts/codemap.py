@@ -30,10 +30,11 @@ import threading
 import time
 import warnings
 
-VERSION = 1
+VERSION = 2
 MAX_BYTES = 1000000   # a larger file is not read
 MAX_LINES = 80        # of an answer
 FILE_SECONDS = 5      # to read one file
+TRIES = 3             # at a file that took longer, or ended its reader, before it counts as unreadable
 TOTAL_SECONDS = 60    # to bring the map up to date, well under an agent's command limit
 BATCH = 50            # files stored at a time
 
@@ -340,6 +341,8 @@ def child():
     for line in sys.stdin.buffer:
         try:
             found = parse(*json.loads(line.decode("utf-8")))
+        except (OSError, MemoryError):  # it may read another time
+            found = False
         except Exception:  # whatever one file does, the next one is read
             found = None
         sys.stdout.write(json.dumps(found) + "\n")
@@ -365,7 +368,8 @@ class Reader:
         answers.put(b"")
 
     def read(self, path, lang):
-        """The file's (definitions, references), or None when it could not be read."""
+        """The file's (definitions, references), or None when it cannot be parsed, or False when it took
+        too long or ended the process: that may be the machine, so it is tried again."""
         if self.process is None:
             self.start()
         try:
@@ -374,10 +378,11 @@ class Reader:
             answer = self.answers.get(timeout=FILE_SECONDS)
         except (OSError, queue.Empty):
             answer = b""
-        if not answer:
+        try:
+            return json.loads(answer.decode("utf-8"))
+        except ValueError:  # no answer, or one cut short
             self.stop()
-            return None
-        return json.loads(answer.decode("utf-8"))
+            return False
 
     def stop(self):
         if self.process is not None:
@@ -400,7 +405,7 @@ def connect(db):
         if con.execute("SELECT made_by FROM meta").fetchone() != (made_by,):
             for table in ("files", "defs", "edges"):
                 con.execute("DROP TABLE IF EXISTS " + table)
-            con.execute("CREATE TABLE files (path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, is_read INTEGER)")
+            con.execute("CREATE TABLE files (path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, state INTEGER)")
             con.execute("CREATE TABLE defs (path TEXT, name TEXT, qual TEXT, kind TEXT, line INTEGER)")
             con.execute("CREATE TABLE edges (path TEXT, line INTEGER, caller TEXT, name TEXT, full TEXT, kind TEXT)")
             for table, column in (("defs", "name"), ("defs", "path"), ("edges", "name"), ("edges", "path")):
@@ -415,7 +420,8 @@ def connect(db):
 
 
 def known(con):
-    return {p: (m, s) for p, m, s in con.execute("SELECT path, mtime, size FROM files")}
+    """The files that need no reading until they change. A state is 1 read, 0 not readable, -n tried n times."""
+    return {p: (m, s) for p, m, s in con.execute("SELECT path, mtime, size FROM files WHERE state >= 0")}
 
 
 def refresh(con, root, paths):
@@ -442,7 +448,7 @@ def refresh(con, root, paths):
             con.execute("DELETE FROM %s WHERE path = ?" % table, (path,))
 
     old = known(con)
-    gone = [p for p in old if p not in now]
+    gone = [r[0] for r in con.execute("SELECT path FROM files") if r[0] not in now]
     if gone:
         con.execute("BEGIN IMMEDIATE")
         for path in gone:
@@ -452,6 +458,12 @@ def refresh(con, root, paths):
     # another has read meanwhile, and holds the lock only to store a few files, never while reading them.
     todo = [p for p in now if old.get(p) != now[p][:2]]
     random.shuffle(todo)
+
+    def state_of(path):  # of the content there is now, None when it was never tried
+        row = con.execute("SELECT state FROM files WHERE path = ? AND mtime = ? AND size = ?", (path,) + now[path][:2]).fetchone()
+        return row[0] if row else None
+
+    before = {p: state_of(p) for p in todo}
     reader, until = Reader(), time.monotonic() + TOTAL_SECONDS
     try:
         while todo and time.monotonic() < until:
@@ -465,8 +477,15 @@ def refresh(con, root, paths):
                 found.append((path, reader.read(os.path.join(root, path), now[path][2])))
             con.execute("BEGIN IMMEDIATE")
             for path, read in found:
+                state = int(read is not None)
+                if read is False:
+                    tried = state_of(path)
+                    if tried != before.get(path):
+                        continue  # another query read it meanwhile, or counted this same busy moment
+                    state = (tried or 0) - 1
+                    state = state if state > -TRIES else 0
                 forget(path)
-                con.execute("INSERT INTO files VALUES (?, ?, ?, ?)", (path,) + now[path][:2] + (int(read is not None),))
+                con.execute("INSERT INTO files VALUES (?, ?, ?, ?)", (path,) + now[path][:2] + (state,))
                 defs, refs = read or ([], [])
                 con.executemany("INSERT INTO defs VALUES (?, ?, ?, ?, ?)", [(path, d[2], d[3], d[4], d[5]) for d in defs])
                 con.executemany("INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?)", [[path] + list(r) for r in refs])
@@ -474,9 +493,10 @@ def refresh(con, root, paths):
     finally:
         reader.stop()
     notes = ["%s (%d files)" % x for x in sorted(other.items())]
-    unread = [r[0] for r in con.execute("SELECT path FROM files WHERE is_read = 0 ORDER BY path")]
+    unread = [r[0] for r in con.execute("SELECT path FROM files WHERE state < 1 ORDER BY path")]
     if unread:
-        notes.append("%d files that could not be read, such as %s" % (len(unread), unread[0]))
+        more = " and %d more" % (len(unread) - 10) if len(unread) > 10 else ""
+        notes.append("%d files that could not be read: %s%s" % (len(unread), " ".join(unread[:10]), more))
     if todo:
         notes.append("%d files not reached in time (ask again)" % len(todo))
     return notes
