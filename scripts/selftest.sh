@@ -3363,8 +3363,13 @@ check "the guard catches a quoted subcommand, another variable, the JSON helper'
 check "the guard knows idleflow's script by its name, and lets a project's own run.sh through" '[ "$(gr "$gw2" idleflow:implementer command "bash /p/scripts/idleflow-run.sh merge T2" "$KILLG")" = 2 ] && [ "$(gr "$gw2" idleflow:implementer command "bash ./run.sh merge" "$KILLG")" = 0 ] && [ "$(gr "$gw2" idleflow:implementer command "./run.sh set x" "$KILLG")" = 0 ]'
 wto="$(cd "$gw2" && bash "$RUN" set tasks.T2.status '"approved"' 2>&1)"; wtc=$?
 check "idleflow-run.sh refuses the state-changing commands inside a task worktree" '[ "$wtc" = 2 ] && echo "$wto" | has "refused inside a task worktree"'
-for t in 1 2 3 4 5 6; do (cd "$gq" && bash "$RUN" set "tasks.L$t.note" '"1"' >/dev/null) & done; wait
-check "parallel idleflow-run.sh set calls keep every write" '( for t in 1 2 3 4 5 6; do [ "$(cd "$gq" && bash "$RUN" get tasks.L$t.note)" = 1 ] || exit 1; done ) && [ ! -e "$ga/run.json.lock" ]'
+psetout="$scratch/parallel-set"; mkdir -p "$psetout"
+for t in 1 2 3 4 5 6; do (cd "$gq" && bash "$RUN" set "tasks.L$t.note" '"1"' >/dev/null 2>"$psetout/L$t.err"; echo $? > "$psetout/L$t.rc") & done; wait
+# each part apart, so a failure shows which went wrong: a write lost (with its exit code and error)
+# or the lock left behind
+pset_lost="$(for t in 1 2 3 4 5 6; do [ "$(cd "$gq" && bash "$RUN" get "tasks.L$t.note")" = 1 ] || echo "L$t rc $(cat "$psetout/L$t.rc") $(head -1 "$psetout/L$t.err")"; done)"
+pset_lock="$([ ! -e "$ga/run.json.lock" ] || echo "left: $ga/run.json.lock")"
+check "parallel idleflow-run.sh set calls keep every write and leave no lock" '[ -z "$pset_lost" ] && [ -z "$pset_lock" ]'
 obt="$(mktemp -d)"; ob1="$(printf '{}' | TMPDIR="$obt" IDLEFLOW_TEST_BASH_MAJOR=3 bash "$KILLG" 2>/dev/null)"; ob2="$(printf '{}' | TMPDIR="$obt" IDLEFLOW_TEST_BASH_MAJOR=3 bash "$KILLG" 2>/dev/null)"
 check "on a bash older than 4 the hooks say once a day that the guards are off" 'echo "$ob1" | has "\"systemMessage\":\"idleflow: its guards are off" && [ -z "$ob2" ]'
 mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tokens, window 2, m)\n' "$gq" > "$gq/.idleflow/context/evil.log"
