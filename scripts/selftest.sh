@@ -3518,6 +3518,9 @@ hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Pat
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"no file named"}}' "$gw2" "$GUARD"; hp7=$hpc
 hp '{"cwd":"%s","toolName":"Bash","toolInput":{"command":"ls","cmd":"pkill -f node"}}' "$gq" "$KILLG"; hp8=$hpc
 hp '{"cwd":"%s","toolName":"Edit","toolInput":{"file_path":".idleflow-run/result.md","target_file":".idleflow-run/marker"}}' "$gw2" "$GUARD"; hp9=$hpc
+hp '{"cwd":"/","workspacePaths":["/x","%s"],"toolCall":{"name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG" >/dev/null; hpd=$hpc
+hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Add File: a\\u0000b\\n*** Add File: .idleflow-run/marker"}}' "$gw2" "$GUARD"; hpe=$hpc
+check "a cd out of the run leaves the guard on where the harness names the workspace, and an impossible file name hides no other" '[ "$hpd$hpe" = 22 ]'
 check "a guard checks every name a tool may act on, an indented patch line, and a patch that names no file" '[ "$hp6$hp7$hp8$hp9" = 2222 ]'
 check "the ownership guard checks every file a Codex patch writes, and the patch's text is never read as a command" '[ "$hp3" = 2 ] && [ "$hp4" = 0 ] && [ "$hp5" = 0 ]'
 check "a payload that is no object, or has no tool call, is let through without an error" '[ "$(for x in "[]" "{}" "null" "x" "{\"tool_input\":[1]}" "{\"toolCall\":7}"; do for g in "$GUARD" "$KILLG" "$HERE/attribution-guard.sh"; do printf "%s" "$x" | bash "$g" 2>&1; printf "%s" "$?"; done; done)" = 000000000000000000 ]'

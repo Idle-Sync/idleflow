@@ -456,7 +456,10 @@ def cmd_guard():
     payload = read_payload()
     paths = payload_paths(payload) if payload else []
     for raw in paths:
-        guard_path(payload, raw)
+        try:
+            guard_path(payload, raw)
+        except (ValueError, OSError):  # a name no file can have; the call's other files are still checked
+            pass
     if payload and not paths and payload.get("tool_name") == "apply_patch" and find_map(payload["cwd"]) is not None:
         refuse(payload, "[idleflow] BLOCKED: the files this patch changes could not be read from it.\n")
     sys.exit(0)
@@ -1256,6 +1259,8 @@ def kill_check(payload, cmd):
     # guard does, and leaves every other session's commands alone. The session's project folder
     # counts as well as the shell's cwd, so a cd out of the run does not turn the guard off.
     places = [payload["cwd"], os.environ.get("CLAUDE_PROJECT_DIR") or os.environ.get("GROK_WORKSPACE_ROOT") or ""]
+    spaces = payload.get("workspacePaths")
+    places += [p for p in (spaces if isinstance(spaces, list) else []) + [payload.get("workspaceRoot")] if isinstance(p, str)]
     if all(not p or find_map(p) is None for p in places):
         return
     if is_implementer(payload):
