@@ -24,7 +24,7 @@ Everything goes in `launch/` of the command's run folder (`.idleflow/runs/<id>/l
 | `release-notes.md`, `changelog.md` | what merged since the last release, written for end users, and the entry for the repo's changelog |
 | `landing.md` | landing page copy: the hero (headline, one supporting line, the primary action) and one block per shipped feature |
 | `store-listing.md` | only for a mobile app: the store's title, subtitle, description, keywords and screenshot captions, within the store's limits |
-| `help.md` | end-user help and FAQ in the form of `templates/system/help.md`, when the project has none (in the folder `idleflow-run.sh path system` prints); the command copies it there on the human's yes |
+| `help.md` | end-user help and FAQ in the form of `templates/system/help.md`, only when `idleflow-run.sh system-docs wanted` prints a `help:` line; the command copies it to the folder `idleflow-run.sh path system` prints on the human's yes |
 | `plan.md` | where to post, in what order and when, what to answer in the first hours, and what to watch afterwards and how to tell it worked |
 | `licences.md` | every asset the kit uses that the project did not make, with its source and licence |
 

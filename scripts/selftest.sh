@@ -3327,12 +3327,12 @@ check "the doctor names the missing docs, the stale ones and the Must do items w
 check "a doc written or turned down is not proposed again" '[ "$(cd "$pn" && bash "$RUN" system-docs wanted | cut -d: -f1 | paste -sd , -)" = threat-model,help ]'
 ( cd "$pn" && sed -i.bak 's/^history_in: .*/history_in: repo/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak && git add -A && commit -q -m conv &&
   pid="$(bash "$RUN" new dec-a 2>/dev/null)" && echo "$pid" > .git/pid &&
-  printf '%s\n' '- Q1: which store? (default: sqlite)' > .idleflow/runs/active/plan.1.md &&
-  printf '%s\n' 'Q1: postgres' 'system: one owner of orders — context: a; options: b; chosen because: c; revisit when: d; supersedes: none' > .idleflow/runs/active/decisions.md &&
+  printf '%s\n' '- Q1: which store? (default: sqlite)' '- Q2: which port? (default: 80)' > .idleflow/runs/active/plan.1.md &&
+  printf '%s\n' 'Q1: postgres 16' 'Q1: postgres' 'Q2: default' 'B1: use the' 'second line' 'system: one owner of orders — context: a; options: b; chosen because: c; revisit when: d; supersedes: none' > .idleflow/runs/active/decisions.md &&
   bash "$RUN" decided "the tone" "plain" "why" "fancy — no" >/dev/null &&
   printf '## D-4: one owner of orders (2026-01-01, run %s)\n' "$pid" > idleflow-docs/system/decisions.md && git add -A idleflow-docs && commit -q -m docs && bash "$RUN" finish "done" ) >/dev/null 2>&1
 pid="$(cat "$pn/.git/pid" 2>/dev/null)"; pdl="$pn/.idleflow/decisions.md"
-check "a finished run's decisions join the project's log: the question with its answer, who decided, a lasting one's entry; committed as history_in says" 'has "^- [0-9-]* $pid (human): Q1: which store? — postgres$" "$pdl" && has "^- [0-9-]* $pid (human): one owner of orders -> idleflow-docs/system/decisions.md D-4$" "$pdl" && has "^- [0-9-]* $pid (idleflow): the tone: plain$" "$pdl" && [ "$(grep -c "^- " "$pdl")" = 3 ] && git -C "$pn" ls-files --error-unmatch .idleflow/decisions.md >/dev/null 2>&1 && [ -z "$(git -C "$pn" status --porcelain --untracked-files=no)" ]'
+check "a finished run's decisions join the project's log: the question with its answer, who decided, a lasting one's entry; committed as history_in says" 'has "^- [0-9-]* $pid (human): Q1: which store? — postgres$" "$pdl" && has "^- [0-9-]* $pid (human): Q2: which port? — 80$" "$pdl" && has "^- [0-9-]* $pid (plan): one owner of orders -> idleflow-docs/system/decisions.md D-4$" "$pdl" && has "^- [0-9-]* $pid (idleflow): the tone: plain$" "$pdl" && [ "$(grep -c "^- " "$pdl")" = 6 ] && git -C "$pn" ls-files --error-unmatch .idleflow/decisions.md >/dev/null 2>&1 && [ -z "$(git -C "$pn" status --porcelain --untracked-files=no)" ]'
 
 echo "--- scanners: spacing, framework and data colours, generated files, the display face, img sized by a stylesheet"
 sq="$(mktemp -d)"; sq="$(cd "$sq" && pwd)"

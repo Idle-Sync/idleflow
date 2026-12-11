@@ -2149,7 +2149,7 @@ history_local() { purpose_local || [ "$(conventions_value history_in)" != repo ]
 history_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 # the pathspec that leaves the history out of "is the checkout clean" checks: in repo mode it is a
 # tracked file idleflow changes between the commits that record it
-HISTORY_OUT=':(top,exclude).idleflow/idleflow-work-history.md'
+HISTORY_OUT=(':(top,exclude).idleflow/idleflow-work-history.md' ':(top,exclude).idleflow/decisions.md')
 history_ready() {
   local f x; f="$(history_file)"; x="$(exclude_file)"
   mkdir -p "$IDLE"
@@ -2172,7 +2172,9 @@ history_commit() { # history_commit <run id>
   for hf in .idleflow/idleflow-work-history.md .idleflow/decisions.md; do
     [ -f "$REPO/$hf" ] || continue
     if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
-      echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2; return 1
+      echo "work history: history_in is repo, but $hf is ignored ($("${G[@]}" check-ignore -v --no-index -- "$hf" | cut -f1)); remove that rule so it can be committed" >&2
+      [ "$hf" = .idleflow/decisions.md ] || return 1
+      continue
     fi
     hfs+=("$hf")
   done
@@ -2182,35 +2184,51 @@ history_commit() { # history_commit <run id>
   fi
 }
 # Every decision of every run, one line each, kept after the run's folder is gone (.idleflow/decisions.md,
-# committed or not as history_in says): the day, the run, who decided and what. An answer to a plan's
-# question carries the question; a lasting decision names its entry in the project docs' decisions.md.
-# A run parked and taken up again never logs a line twice.
+# committed or not as history_in says): the day, the run, who decided and what (`plan` for the plan's own
+# record, which names no one). An answer to a plan's question carries the question; a lasting decision
+# names its entry in the project docs' decisions.md. The run's file is only added to, so the count of its
+# lines already logged is what keeps a run parked and taken up again from logging one twice.
 decisions_log() { # decisions_log <run id>
-  local src="$RUNS/$1/decisions.md" log="$IDLE/decisions.md" day line who text q d key
+  local src="$RUNS/$1/decisions.md" mark="$RUNS/$1/decisions.logged" log="$IDLE/decisions.md"
+  local day line who text q def d i n=0 seen
   [ -s "$src" ] || return 0
+  seen="$(cat "$mark" 2>/dev/null || true)"; case "$seen" in ""|*[!0-9]*) seen=0;; esac
   day="$(date +%F)"
-  [ -f "$log" ] || printf '%s\n\n%s\n\n' "# Decisions" "Every decision of every run, oldest first. Written by idleflow as runs end; lines are only added." > "$log" || return 1
+  if [ ! -f "$log" ]; then printf '%s\n\n%s\n\n' "# Decisions" "Every decision of every run, oldest first. Written by idleflow as runs end; lines are only added." > "$log" || return 1; fi
   while IFS= read -r line || [ -n "$line" ]; do
-    # the reason and skipped lines under a decision taken for an absent human stay with the run
-    case "$line" in ""|"#"*|"  "*) continue;; esac
+    n=$((n + 1)); [ "$n" -gt "$seen" ] || continue
+    # what follows a decision's own line (its reason, the rest of a pasted answer) stays with the run
+    case "$line" in " "*|"#"*) continue;; *": "*) ;; *) continue;; esac
     who=human; text="$line"
     case "$text" in
       "- $DECIDED_TAG "*) who=idleflow; text="${text#"- $DECIDED_TAG "}";;
       "- "*) text="${text#- }";;
     esac
-    if [[ "$text" =~ ^Q[0-9]+: ]]; then
-      q="${text%%:*}"
-      q="$({ cat "$RUNS/$1"/plan.[0-9]*.md "$RUNS/$1/plan.md" 2>/dev/null || true; } | tr -d '\r' | Q="- $q: " awk 'index($0, ENVIRON["Q"]) == 1 && !s { s = substr($0, length(ENVIRON["Q"]) + 1); sub(/ \(default: .*/, "", s); print s }')"
-      [ -z "$q" ] || text="${text%%:*}: $q —${text#*:}"
-    fi
-    if [[ "$text" == "system: "* ]]; then
-      text="${text#system: }"; text="${text%% — context: *}"
-      d="$({ cat "$REPO/$(system_rel)/decisions.md" 2>/dev/null || true; } | T="$text" R=", run $1)" awk '/^## D-[0-9]+: / && index($0, ENVIRON["T"]) && index($0, ENVIRON["R"]) { sub(/:$/, "", $2); print $2 }' | head -1)"
+    if [[ "$text" =~ ^Q[0-9]+:\  ]]; then
+      q=""
+      # the question as first asked: the oldest kept plan that has it
+      i=1
+      while [ -z "$q" ]; do
+        d="$RUNS/$1/plan.$i.md"; [ -f "$d" ] || d="$RUNS/$1/plan.md"
+        [ -f "$d" ] || break
+        q="$(tr -d '\r' < "$d" | Q="- ${text%%:*}: " awk 'index($0, ENVIRON["Q"]) == 1 && !s { s = substr($0, length(ENVIRON["Q"]) + 1); print s }')"
+        [ "$d" != "$RUNS/$1/plan.md" ] || break
+        i=$((i + 1))
+      done
+      if [ -n "$q" ]; then
+        def=""; case "$q" in *" (default: "*")") def="${q##* (default: }"; def="${def%)}"; q="${q% (default: *}";; esac
+        case "${text#*: }" in default|"default (human not present)") [ -z "$def" ] || text="${text%%:*}: $def";; esac
+        text="${text%%:*}: $q — ${text#*: }"
+      fi
+    elif [[ "$text" =~ ^S[0-9]+:\  ]]; then who=plan
+    elif [[ "$text" == "system: "* ]]; then
+      who=plan; text="${text#system: }"; text="${text%% — context: *}"
+      d="$({ cat "$REPO/$(system_rel)/decisions.md" 2>/dev/null || true; } | T="$text" R=", run $1)" awk '/^## D-[0-9]+: / && index($0, ENVIRON["T"]) && index($0, ENVIRON["R"]) && !s { s = $2; sub(/:$/, "", s); print s }')"
       [ -z "$d" ] || text="$text -> $(system_rel)/decisions.md $d"
     fi
-    key=" $1 ($who): $text"
-    grep -qF -- "$key" "$log" || printf -- '- %s%s\n' "$day" "$key" >> "$log"
+    printf -- '- %s %s (%s): %s\n' "$day" "$1" "$who" "$text" >> "$log"
   done < <(tr -d '\r' < "$src")
+  echo "$n" > "$mark"
 }
 # a line of the run's section is replaced (its key matched at the start), or added at the section's end;
 # the section is added when missing
@@ -3276,7 +3294,7 @@ JSON
     [ "$(run_learning)" != shadow ] || { echo "blitz: run $id is under learning: shadow, where the human builds each task of a plan: run bash \"$0\" modes again, which records care normal, and go on as the full command" >&2; exit 1; }
     care_below "$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)" normal || { echo "blitz: run $id is not a light run: its care is not below normal (idleflow-run.sh modes --care blitz first)" >&2; exit 1; }
     if [ "$("${G[@]}" symbolic-ref --short -q HEAD || true)" = "$br" ]; then echo "$br"; exit 0; fi
-    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
+    [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ] || { echo "blitz: the checkout has uncommitted changes to tracked files; commit or stash them first" >&2; exit 1; }
     blitz_base="$("${G[@]}" rev-parse HEAD)"
     "${G[@]}" switch -q -c "$br" >&2 || { echo "blitz: could not create the branch $br" >&2; exit 1; }
     idleflow_rt set "$ACTIVE/run.json" blitz_base "\"$blitz_base\""
@@ -5170,7 +5188,7 @@ Task: $tid")
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
         if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
         if [ "$gb" = "$head" ]; then
-          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "$HISTORY_OUT")" ]; then
+          if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
           fi
           dir="$REPO"

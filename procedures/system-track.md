@@ -10,7 +10,7 @@ Read by `/idleflow:init` and `/idleflow:setup` once `track:` is written, and by 
 - `design.md` gets one section per subsystem the code already has, none on a new project: each later run adds the section of what it builds.
 - When `design.md` there still has the old system-track headings (`## Thesis`) and no `architecture.md` exists, run `bash "$RUN" system-docs split` first: it moves that file to `architecture.md`, whose sections it covers, and starts `design.md` from the template.
 
-**Docs only some projects need.** `bash "$RUN" system-docs wanted` prints `<doc>: <what shows it>` for each the code calls for and the project lacks. Ask once, `multiSelect: true`, one option per line: label = what the doc is, description = what it holds and what shows it. Write each chosen one; for every other, append `- declined: project-docs -> <doc> (<date>)` to `.idleflow/suggestions.md`, which keeps it off until the human asks for it. No human present: write none and decline none.
+**Docs only some projects need.** `bash "$RUN" system-docs wanted` prints `<doc>: <what shows it>` for each the code calls for and the project lacks. Ask once, `multiSelect: true`, one option per line: label = what the doc is, description = what it holds and what shows it (a single line: **Write it** / **Leave it out**). Write each chosen one; for every other, append `- declined: project-docs -> <doc> (<date>)` to `.idleflow/suggestions.md`, which keeps it off until the human asks for it. No human present: write none and decline none.
 
 For each doc:
 - Fill first what the code (`context.md`), `brainstorm.md` and `prd.md` already answer; cite nothing you did not read.
