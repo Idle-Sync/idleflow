@@ -3452,6 +3452,7 @@ for n in 1 2 3 4; do
   echo "export const s$n = $n" > "$st/src/shared/s$n.ts"
 done
 printf "import { s1 } from '../shared/s1.js'\nimport './style.css'\n" >> "$st/src/billing/b1.ts"
+echo '{"dependencies": {"react": "1"}}' > "$st/package.json"
 printf "import { b1 } from '@/billing/b1'\nimport React from 'react'\n" >> "$st/src/users/u1.ts"
 printf "import '../src/users/u1'\n" > "$st/tests/a.test.ts"
 sto="$(sts)"
@@ -3474,8 +3475,81 @@ stc() { git -C "$st" add -A && git -C "$st" -c user.name=t -c user.email=t@t com
 stc one
 for n in $(seq 1 50); do echo "# $n" >> "$st/src/pk/alpha/a3.py"; echo "# $n" >> "$st/src/pk/alpha/a4.py"; echo "# $n" >> "$st/src/pk/main.py"; stc "$n"; done
 sto="$(sts)"; check "structure counts a commit to one module and the file that wires it as staying in one" 'echo "$sto" | has -E "^ok structure-locality: 10[.]0 of 10: (98|100)% of the last 5[01] commits"'
+git -C "$st" mv src/pk/alpha src/pk/gamma; stc moved
+sto="$(sts)"; check "structure leaves out the commits made before a folder was renamed" 'echo "$sto" | has "^skip structure-locality: not measured: only "'
 awk 'BEGIN { for (i = 0; i < 900; i++) print "x = " i }' > "$st/src/pk/beta/utils.py"
-sto="$(sts)"; check "structure names long files and names that say nothing" 'echo "$sto" | has -F "structure-file-size: " && echo "$sto" | has -F "src/pk/beta/utils.py: 901" && echo "$sto" | has -F "1 file under a name that says nothing (src/pk/beta/utils.py)"'
+sto="$(sts)"; check "structure names long files and names that say nothing" 'echo "$sto" | has -F "structure-file-size: " && echo "$sto" | has -F "src/pk/beta/utils.py: 900" && echo "$sto" | has -F "1 file under a name that says nothing (src/pk/beta/utils.py)"'
+# 36 files whose one small circle runs through a workspace package and an index file
+st="$(mktemp -d)"; git -C "$st" init -q
+for m in one two three four; do mkdir -p "$st/packages/$m/src"; echo "{\"name\": \"@o/$m\"}" > "$st/packages/$m/package.json"; done
+mkdir -p "$st/packages/one/src/a" "$st/packages/one/src/b" "$st/packages/two/src/c"
+for n in $(seq 1 10); do echo "export const x = $n" > "$st/packages/three/src/t$n.ts"; echo "export const x = $n" > "$st/packages/four/src/f$n.ts"; echo "export const x = $n" > "$st/packages/two/src/c/c$n.ts"; done
+echo "export const a = 1" > "$st/packages/one/src/a/z.ts"; echo "export const a = 1" > "$st/packages/one/src/b/z.ts"
+printf "import { t } from '@o/three/t1'\nimport { b } from '../b'\n" > "$st/packages/one/src/a/index.ts"
+printf "import { a } from '../a'\n" > "$st/packages/one/src/b/index.ts"
+sto="$(sts)"; check "structure follows a workspace package and an index file, and a circle alone keeps a repo from healthy" 'echo "$sto" | has -F "warn structure-cycles: 7.6 of 10: 2 modules import each other in a circle (packages/one/src/a, packages/one/src/b), 12% of the files" && echo "$sto" | has -F "ok structure-coupling: 10.0 of 10: a file depends on 3% of the others" && echo "$sto" | has "^warn structure: watch (9[.].*; a circle between modules keeps it from healthy)$"'
+for n in $(seq 1 9); do echo "import './t$((n + 1))'" > "$st/packages/three/src/t$n.ts"; echo "import './f$((n + 1))'" > "$st/packages/four/src/f$n.ts"; echo "import './c$((n + 1))'" > "$st/packages/two/src/c/c$n.ts"; done
+echo "import '@o/two/c/c1'" > "$st/packages/three/src/t10.ts"; echo "import '@o/three/t1'" > "$st/packages/four/src/f10.ts"
+sto="$(sts)"; check "structure's coupling falls as more of the code can be reached" 'echo "$sto" | has -E "^(warn|fail) structure-coupling: [0-7][.][0-9] of 10"'
+for n in $(seq 1 10); do echo "<script>import x from './y'</script>" > "$st/packages/four/src/v$n.vue"; done
+sto="$(sts)"; check "structure gives no circles where much of the code imports in a form it does not read" 'echo "$sto" | has "^skip structure-cycles: not measured: much of the code is in Vue" && echo "$sto" | has "^skip structure: too little could be measured"'
+cat > "$scratch/structure-test.py" <<'PYEOF'
+import os, sys, tempfile, time
+sys.path.insert(0, sys.argv[1])
+import structure as S
+
+def same(what, got, want):
+    if got != want:
+        print("%s: got %r, not %r" % (what, got, want))
+
+for text, want in [
+        ("import a from './x'", ["./x"]), ("import { a, type B } from './x'", ["./x"]), ("import './x'", ["./x"]),
+        ("import d, { type B } from './x'", ["./x"]), ("import type from './x'", ["./x"]), ("import * as a from './x'", ["./x"]),
+        ("export * from './x'", ["./x"]), ("export type T = number\nexport * from './x'", ["./x"]),
+        ("const a = require('./x')", ["./x"]), ("const a = await import('./x')", ["./x"]), ("import('./x').then(f)", ["./x"]),
+        ("import a = require('./x')", ["./x"]), ("g('pages/*'); const a = require('./x') /** doc */", ["./x"]),
+        ("import type { A } from './x'", []), ("import { type A } from './x'", []), ("export type { A } from './x'", []),
+        ("type A = import('./x').A", []), ("let s = \"import a from './x'\"", []), ("let a = 1 // import './x'", []),
+        ("/* import './x' */", []), ("o.require('./x')", [])]:
+    same(text, S.js_names(text), want)
+
+start = time.time()
+for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000):
+    S.js_names(text)
+if time.time() - start > 60:
+    print("crafted source took %d seconds to read" % (time.time() - start))
+
+def python(files, path):
+    known = S.Python(files)
+    return known.imports(path, files[path])
+
+pk = {"pk/__init__.py": "", "pk/logging.py": "", "pk/core.py": "import logging", "tools/a.py": "import logging"}
+same("the standard library", python(pk, "tools/a.py") + python(pk, "pk/core.py") + python({"logging.py": "", "a/b.py": "import logging"}, "a/b.py"), [])
+two = {"%s/app/%s" % (d, f): "from app.b import x" for d in ("s/one", "s/two") for f in ("__init__.py", "a.py", "b.py")}
+same("two packages of one name", python(two, "s/one/app/a.py"), ["s/one/app/b.py"])
+same("a folder that is no package", python({"api/pk/a/m.py": "from pk.b.n import x", "api/pk/b/n.py": ""}, "api/pk/a/m.py"), ["api/pk/b/n.py"])
+same("one of the repo's that is not there", python({"app/a.py": "from app.gone import x"}, "app/a.py"), [None])
+same("Python that cannot be read", S.Python({"a.py"}).imports("a.py", "print 'x'"), None)
+
+loose = S.module_map(["setup.py"] + ["pk/%s/m%d.py" % (d, n) for d in "ab" for n in range(9)])
+same("a package that is most of the repo", {loose["pk/a/m1.py"], loose["pk/b/m1.py"], loose["setup.py"]}, {"pk/a", "pk/b", "setup.py"})
+
+at = tempfile.mkdtemp()
+with open(os.path.join(at, "package.json"), "w") as f:
+    f.write("[" * 200000)
+same("a package.json nested too deep", S.js_packages(at, ["package.json"]), ({}, set()))
+try:
+    os.symlink(os.path.join(at, "package.json"), os.path.join(at, "link.js"))
+except (OSError, NotImplementedError):
+    pass  # Windows, without the right to make one
+else:
+    same("a link", S.read(at, "link.js"), None)
+same("a long file", S.read(at, "package.json") is not None and S.score_size({"a.py": "x\n" * 500})[0], 10.0)
+same("a path too deep, or left out", [S.counted("a/" * 200 + "x.py"), S.counted("vendor/x.py"), S.counted("src/x.py")], [False, False, True])
+same("a name that is no name", "\n" in S.clean("a\nok structure: healthy"), False)
+PYEOF
+sto="$("${_IDLEFLOW_PY:-python3}" -I -B "$(native "$scratch/structure-test.py")" "$(native "$HERE")" 2>&1)"
+check "structure follows only what is imported at run time, reads crafted files in time, and guesses nothing" '[ -z "$sto" ] || { echo "$sto" >&2; false; }'
 stb="$(mktemp -d)"; git -C "$stb" init -q; sto="$(cd "$stb" && bash "$RUN" structure)"
 check "structure judges no repo too small to judge, and writes nothing" 'echo "$sto" | has "^skip structure: 0 files of code" && [ -z "$(git -C "$stb" status --porcelain)" ]'
 
