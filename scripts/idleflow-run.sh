@@ -6022,11 +6022,12 @@ Task: $tid")
       echo "contract: built in"
     fi
     # the agent's tier: a project's MODEL_<AGENT>, else the model its definition names, as a tier;
+    # (a package for a harness with other model names keeps ours in a comment above it);
     # either way the model printed is the one that tier is on this harness for this account
     m="MODEL_$(agent_key "$a")"
     if [ -n "${!m:-}" ]; then tier="$(models_rt tier "${!m}")" || exit 1; from="$m"
     else
-      own="$(sed -n 's/^model: *//p' "$HERE/../agents/$a.md" | head -1 | tr -d '\r')"
+      own="$(sed -nE 's/^(# tier|model): *//p' "$HERE/../agents/$a.md" | head -1 | tr -d '\r')"
       tier="$(models_rt tier "$own")" || exit 1; from="its definition"
     fi
     model="$(model_for "$tier")" || exit 1

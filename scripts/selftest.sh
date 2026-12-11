@@ -3416,7 +3416,7 @@ check "a move whose commit is refused leaves both files as they were" '! (cd "$a
 amk; cp "$am/CLAUDE.md" "$am/AGENTS.md"; git -C "$am" add -A; check "a block in both files is reported, and neither is changed" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn claude-md: AGENTS.md and CLAUDE.md both hold" && [ "$(cd "$am" && bash "$RUN" agents-md move)" = "agents-md: CLAUDE.md has no block to move" ]'
 amk; ( cd "$am" && mv CLAUDE.md AGENTS.md && git add -A && commit -m noimport ); check "the doctor misses the import that Claude Code reads AGENTS.md through" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn docs: missing: .*the line @AGENTS.md in CLAUDE.md"'
 
-echo "--- other harnesses: the Codex package is built from this source"
+echo "--- other harnesses: each package is built from this source"
 cxd="$scratch/codex"; cxp="$cxd/plugins/idleflow"; cxpy="${_IDLEFLOW_PY:-python3}"
 "$cxpy" "$HERE/port.py" codex "$cxd" > "$scratch/port.out" 2>&1; cxc=$?
 check "every command and skill is a Codex skill, and every agent a file Codex reads" '[ "$cxc" = 0 ] && [ "$(find "$cxp/skills" -name SKILL.md | wc -l)" -eq "$(find "$HERE/../commands" "$HERE/../skills" -name "*.md" -not -path "*/reference/*" | wc -l)" ] && [ "$(find "$cxp/codex-agents" -name "*.toml" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ]'
@@ -3429,6 +3429,18 @@ mkdir -p "$scratch/cxrepo" && git -C "$scratch/cxrepo" init -q
 check "idleflow knows the harness its package was built for, and IDLEFLOW_HARNESS overrides it" '[ "$(tr "\n" " " < "$scratch/pharness.out")" = "harness: codex harness: claude harness: grok " ]'
 cx1="$("$cxpy" "$HERE/port.py" codex "$cxd" 2>&1)"; cx2="$("$cxpy" "$HERE/port.py" codex "$HERE/codex-package" 2>&1)"
 check "a package never overwrites a folder, nor lands in idleflow's own" 'echo "$cx1" | has -F "is already there" && echo "$cx2" | has -F "outside idleflow" && [ ! -e "$HERE/codex-package" ]'
+for ph in grok antigravity; do
+  pk="$scratch/pk-$ph"; "$cxpy" "$HERE/port.py" "$ph" "$pk" > "$scratch/port.out" 2>&1; pc=$?
+  check "$ph: every command is a skill, every agent is there, and no prompt names what only another tool has" '[ "$pc" = 0 ] && [ "$(find "$pk/skills" -name SKILL.md | wc -l)" -eq "$(find "$cxp/skills" -name SKILL.md | wc -l)" ] && [ "$(find "$pk/agents" -name "*.md" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ] && ! grep -rqE "CLAUDE_PLUGIN_ROOT|codex-agents" "$pk/skills" "$pk/procedures" "$pk/agents"'
+  check "$ph: a command the human alone starts says so" '[ "$(grep -l "^Only the human starts this" "$pk"/skills/*/SKILL.md | wc -l)" -eq "$(find "$cxp/skills" -name openai.yaml | wc -l)" ]'
+  ( cd "$scratch/cxrepo" && bash "$pk/scripts/idleflow-run.sh" agent planner; bash "$pk/scripts/idleflow-run.sh" models ) > "$scratch/port.out" 2>/dev/null
+  check "$ph: idleflow runs from its package, knows the harness, and finds an agent and its tier" 'has -F "(tier planner, from its definition)" "$scratch/port.out" && has -xF "harness: $ph" "$scratch/port.out"'
+done
+check "Grok Build's hooks find the guards in its own variable" '[ "$(grep -c "GROK_PLUGIN_ROOT}/scripts/.*-guard.sh" "$scratch/pk-grok/hooks/hooks.json")" = 3 ] && ! has -F modules "$scratch/pk-grok/hooks/hooks.json"'
+check "Antigravity's agents name its own models and tools" '! grep -hE "^(model|tools):" "$scratch"/pk-antigravity/agents/*.md | grep -vE "^model: (pro|flash)$|^tools: \[(\"(edit_file|manage_task|read_file|run_command|search_web|write_file)\"(, )?)+\]$" | has .'
+# each guard as Antigravity starts it: in the plugin's folder, by its own hooks file's command
+pg="$(cd "$scratch/pk-antigravity" && "$cxpy" -c 'import json; [print(h["command"]) for g in json.load(open("hooks.json"))["idleflow"]["PreToolUse"] for h in g["hooks"]]' | tr -d '\r' | while IFS= read -r c; do printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":"/"}' | bash -c "$c"; echo "$?"; done | tr -d '\r' | tr '\n' ' ')"
+check "Antigravity's hooks file starts each guard, and a call nothing refuses is answered" '[ "$pg" = "{\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 " ]'
 
 echo "--- the code map: where a name is defined, who calls it, what it uses"
 cm="$(mktemp -d)"; cmh="$(mktemp -d)"
@@ -3549,7 +3561,10 @@ hp '{"hookEventName":"PreToolUse","cwd":"%s","toolName":"Bash","toolInput":{"com
 check "a guard reads Grok Build's payload" '[ "$hp1" = 2 ] && [ "$hp2" = 0 ]'
 hpo="$(hp '{"cwd":"/","workspacePaths":["/"],"toolCall":{"id":"1","name":"run_command","args":{"CommandLine":"cd %s && pkill -f node"}}}' "$gq" "$KILLG")"
 hpa="$(hp '{"workspacePaths":["%s"],"toolCall":{"id":"1","name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG")"
-check "a guard reads Antigravity's payload, and refuses in the form it reads" 'echo "$hpa" | has -F "\"decision\": \"deny\"" && [ -z "$hpo" ]'
+hp '{"workspacePaths":["%s"],"toolCall":{"name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG" >/dev/null; hpx=$hpc
+hpw="$(hp '{"cwd":"%s","toolCall":{"name":"edit_file","args":{"Path":".idleflow-run/marker"}}}' "$gw2" "$GUARD")"
+check "Antigravity's refusal is a decision with exit 0, since it ignores a hook that exits otherwise, and it covers the file an edit names" '[ "$hpx" = 0 ] && echo "$hpw" | has -F "\"decision\": \"deny\""'
+check "a guard reads Antigravity's payload, and refuses in the form it reads" 'echo "$hpa" | has -F "\"decision\": \"deny\"" && echo "$hpo" | has -F "\"decision\": \"allow\""'
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: ../../../../zz\\n*** Add File: .idleflow-run/marker\\n+x\\n*** End Patch"}}' "$gw2" "$GUARD"; hp3=$hpc
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: .idleflow-run/result.md\\n@@\\n-a\\n+pkill -f node\\n*** End Patch"}}' "$gw2" "$GUARD"; hp4=$hpc
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: result.md\\n@@\\n+pkill -f node\\n*** End Patch"}}' "$gq" "$KILLG"; hp5=$hpc
@@ -3557,9 +3572,9 @@ hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Pat
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"no file named"}}' "$gw2" "$GUARD"; hp7=$hpc
 hp '{"cwd":"%s","toolName":"Bash","toolInput":{"command":"ls","cmd":"pkill -f node"}}' "$gq" "$KILLG"; hp8=$hpc
 hp '{"cwd":"%s","toolName":"Edit","toolInput":{"file_path":".idleflow-run/result.md","target_file":".idleflow-run/marker"}}' "$gw2" "$GUARD"; hp9=$hpc
-hp '{"cwd":"/","workspacePaths":["/x","%s"],"toolCall":{"name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG" >/dev/null; hpd=$hpc
+hpd="$(hp '{"cwd":"/","workspacePaths":["/x","%s"],"toolCall":{"name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG")"
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Add File: a\\u0000b\\n*** Add File: .idleflow-run/marker"}}' "$gw2" "$GUARD"; hpe=$hpc
-check "a cd out of the run leaves the guard on where the harness names the workspace, and an impossible file name hides no other" '[ "$hpd$hpe" = 22 ]'
+check "a cd out of the run leaves the guard on where the harness names the workspace, and an impossible file name hides no other" 'echo "$hpd" | has -F "\"decision\": \"deny\"" && [ "$hpe" = 2 ]'
 check "a guard checks every name a tool may act on, an indented patch line, and a patch that names no file" '[ "$hp6$hp7$hp8$hp9" = 2222 ]'
 check "the ownership guard checks every file a Codex patch writes, and the patch's text is never read as a command" '[ "$hp3" = 2 ] && [ "$hp4" = 0 ] && [ "$hp5" = 0 ]'
 check "a payload that is no object, or has no tool call, is let through without an error" '[ "$(for x in "[]" "{}" "null" "x" "{\"tool_input\":[1]}" "{\"toolCall\":7}"; do for g in "$GUARD" "$KILLG" "$HERE/attribution-guard.sh"; do printf "%s" "$x" | bash "$g" 2>&1; printf "%s" "$?"; done; done)" = 000000000000000000 ]'
