@@ -3259,6 +3259,25 @@ check "budget-check lists a budget the benchmark does not measure yet without fa
 check "bench is a repo command, approved like the gate" 'case " $(sed -n "s/^REPO_COMMANDS=\"\(.*\)\"$/\1/p" "$RUN") " in *" bench "*) true;; *) false;; esac'
 (cd "$sy" && bash "$RUN" finish "done" >/dev/null 2>&1)
 
+echo "--- project docs: an architecture and a design for every project"
+pdt="$HERE/../templates/system"
+check "the architecture template is the map and the design template a section per subsystem with its data model" '( for h in "What it is" "Parts" "Boundaries" "Where it runs" "Stack" "Rules every part follows" "Data ownership" "In two years"; do grep -qx "## $h" "$pdt/architecture.md" || exit 1; done ) && ( for f in flows contracts rules failures limits "data model" "checked against"; do grep -q "^$f: " "$pdt/design.md" || exit 1; done )'
+check "every project's planner, explorer, doc-keeper and retro get the folder, and the planner asks before a plan changes a boundary, a data owner or the stack" '[ "$(grep -l "path system\` prints exists" "$HERE"/../procedures/feature-1-explore.md "$HERE"/../procedures/feature-3-plan.md "$HERE"/../procedures/feature-9-retro.md | wc -l | tr -d " ")" = 3 ] && grep -q "change a boundary, the part that owns some data, or the stack puts that change under \"Open questions for the human\"" "$HERE/../procedures/planner-system.md"'
+pd="$SUITE_ROOT-tmp/project docs repo"; mkdir -p "$pd" && (
+  cd "$pd" && git init -q && mkdir -p .idleflow idleflow-docs/system && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md &&
+  printf '%s\n' '# Acme' '## Must do (v1)' '- a' '## Two-year shape' 'x' '## API design' 'y' '## Rapid capability' 'z' > idleflow-docs/prd.md &&
+  printf '%s\n' '# Acme — system design' '' '## Thesis' 't' '## Seams' 's' > idleflow-docs/system/design.md &&
+  git add -A && commit -q -m base
+)
+pdd="$(cd "$pd" && bash "$RUN" doctor 2>/dev/null; true)"
+check "the doctor names the prd.md sections on how the system is built, and an old system design to split" 'echo "$pdd" | has -F "warn prd-tech: idleflow-docs/prd.md still has sections on how the system is built: Two-year shape; API design |" && echo "$pdd" | has "^warn system-docs: .* | fix: idleflow-run.sh system-docs split$"'
+pds="$(cd "$pd" && bash "$RUN" system-docs split)"; pds2="$(cd "$pd" && bash "$RUN" system-docs split)"
+check "system-docs split moves the old design to architecture.md once, starts design.md from the template and commits the two alone" 'echo "$pds" | has "design.md -> idleflow-docs/system/architecture.md" && has -x "# Acme — architecture" "$pd/idleflow-docs/system/architecture.md" && has -x "## Seams" "$pd/idleflow-docs/system/architecture.md" && has -x "# Acme — system design" "$pd/idleflow-docs/system/design.md" && has "^data model: " "$pd/idleflow-docs/system/design.md" && [ "$(git -C "$pd" log -1 --name-only --format= | sort | tr "\n" " ")" = "idleflow-docs/system/architecture.md idleflow-docs/system/design.md " ] && echo "$pds2" | has "nothing to split"'
+( cd "$pd" && printf '%s\n' '# Acme — system design' '## Thesis' > idleflow-docs/system/design.md && git add -A && commit -q -m again )
+check "system-docs split refuses when an architecture.md is there already" '! (cd "$pd" && bash "$RUN" system-docs split 2>/dev/null) && [ -f "$pd/idleflow-docs/system/design.md" ]'
+( cd "$pd" && sed -i.bak 's#^system_dir: unset$#system_dir: docs/architecture#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak )
+check "system_dir puts the project docs where a team publishes its own" '[ "$(cd "$pd" && bash "$RUN" path --relative system)" = docs/architecture ]'
+
 echo "--- scanners: spacing, framework and data colours, generated files, the display face, img sized by a stylesheet"
 sq="$(mktemp -d)"; sq="$(cd "$sq" && pwd)"
 ( cd "$sq" && git init -q && mkdir -p app \

@@ -8,7 +8,7 @@ Spawn `idleflow:planner` with:
 - `Scope history: <its lines>` when `bash "$RUN" scope history 10` prints any line (this first call only);
 - whether R3 and R4 ran (when they did not, a plan that adds a dependency anyway lists it under "Open questions");
 - when `docs: yes`, the paths of `prd.md`, `progress.md`, `index.md` and `templates/prd.md`, with `prd.md` marked `template` when it is missing or its first line is still the template's `# <Project name> — product requirements`, else `written` (checked at this first call whatever `greenfield` says; the same value goes to every later planner call in the run).
-- when `track: system`, `System: <the folder bash "$RUN" path system prints>` (every later planner call gets it too).
+- `System: <the folder bash "$RUN" path system prints>` when the folder `bash "$RUN" path system` prints exists (every later planner call gets it too).
 
 Every later planner call (a revision, a one-task revision) gets the issue path too, and comes right after `bash "$RUN" keep plan.md`. Wait.
 

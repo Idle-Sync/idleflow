@@ -86,7 +86,7 @@ Run **R3**, **R4** and **R5** from `procedures/repo-setup.md` with `greenfield` 
 
 Spawn `idleflow:planner` in **PRD mode** with: `brainstorm.md`, the market research (`bash "$RUN" path market-research`), `.idleflow/conventions.md`, `${CLAUDE_PLUGIN_ROOT}/templates/prd.md`, and the output path `bash "$RUN" path prd` prints. Wait.
 
-Paste only the PRD's "Must do (v1)" and "Two-year shape" sections and `progress.md`'s "Milestones" section. Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
+Paste only the PRD's "Must do (v1)" section and `progress.md`'s "Milestones" section. Ask: **Approve** / **Change something** (free text; send it back to the planner once with the change) / **Approve with notes** (append the notes under "Open questions"). Loop on "Change something" at most twice, then ask the human to edit `prd.md` by hand and say when done.
 
 **Milestone scope.** Once the PRD is approved, the milestones' boxes are agreed: for each `### M<n>:` heading in `progress.md` "Milestones", run `bash "$RUN" scope milestone "M<n>:" --freeze`. Later runs count each milestone's boxes against it.
 
@@ -98,7 +98,7 @@ Paste only the PRD's "Must do (v1)" and "Two-year shape" sections and `progress.
 
 Write the answer into the `care:` line of `.idleflow/conventions.md` (moving up later is `/idleflow:feature promote <mode>`; moving down, a change of that line). With no human present, take `mvp`.
 
-**System track.** Under `track: system`, read `${CLAUDE_PLUGIN_ROOT}/procedures/system-track.md` and follow it now: the six docs at the depth this care sets, the licence, the docs and agent-experience proposals (its CI pieces were asked in step 4's R3).
+**Project docs.** Read `${CLAUDE_PLUGIN_ROOT}/procedures/system-track.md` and follow it now: the architecture, design and decision docs at the depth this care sets, with the answer to what should still be true in two years in `architecture.md`; under `track: system` also its other docs, the licence, the docs and agent-experience proposals (its CI pieces were asked in step 4's R3).
 
 ## 5b. Design system (frontier tier), for a project people look at
 
@@ -110,7 +110,7 @@ Only when the brainstorm says the project has screens people see: a website or w
 ## 6. Scaffold the docs and rules
 
 1. Run **R2** steps 1 and 2 (`progress.md`, `index.md`, the vocabulary file, `TEMPLATE.md` in the sessions folder, `CLAUDE.md`). Fill `co_author_claude:` and `releases:` in `CLAUDE.md` from step 3. Then `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md` **Write** step 4 (`/init` as a second opinion). Leave the generated "Commands" block empty; the first feature run fills it with `bash "$RUN" docs`.
-2. `index.md`: list only what exists now (`idleflow-docs/` with `prd.md`, `progress.md`, the vocabulary file, the market research, the research folder, the sessions folder and the design system file when step 5b wrote it, and the system docs folder under `track: system`; `.idleflow/` with the conventions and the lessons file; `CLAUDE.md`), keeping the template's links to `.idleflow/conventions.md` and the lessons file.
+2. `index.md`: list only what exists now (`idleflow-docs/` with `prd.md`, `progress.md`, the vocabulary file, the market research, the research folder, the sessions folder and the design system file when step 5b wrote it, and the project docs folder; `.idleflow/` with the conventions and the lessons file; `CLAUDE.md`), keeping the template's links to `.idleflow/conventions.md` and the lessons file.
 3. `progress.md` (its "Milestones" section is already written): first "Log" entry: `## <date> — project initialised (run <ID>)` with: brainstorm done, market research verdict, N stack decisions, N library decisions, N tooling items, PRD approved, next: milestone 1 from `progress.md` "Milestones".
 4. The note at `$(bash "$RUN" session-name)` from the template: what this session decided, the files it created, next = milestone 1.
 5. On the **Team** answer "Recommend", `bash "$RUN" team-install`.
@@ -135,7 +135,7 @@ If releases were chosen: confirm the repo name (default: the folder name) and ow
 Final message, nothing more:
 - one line: the verdict from market research and the milestone count from `progress.md`,
 - one line each: readability mode, care mode, attribution, releases, docs in git, tooling installed,
-- under `track: system`, one line: the system docs written, the licence and the CI pieces accepted,
+- one line: the project docs written, and under `track: system` the licence and the CI pieces accepted,
 - the paths created,
 - `Next: /idleflow:feature "Milestone 1: <title from progress.md>"`.
 

@@ -1,31 +1,13 @@
 # <Project name> — system design
 
-How the system is built and why. The planner reads it before every plan; doc-keeper keeps it true to the code; a change to it is a decision in `decisions.md`.
+How each part works, one section per subsystem or feature, added by the run that builds it and changed by the run that changes it, in the same task as the code. The map of the parts is `architecture.md`. Once code exists, the schema and migrations are the source of truth for each data model: doc-keeper checks this file against them and marks what drifted.
 
-## Thesis
+## <subsystem or feature>
 
-<One paragraph: what the system is, who calls it, and the one idea it is built on.>
-
-## Goals and their tension
-
-<Each goal, one line, in priority order. Then each pair of goals that pull against each other and which one wins.>
-
-## Core primitive
-
-<The one abstraction everything else is built from: what it holds, what operations it offers, what it guarantees.>
-
-## Seams
-
-<Each interface with more than one implementation: its name, where it is defined, its implementations, and what a new implementation must pass.>
-
-## Package graph
-
-<Each package, one line: what it does, which packages it depends on, and `adapter` when it binds a seam to an outside system. Dependencies point one way; name the direction.>
-
-## Scaling tiers
-
-<Each tier the system supports, smallest first: its size, what runs where, and what changes between tiers.>
-
-## Runtimes
-
-<Each runtime, platform or language host the system runs on, with its version range and what differs on it.>
+flows: <each flow, step by step, and the states the subsystem moves through over time>
+contracts: <the requests, events and payloads it exchanges with other parts; link the API reference rather than copy it>
+rules: <the algorithms and the rules it applies>
+failures: <how each failure is handled: retried, surfaced, rolled back>
+limits: <its limits and how it scales>
+data model: <each entity: fields with types, relations, the rules that must always hold, its lifecycle, and how a change to it is migrated>
+checked against: <the schema or migration files this data model is read from, or none yet>
