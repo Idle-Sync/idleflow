@@ -61,6 +61,8 @@ Then write a ten-line summary at the top of `brainstorm.md` (what, who, core job
 
 **Track.** When the brainstorm settles it, take that track, saying it in one line only when it is `system`; otherwise ask once: **App (Recommended)**: a product whose end users are people, built feature by feature from the PRD. **System**: an engine, library, runtime, database layer, protocol or infrastructure whose end users are programs and developers; adds a system design, invariants, performance budgets, a stability policy, a threat model, a decision log and a licence. Mark **System** Recommended instead when the brainstorm leans to one of those. On system, replace the `track:` line under "System track" in `.idleflow/conventions.md` with `track: system`; on app, change nothing.
 
+**Structure.** When the brainstorm gives two or more parts that deploy on their own, or accounts, read `${CLAUDE_PLUGIN_ROOT}/procedures/structure.md` and follow it.
+
 ## 2. Market research (standard tier)
 
 Spawn `idleflow:market-researcher` with the brainstorm path, the output path `bash "$RUN" path market-research` prints (create its folder) and `${CLAUDE_PLUGIN_ROOT}/procedures/research-sources.md`. Wait. Tell the human the verdict line and the top three complaints verbatim from its JSON. Ask: **Continue as planned** / **Adjust the scope** (free text; append the change to brainstorm.md under "Adjusted after research") / **Stop here** (run the **Plugin gaps** question from step 7, then `bash "$RUN" finish stopped`, leave the market research and `brainstorm.md` in place, end).

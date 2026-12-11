@@ -83,6 +83,17 @@ reset. `live`: the software has end users or callers outside the team, and every
 them applies. `unset` reads as `live` until setup or init answers it. Stored data in a format other
 programs read back keeps its compatibility rules either way.
 
+## Structure
+
+Where new code goes. Set by `/idleflow:init` and `/idleflow:setup` for a project with two or more
+parts that deploy on their own, or accounts; `unset` leaves it to the code already there.
+
+- `topology`: `single` (one part deploys from this repo), `monorepo` (several do) or `split` (the
+  project's other parts are in other repos).
+- `grouping`: `feature` (a folder per thing the product does) or `layer` (a folder per kind of code).
+- `shared_dir`: the folder for code more than one feature or part uses; `none` when nothing is shared.
+- `tests_in`: `beside` (each test next to the file it tests), or the folder that holds the tests.
+
 ## Records
 
 Where this repo keeps the records idleflow reads and writes. Point a line at a file the repo already
