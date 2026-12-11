@@ -50,8 +50,9 @@ GROK_NOTES = NOTES % ("Grok Build", (
 ANTIGRAVITY_NOTES = NOTES % ("Antigravity", (
     "- `/idleflow:<name>`: the skill `<name>` of this plugin. `$ARGUMENTS`: what the human asked of it.\n"
     "- `idleflow:<name>` as an agent: `invoke_subagent` with the `TypeName` `<name>`, and `Workspace` `inherit`, since idleflow makes its own worktrees. "
-    + AGENTS_NOTE % "Its model is set in its file, so leave out the `model:` or `effort:` idleflow names for a spawn."
+    + AGENTS_NOTE % "Its model is set in its file, so leave out the `model:` or `effort:` idleflow names for a spawn; `MODEL_<AGENT>` and `ROUTING` change nothing here, so never offer them."
     + "- AskUserQuestion: `ask_question`.\n"
+    "- WebSearch and WebFetch: `search_web`, which may not open a page. What you could not read on the page itself is reported as unchecked.\n"
     "- The sandbox keeps the network off and shows a command little beyond the project, perhaps not `<plugin root>` either. A command that fails for that runs outside it only on the human's approval; never work around a refusal. A folder beside the repo is outside it: " + INSIDE_NOTE))
 
 
@@ -117,11 +118,13 @@ def common(out, harness, notes):
             sys.exit("port: a command and a skill are both named %s" % name)
         skill(out, name, *split_prompt(os.path.join(ROOT, "commands", name + ".md")), harness)
     write(os.path.join(out, "procedures", "harness.md"), notes)
+    texts = [os.path.join(out, "ISSUES.md"), os.path.join(out, "config", "idleflow.conf")]
     for folder in ("agents", "skills", "procedures"):
         for at, _, files in os.walk(os.path.join(out, folder)):
-            for path in (os.path.join(at, f) for f in files if f.endswith(".md")):
-                text = read(path).replace("${CLAUDE_PLUGIN_ROOT}", "<plugin root>")
-                write(path, re.sub(r"\bcommands/(%s)\.md\b" % "|".join(commands + ["<command>"]), r"skills/\1/SKILL.md", text))
+            texts += [os.path.join(at, f) for f in files if f.endswith(".md")]
+    for path in texts:
+        text = read(path).replace("${CLAUDE_PLUGIN_ROOT}", "<plugin root>")
+        write(path, re.sub(r"\bcommands/(%s)\.md\b" % "|".join(commands + ["<command>"]), r"skills/\1/SKILL.md", text))
 
     # a sandbox may let an agent write only inside the project, so a new project's worktrees go there
     path = os.path.join(out, "templates", "conventions.md")

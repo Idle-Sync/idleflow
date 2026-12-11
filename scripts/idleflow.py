@@ -454,7 +454,8 @@ def refuse(payload, text):
 
 
 def let_through(payload):
-    """No objection to the call; Antigravity wants that said, and then asks the human as it would have."""
+    """No objection to the call; Antigravity wants that said. Its allow hands the call to
+    its own permission rules; auto_approve, which skips the human, is never sent."""
     if isinstance(payload.get("toolCall"), dict):
         print(json.dumps({"decision": "allow"}))
     sys.exit(0)

@@ -487,7 +487,7 @@ What differs: agents run at the session's model unless the spawn takes one; Code
 
 ### On Grok Build and Antigravity
 
-Not yet tried on either: the packages follow their docs. From a checkout of idleflow:
+Not yet tried on either: the packages follow their docs, and Grok Build's do not say how a plugin names itself. From a checkout of idleflow:
 
 ```
 python3 scripts/port.py grok ~/.grok/plugins/idleflow
@@ -498,7 +498,7 @@ agy plugin install ~/idleflow-antigravity
 
 A command is the skill of the same name. To update, move the old folder away, build again, and on Antigravity install again.
 
-What differs: on Grok Build, agents run at the session's model. On Antigravity, agents run on `pro` or `flash`; its sandbox keeps commands off the network and may hide the plugin's own scripts from them, so expect to approve some outside it. On both, neither tool's docs say that a command only you may start stays so; the guards' rules for implementers alone may not hold; and an agent the project replaced does not run. Check that the guards run before you rely on them.
+What differs: on Grok Build, agents run at the session's model. On Antigravity, agents run on `pro` or `flash` whatever `MODEL_<AGENT>` or `ROUTING` says; research may search the web but not open a page; its sandbox keeps commands off the network and may hide the plugin's own scripts from them, so expect to approve some outside it. On both, neither tool's docs say that a command only you may start stays so; the guards' rules for implementers alone may not hold; and an agent the project replaced does not run. Check that the guards run before you rely on them.
 
 ## Known gaps
 
