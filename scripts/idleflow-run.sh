@@ -227,8 +227,8 @@
 #   idleflow-run.sh approve <key>                  -> records this human's approval of that exact committed command (local git config)
 #   idleflow-run.sh agent <name>                   -> how to spawn that agent here: agent, model, extra instructions, contract
 #   idleflow-run.sh models [check|refresh|probe [tier...]|unavailable <model> [why]|available <model>|<tier>]
-#                                         -> what each model tier is on this harness (IDLEFLOW_HARNESS, default
-#                                            claude), from which selector, and whether this account can use it;
+#                                         -> what each model tier is on this harness (IDLEFLOW_HARNESS, else the one
+#                                            the package was built for, else claude), from which selector, and whether this account can use it;
 #                                            refresh reads the provider's list of models with its key; probe asks
 #                                            the harness, one short request per model; unavailable/available
 #                                            records what a spawn showed; <tier> prints the one model
@@ -586,7 +586,13 @@ rewrite_file() { # keeps the file's mode, which mv over a temp file would not
   rewrite_old_paths < "$f" > "$tmp" && cat "$tmp" > "$f" && rm -f "$tmp"
 }
 
-UPDATE_CMD="claude plugin marketplace update idlesync && claude plugin update idleflow@idlesync"
+# how the human updates idleflow in the tool it runs in
+update_how() {
+  case "$(harness)" in
+    claude) echo "claude plugin marketplace update idlesync && claude plugin update idleflow@idlesync, then restart Claude Code";;
+    *) echo "build and install its package for $(harness) again, as idleflow's README says";;
+  esac
+}
 
 # Releases are the v<semver> tags on GitHub. Empty when offline or when IDLEFLOW_NO_UPDATE_CHECK is set.
 newest_release() {
@@ -939,7 +945,11 @@ known_agent() { [ -n "$1" ] && [ -f "$HERE/../agents/$1.md" ] || { echo "unknown
 MODELS_PLUGIN="$HERE/../config/models.conf"
 models_project() { if [ -f "$IDLE/models.conf" ]; then native_path "$IDLE/models.conf"; else echo -; fi; }
 models_cache_dir() { echo "${XDG_CACHE_HOME:-$HOME/.cache}/idleflow/models"; }
-harness() { echo "${IDLEFLOW_HARNESS:-claude}"; }
+# the tool idleflow runs in: a package built for another one (scripts/port.py) names it in config/harness
+HARNESS="${IDLEFLOW_HARNESS:-}"
+if [ -z "$HARNESS" ] && [ -f "$HERE/../config/harness" ]; then read -r HARNESS < "$HERE/../config/harness" || true; fi
+HARNESS="${HARNESS:-claude}"
+harness() { echo "$HARNESS"; }
 models_rt() { local sub="$1"; shift; idleflow_rt models "$sub" "$(native_path "$MODELS_PLUGIN")" "$(models_project)" "$@"; }
 # records whether this account can use a model on this harness; parallel spawns record at once,
 # so each read-modify-write of the records holds a lock
@@ -6102,7 +6112,7 @@ Task: $tid")
   update-check)
     latest="$(newest_release)"
     if [ -n "$latest" ] && version_newer "$(plugin_version)" "$latest"; then
-      echo "idleflow $latest is available (installed $(plugin_version)). Update between sessions: $UPDATE_CMD, then restart Claude Code."
+      echo "idleflow $latest is available (installed $(plugin_version)). Update between sessions: $(update_how)."
     fi
     ;;
   space)
@@ -6189,7 +6199,7 @@ Task: $tid")
     installed="$(plugin_version)"; latest="$(newest_release)"
     if [ -n "${IDLEFLOW_NO_UPDATE_CHECK:-}" ]; then check_line ok update "check skipped (IDLEFLOW_NO_UPDATE_CHECK), installed $installed"
     elif [ -z "$latest" ]; then check_line warn update "could not read releases from github.com/Idle-Sync/idleflow (installed $installed)"
-    elif version_newer "$installed" "$latest"; then check_line warn update "idleflow $latest is available, installed $installed" "$UPDATE_CMD, then restart Claude Code"
+    elif version_newer "$installed" "$latest"; then check_line warn update "idleflow $latest is available, installed $installed" "$(update_how)"
     else check_line ok update "idleflow $installed is the newest release"; fi
 
     old=()

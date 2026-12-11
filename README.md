@@ -394,6 +394,7 @@ scripts/rt.sh                   finds the Python (>= 3.8) the scripts run idlefl
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
 scripts/codemap.py              the code map: definitions, calls and imports of a repo, in SQLite
+scripts/port.py                 builds the Codex package from this source
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
 scripts/slop-frames.sh          a video's frames for /idleflow:unslopify: one at each scene cut and one mid-scene, with their times
@@ -469,6 +470,20 @@ claude plugin install idleflow --marketplace Idle-Sync/idleflow
 ```
 
 Older Claude Code: `claude plugin marketplace add Idle-Sync/idleflow` then `claude plugin install idleflow@idlesync`. For a local checkout, or to hand the whole setup to Claude Code (*"read setup.md and set this up globally"*), see `setup.md`. To publish a new version, see `PUBLISHING.md`.
+
+### On Codex
+
+Not yet tried on a real Codex: the package follows Codex's docs. From a checkout of idleflow:
+
+```
+python3 scripts/port.py codex ~/idleflow-codex
+codex plugin marketplace add ~/idleflow-codex
+mkdir -p ~/.codex/agents && cp ~/idleflow-codex/plugins/idleflow/codex-agents/*.toml ~/.codex/agents/
+```
+
+Install idleflow from that marketplace in Codex, then trust its hooks with `/hooks`. Start a command from `/skills`. To update, build into a new folder and install again.
+
+What differs: agents run at the session's model unless the spawn takes one; Codex asks you before each commit, merge and worktree, since it keeps `.git` read-only; it says which agent made a call in no documented way, so the guards' rules for implementers alone may not hold; an agent is not limited to the tools idleflow gives it; an agent the project replaced does not run; and Codex's docs disagree on whether a plugin's hooks run outside the desktop app, so check that the guards do.
 
 ## Known gaps
 
