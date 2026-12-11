@@ -3507,6 +3507,8 @@ for text, want in [
         ("import d, { type B } from './x'", ["./x"]), ("import type from './x'", ["./x"]), ("import * as a from './x'", ["./x"]),
         ("export * from './x'", ["./x"]), ("export type T = number\nexport * from './x'", ["./x"]),
         ("const a = require('./x')", ["./x"]), ("const a = await import('./x')", ["./x"]), ("import('./x').then(f)", ["./x"]),
+        ("import { type as t } from './x'", ["./x"]), ("import { type A as B } from './x'", []),
+        ("const tick = /`/g\nimport './x'", ["./x"]), ("s.split(/[/`]/)\nimport './x'", ["./x"]), ("a = b / c; import './x'; d = e / `f`", ["./x"]),
         ("import a = require('./x')", ["./x"]), ("g('pages/*'); const a = require('./x') /** doc */", ["./x"]),
         ("import type { A } from './x'", []), ("import { type A } from './x'", []), ("export type { A } from './x'", []),
         ("type A = import('./x').A", []), ("let s = \"import a from './x'\"", []), ("let a = 1 // import './x'", []),
@@ -3514,7 +3516,8 @@ for text, want in [
     same(text, S.js_names(text), want)
 
 start = time.time()
-for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000):
+for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000,
+             "=/[=/]" * 160000, "=/a[" * 240000, "=" + " " * 990000, "= " * 490000):
     S.js_names(text)
 if time.time() - start > 60:
     print("crafted source took %d seconds to read" % (time.time() - start))
