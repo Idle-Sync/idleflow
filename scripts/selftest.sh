@@ -3416,6 +3416,20 @@ check "a move whose commit is refused leaves both files as they were" '! (cd "$a
 amk; cp "$am/CLAUDE.md" "$am/AGENTS.md"; git -C "$am" add -A; check "a block in both files is reported, and neither is changed" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn claude-md: AGENTS.md and CLAUDE.md both hold" && [ "$(cd "$am" && bash "$RUN" agents-md move)" = "agents-md: CLAUDE.md has no block to move" ]'
 amk; ( cd "$am" && mv CLAUDE.md AGENTS.md && git add -A && commit -m noimport ); check "the doctor misses the import that Claude Code reads AGENTS.md through" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn docs: missing: .*the line @AGENTS.md in CLAUDE.md"'
 
+echo "--- other harnesses: the Codex package is built from this source"
+px="$scratch/codex"; pp="$px/plugins/idleflow"; py="${_IDLEFLOW_PY:-python3}"
+"$py" "$HERE/port.py" codex "$px" > "$scratch/port.out" 2>&1; pxc=$?
+check "every command and skill is a Codex skill, and every agent a file Codex reads" '[ "$pxc" = 0 ] && [ "$(find "$pp/skills" -name SKILL.md | wc -l)" -eq "$(find "$HERE/../commands" "$HERE/../skills" -name "*.md" -not -path "*/reference/*" | wc -l)" ] && [ "$(find "$pp/codex-agents" -name "*.toml" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ]'
+check "the package names no folder or variable Codex does not have" '! grep -rlE "CLAUDE_PLUGIN_ROOT|(^|[^a-z])commands/[a-z-]+\.md" "$pp/skills" "$pp/procedures" "$pp/agents" "$pp/codex-agents"'
+check "a command the human alone starts stays so on Codex" '[ "$(find "$pp/skills" -name openai.yaml | wc -l)" -eq "$(grep -l "^disable-model-invocation: true" "$HERE"/../commands/*.md "$HERE"/../skills/*/SKILL.md | wc -l)" ]'
+check "the package's hooks are the plugin's guards, with nothing only Claude Code runs" 'has -F "ownership-guard.sh" "$pp/hooks/hooks.json" && has -F "kill-guard.sh" "$pp/hooks/hooks.json" && ! has -F "modules" "$pp/hooks/hooks.json" && has -xF "worktrees_in: inside" "$pp/templates/conventions.md"'
+mkdir -p "$scratch/pxr" && git -C "$scratch/pxr" init -q
+(cd "$scratch/pxr" && bash "$pp/scripts/idleflow-run.sh" models; bash "$RUN" models; IDLEFLOW_HARNESS=grok bash "$pp/scripts/idleflow-run.sh" models) 2>/dev/null | grep '^harness: ' > "$scratch/pharness.out"
+check "idleflow knows the harness its package was built for, and IDLEFLOW_HARNESS overrides it" '[ "$(tr "\n" " " < "$scratch/pharness.out")" = "harness: codex harness: claude harness: grok " ]'
+"$py" "$HERE/port.py" codex "$px" > /dev/null 2>&1; pxd=$?
+"$py" "$HERE/port.py" codex "$HERE/codex-package" > /dev/null 2>&1; pxe=$?
+check "a package never overwrites a folder, nor lands in idleflow's own" '[ "$pxd" = 1 ] && [ "$pxe" = 1 ] && [ ! -e "$HERE/codex-package" ]'
+
 echo "--- the code map: where a name is defined, who calls it, what it uses"
 cm="$(mktemp -d)"; cmh="$(mktemp -d)"
 ( cd "$cm" && git init -q && mkdir -p lib && printf 'class Store:\n    def save(self, x):\n        return check(x)\n\ndef check(x):\n    return len(x)\n' > lib/store.py \
