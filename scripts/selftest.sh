@@ -3343,7 +3343,7 @@ cmq() { ( cd "$cm" && HOME="$cmh" bash "$RUN" code-map "$@" 2>"$scratch/cm.err" 
 check "code-map says where a name is defined, by its plain or dotted name" '[ "$(cmq where save)" = "lib/store.py:2 method Store.save" ] && [ "$(cmq where Store.save)" = "lib/store.py:2 method Store.save" ]'
 check "code-map says who calls a name and who imports it" '[ "$(cmq who-calls check)" = "$(printf "lib/store.py:3 called in Store.save\napp.py:1 imports it")" ] && [ "$(cmq who-calls run)" = "app.py:6 called in the file'"'"'s top level" ]'
 check "code-map says what a name calls and imports" 'cmq uses run > "$scratch/cm.out"; has -xF "app.py:3 run" "$scratch/cm.out" && has -xF "  calls save at lib/store.py:2" "$scratch/cm.out" && has -F "its file imports: " "$scratch/cm.out"'
-check "a name the map lacks exits 1, and the files it cannot read are named for grep" '! cmq where f && has "nothing for f; search with grep" "$scratch/cm.err" && has -F "not mapped, search these with grep: javascript (1 files), 1 files that could not be read, such as bad.py" "$scratch/cm.err"'
+check "a name the map lacks exits 1, and the files it cannot read are named for grep" '! cmq where f && has "nothing for f; search with grep" "$scratch/cm.err" && has -F "not mapped, search these with grep: javascript (1 files), 1 files that could not be read: bad.py" "$scratch/cm.err"'
 ( cd "$cm" && printf '\n\ndef later():\n    check(2)\n' >> app.py && printf 'def fresh(): pass\n' > new.py )
 cml="$(cmq who-calls check)"; cmn="$(cmq where fresh)"; rm -f "$cm/new.py"
 check "each query follows the files: an edit, a new file and one that is gone" 'echo "$cml" | has -x "app.py:10 called in later" && [ "$cmn" = "new.py:1 function fresh" ] && ! cmq where fresh'
@@ -3351,6 +3351,13 @@ echo garbage-that-is-no-database-at-all > "$cm/.idleflow/codemap.sqlite"
 check "a map file that is damaged is made again, and the map never shows in git" '[ "$(cmq where check)" = "lib/store.py:5 function check" ] && ! git -C "$cm" status --porcelain | has idleflow'
 ( cmq where save & cmq who-calls check & cmq where Store & wait ) > "$scratch/cm.out" 2>&1
 check "queries at the same time all answer" '[ "$(wc -l < "$scratch/cm.out" | tr -d " ")" = 5 ]'
+# a reader that gives up at once, as on a machine too busy to answer in time
+cmslow() { ( cd "$cm" && git ls-files -z | "$_IDLEFLOW_PY" -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import codemap; codemap.FILE_SECONDS = 0; sys.exit(codemap.main(["codemap.py", "query", ".", ".idleflow/codemap.sqlite", "where", "run"]))' "$HERE" >/dev/null 2>&1 ); }
+rm -f "$cm/.idleflow/codemap.sqlite"; cmslow
+check "a file that took too long once is read at the next query" '[ "$(cmq where run)" = "app.py:3 function run" ]'
+rm -f "$cm/.idleflow/codemap.sqlite"; cmslow; cmslow; cmslow
+check "a file that took too long three times waits until it changes, and is named for grep" '! cmq where run && has "could not be read: app.py" "$scratch/cm.err" && echo "# changed" >> "$cm/app.py" && cmq where run | has "^app.py:3 "'
+rm -f "$cm/.idleflow/codemap.sqlite"
 ( cd "$cm" && git worktree add -q -b cmw "$cm-w" && printf 'def only_here():\n    check(1)\n' > "$cm-w/app.py" ) >/dev/null 2>&1
 check "a query from a worktree answers for that worktree's files" '[ "$(cd "$cm-w" && HOME="$cmh" bash "$RUN" code-map where only_here 2>/dev/null)" = "app.py:1 function only_here" ] && ! cmq where only_here'
 mkdir -p "$cmh/.idleflow/codemap/bin"; : > "$cmh/.idleflow/codemap/ready"
