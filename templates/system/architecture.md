@@ -6,6 +6,10 @@ The map of the system: its parts, how they talk, where they run and which part o
 
 <One paragraph: what the system is, who or what calls it, and the one idea it is built on. Then each goal, one line, in priority order, and each pair of goals that pull against each other with the one that wins.>
 
+## Core primitive
+
+<Only under `track: system`, else leave this section out. The one abstraction everything else is built from: what it holds, what operations it offers, what it guarantees.>
+
 ## Parts
 
 <Each part (app, service, worker, package, store, outside service), one line: what it owns, and the parts it depends on. Dependencies point one way; name the direction.>
@@ -28,7 +32,7 @@ The map of the system: its parts, how they talk, where they run and which part o
 
 ## Data ownership
 
-<Each entity or kind of data: the part that owns it and the store that holds it. The fields and rules are in `design.md`.>
+<Each entity or kind of data: the part that owns it and the store that holds it. The fields and rules are in `design/`.>
 
 ## In two years
 

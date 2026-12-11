@@ -177,8 +177,8 @@
 #                                            .idleflow/hooks/context.sh, registered in .claude/settings.local.json (local)
 #                                            or .claude/settings.json (repo); prints installed|up to date
 #   idleflow-run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
-#   idleflow-run.sh system-docs split              -> moves an old system-track design.md to architecture.md once, starts
-#                                            design.md from the template and commits the two
+#   idleflow-run.sh system-docs split              -> moves an old system-track design.md to architecture.md once and
+#                                            commits that alone
 #   idleflow-run.sh system-docs wanted             -> `<doc>: <what shows it>` for each of journeys, threat-model, runbook and
 #                                            help the code calls for, the project lacks and the human has not turned
 #                                            down; nothing under care blitz or mvp
@@ -4804,8 +4804,8 @@ Task: $tid")
     exit 0
     ;;
   system-docs)
-    # The system track's design.md once held what architecture.md holds now: split moves it there once,
-    # starts design.md from the template, and commits the two files alone.
+    # The system track's design.md once held what architecture.md holds now: split moves it there once
+    # and commits that alone; each subsystem's design is a file of design/, written as it is built.
     # wanted prints the docs the code calls for and the project lacks.
     if [ "${1:-}" = wanted ]; then docs_wanted; exit 0; fi
     [ "${1:-}" = split ] || { echo "usage: idleflow-run.sh system-docs split|wanted" >&2; exit 2; }
@@ -4815,17 +4815,14 @@ Task: $tid")
     fi
     if [ -e "$REPO/$sd/architecture.md" ]; then echo "system-docs: $sd/architecture.md exists already; merge the two by hand" >&2; exit 1; fi
     if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- "$sd/design.md")" ]; then echo "system-docs: $sd/design.md has uncommitted changes; commit or discard them first" >&2; exit 1; fi
-    pname="$(sed -n '1s/^# \(.*\) — system design$/\1/p' "$REPO/$sd/design.md")"
     if "${G[@]}" ls-files --error-unmatch -- "$sd/design.md" >/dev/null 2>&1; then "${G[@]}" mv -- "$sd/design.md" "$sd/architecture.md"
     else mv "$REPO/$sd/design.md" "$REPO/$sd/architecture.md"; fi
     sed -i.bak '1s/ — system design$/ — architecture/' "$REPO/$sd/architecture.md" && rm -f "$REPO/$sd/architecture.md.bak"
-    if [ -n "$pname" ]; then sed "1s/<Project name>/$(printf '%s' "$pname" | sed 's/[\\/&]/\\&/g')/" "$HERE/../templates/system/design.md" > "$REPO/$sd/design.md"
-    else cp "$HERE/../templates/system/design.md" "$REPO/$sd/design.md"; fi
     if "${G[@]}" ls-files --error-unmatch -- "$sd/architecture.md" >/dev/null 2>&1; then
-      "${G[@]}" add -- "$sd/architecture.md" "$sd/design.md"
-      gcommit -m "docs: split the system design into architecture.md and design.md" -- "$sd/architecture.md" "$sd/design.md" >/dev/null
+      "${G[@]}" add -- "$sd/architecture.md"
+      gcommit -m "docs: the system design moves to architecture.md" -- "$sd/architecture.md" "$sd/design.md" >/dev/null
     fi
-    echo "system-docs: $sd/design.md -> $sd/architecture.md; $sd/design.md starts from the template"
+    echo "system-docs: $sd/design.md -> $sd/architecture.md; each subsystem's design goes in $sd/design/"
     ;;
   rollover)
     # Hands a long session off to a fresh conversation (commands/rollover.md). A restart ends every
@@ -6239,9 +6236,9 @@ Task: $tid")
         } END { for (i = 1; i <= n; i++) print order[i] "\t" last[order[i]] }' "$RUNS/config-proposals.md")
     fi
 
-    # the product in prd.md, how it is built in the project docs (architecture.md, design.md)
+    # the product in prd.md, how it is built in the project docs (architecture.md, design/)
     ptech="$(grep -i -E '^## (.*[^a-z])?(architecture|two-year|stack|data models?|schemas?|database|system design|apis?)([^a-z]|$)' "$REPO/$(prd_rel)" 2>/dev/null | head -3 | sed 's/^#* *//' | paste -sd ';' - | sed 's/;/; /g' || true)"
-    [ -z "$ptech" ] || check_line warn prd-tech "$(prd_rel) still has sections on how the system is built: $ptech" "move them to $(system_rel)/architecture.md or design.md (procedures/repo-setup.md R2 step 5b)"
+    [ -z "$ptech" ] || check_line warn prd-tech "$(prd_rel) still has sections on how the system is built: $ptech" "move them to $(system_rel)/architecture.md or design/ (procedures/repo-setup.md R2 step 5b)"
     sysd="$REPO/$(system_rel)"
     if [ -f "$sysd/design.md" ] && [ ! -f "$sysd/architecture.md" ] && grep -qx '## Thesis' "$sysd/design.md"; then
       check_line warn system-docs "$(system_rel)/design.md has the old system-track sections, which architecture.md now holds" "idleflow-run.sh system-docs split"
@@ -6250,7 +6247,7 @@ Task: $tid")
     fi
     pwant="$(docs_wanted | paste -sd ';' - | sed 's/;/; /g')"
     [ -z "$pwant" ] || check_line warn project-docs "the code calls for docs the project lacks: $pwant" "/idleflow:setup (asks which to write; one turned down stays off)"
-    pstale="$(grep -l '^stale:' "$sysd"/*.md 2>/dev/null | sed 's|.*/||' | paste -sd ' ' - || true)"
+    pstale="$( (cd "$sysd" 2>/dev/null && grep -l '^stale:' ./*.md design/*.md 2>/dev/null) | sed 's|^\./||' | paste -sd ' ' - || true)"
     [ -z "$pstale" ] || check_line warn stale-docs "lines marked stale: in $(system_rel)/: $pstale" "bring each marked section in line with the code, or the code with it, and remove the mark"
     # a Must do item with its check and no measure of whether it worked; under blitz and mvp nobody measures yet
     case "$(conventions_value care)" in normal|strict)
