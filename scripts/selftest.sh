@@ -3339,7 +3339,7 @@ psetout="$scratch/parallel-set"; mkdir -p "$psetout"
 for t in 1 2 3 4 5 6; do (cd "$gq" && bash "$RUN" set "tasks.L$t.note" '"1"' >/dev/null 2>"$psetout/L$t.err"; echo $? > "$psetout/L$t.rc") & done; wait
 # each part apart, so a failure shows which went wrong: a write lost (with its exit code and error)
 # or the lock left behind
-pset_lost="$(for t in 1 2 3 4 5 6; do [ "$(cd "$gq" && bash "$RUN" get tasks.L$t.note)" = 1 ] || echo "L$t rc $(cat "$psetout/L$t.rc") $(head -1 "$psetout/L$t.err")"; done)"
+pset_lost="$(for t in 1 2 3 4 5 6; do [ "$(cd "$gq" && bash "$RUN" get "tasks.L$t.note")" = 1 ] || echo "L$t rc $(cat "$psetout/L$t.rc") $(head -1 "$psetout/L$t.err")"; done)"
 pset_lock="$([ ! -e "$ga/run.json.lock" ] || echo "left: $ga/run.json.lock")"
 check "parallel idleflow-run.sh set calls keep every write and leave no lock" '[ -z "$pset_lost" ] && [ -z "$pset_lock" ]'
 obt="$(mktemp -d)"; ob1="$(printf '{}' | TMPDIR="$obt" IDLEFLOW_TEST_BASH_MAJOR=3 bash "$KILLG" 2>/dev/null)"; ob2="$(printf '{}' | TMPDIR="$obt" IDLEFLOW_TEST_BASH_MAJOR=3 bash "$KILLG" 2>/dev/null)"

@@ -94,6 +94,15 @@ class locked:
             try:
                 os.mkdir(self.d)
                 return self
+            except PermissionError:
+                # Windows: a lock folder just removed can stay a moment while a handle to it closes,
+                # and a mkdir then is refused; it is busy, never stale
+                if not WIN:
+                    raise
+                if time.time() - t0 > 20:
+                    sys.stderr.write("[idleflow] %s: another update has held it for 20 s\n" % self.d)
+                    sys.exit(1)
+                time.sleep(0.02)
             except FileExistsError:
                 try:
                     if time.time() - os.path.getmtime(self.d) > 10:
