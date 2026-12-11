@@ -1151,7 +1151,7 @@ def is_implementer(payload):
 # task branch. A word that only mentions one (a commit message) is not a call, and neither is a
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
-    r"""((^|[\s/"'=;&|(`])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(?=[\s;&|)`]|$)"""
+    r"""((^|[\s/"'=;&|(`])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(?=[\s;&|()<>`]|$)"""
     r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 
@@ -1169,7 +1169,9 @@ def cmd_killguard():
     places = [payload.get("cwd") or os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR") or ""]
     if all(not p or find_map(p) is None for p in places):
         sys.exit(0)
-    if isinstance(cmd, str) and is_implementer(payload) and ORCHESTRATOR_RUN.search(re.sub(r"\\\r?\n", "", cmd)):
+    # as written, and with each line the shell joins to the next (an odd run of backslashes ends it) joined
+    if isinstance(cmd, str) and is_implementer(payload) and any(
+            ORCHESTRATOR_RUN.search(c) for c in (cmd, re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", cmd))):
         sys.stderr.write("[idleflow] BLOCKED: approving, merging and changing the run's state are the "
                          "orchestrator's; an implementer runs only exec, wait, stop and the commands its prompt names.\n")
         sys.exit(2)
