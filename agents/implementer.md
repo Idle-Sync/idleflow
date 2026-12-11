@@ -53,7 +53,7 @@ The rules in `.idleflow/conventions.md` apply to every line you add. In short:
 - **One idea per function; early return over nesting; comments say why, not what.**
 - **Boring over clever.** The plainest construct that does the job: the language and its standard library before a dependency, ordinary control flow before code that generates code, plain data before a class until there is behaviour to attach.
 - **Unreleased software** (`release: unreleased` in conventions.md): replace the old thing outright and keep nothing working beside its replacement, except stored data other programs read back and the migration `kept_data: yes` asks for; the "Release" section there says what else holds.
-- **Code map**, when your prompt gives `Code map: <command>`: search with it first, by meaning, then confirm every hit with a text search or by reading the file; a hit is a lead, never evidence. When it fails or gives nothing, say so once and search without it.
+- **Code map**, when your prompt gives `Code map: <command>`: search with it first, then confirm every hit with a text search or by reading the file; a hit is a lead, never evidence. When it fails or gives nothing, say so once and search without it.
 - **Handle failures where they happen.** No catch-all handler, no swallowed errors, no silent fallbacks.
 - **No placeholder that looks finished.** Code that cannot do its job yet fails loudly and names what is missing; never a plausible default that lets callers and tests carry on as if it worked.
 - **Readability mode** (`mode:` in conventions.md) decides the shape of equivalent code:

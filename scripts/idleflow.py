@@ -1135,7 +1135,7 @@ def is_implementer(payload):
 # task branch. A word that only mentions one (a commit message) is not a call, and neither is a
 # project's own run.sh.
 ORCHESTRATOR_RUN = re.compile(
-    r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope)["']?(\s|$)"""
+    r"""((^|[\s/"'=;&|(])idleflow-run\.sh|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)["']?\s+["']?(approved|merge|own|set|inc|round|finish|wt|scope|code-map["']?\s+["']?install)["']?(\s|$)"""
     r"""|idleflow\.py["']?\s+["']?(set|setmany|inc|own|finish)["']?\s"""
     r"""|\bgit\b[^;&|\n]*\bmerge\b[^;&|\n]*\bidleflow/""")
 

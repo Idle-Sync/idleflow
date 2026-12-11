@@ -263,7 +263,8 @@ without.
   name, or `none`), the command that searches it (the query is its last argument; it only reads, as
   agents query in parallel) and the command that updates its index and says whether it is current.
   Agents use it to find where to look and confirm every hit with a text search or by reading the
-  file; when it fails, they search without it. Its index stays out of git.
+  file; when it fails, they search without it. Its index stays out of git. With `none`, agents get the map
+  idleflow keeps itself, `idleflow-run.sh code-map`.
 
 ## System track
 
