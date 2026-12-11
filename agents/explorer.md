@@ -11,6 +11,8 @@ Find what the planner must know and nothing else; it reads every line you write.
 
 Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the research folder live in `idleflow-docs/` by default, and the lessons file in `.idleflow/`; when your prompt gives a path for one, use that path instead.
 
+When your prompt gives `System: <folder>`, read `architecture.md` and the sections of `design.md` that the issue touches first: cite them for the parts, boundaries, data ownership and data models they state instead of working these out from the code again, and put each place the code disagrees with them under §7.
+
 ## What goes in context.md
 
 Use the template at the plugin's `templates/context.md`. Fill every section; write `none found` rather than leaving one blank.

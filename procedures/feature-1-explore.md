@@ -2,7 +2,7 @@
 
 ## 1. Explore (standard tier)
 
-Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <path>` when the debt file exists (`bash "$RUN" path debt`), the output path `.idleflow/runs/active/context.md`, the template path. Wait.
+Spawn `idleflow:explorer` with: the issue path, the `$LESSONS` path, `Debt: <path>` when the debt file exists (`bash "$RUN" path debt`), the output path `.idleflow/runs/active/context.md`, the template path, and `System: <that folder>` when the folder `bash "$RUN" path system` prints exists. Wait.
 
 ## 2. Classify (fast tier), then set the repo up
 
@@ -22,4 +22,4 @@ Then, in this order: **R2** (project docs) from `procedures/repo-setup.md`; step
 
 ### 2a. Ground the docs (standard tier) — when `docs: yes` and not greenfield (or `STEP_DOC_KEEPER` says otherwise)
 
-Spawn `idleflow:doc-keeper` with the repo root and the absolute paths of `progress.md`, `index.md`, `prd.md`, `CLAUDE.md`, `README.md`, the docs folder (`bash "$RUN" path docs`), the sessions folder (`bash "$RUN" path sessions`), `.idleflow/conventions.md`, `Vocabulary: <path>` as **Vocabulary** says, `System: <the folder bash "$RUN" path system prints>` when `track: system`, and `Care: strict` under that mode. Nothing else starts until it replies. Repeat its reply to the human verbatim; carry any `unchecked:` items into the final message.
+Spawn `idleflow:doc-keeper` with the repo root and the absolute paths of `progress.md`, `index.md`, `prd.md`, `CLAUDE.md`, `README.md`, the docs folder (`bash "$RUN" path docs`), the sessions folder (`bash "$RUN" path sessions`), `.idleflow/conventions.md`, `Vocabulary: <path>` as **Vocabulary** says, `System: <the folder bash "$RUN" path system prints>` when the folder `bash "$RUN" path system` prints exists, and `Care: strict` under that mode. Nothing else starts until it replies. Repeat its reply to the human verbatim; carry any `unchecked:` items into the final message.

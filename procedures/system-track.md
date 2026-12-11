@@ -1,12 +1,14 @@
 # System track
 
-Read by `/idleflow:init` and `/idleflow:setup` once `track: system` is written, and by `procedures/repo-setup.md` R3 for the CI pieces. `RUN` is `"${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"`. Under `track: app` nothing here applies.
+Read by `/idleflow:init` and `/idleflow:setup` once `track:` is written, and by `procedures/repo-setup.md` R3 for the CI pieces. `RUN` is `"${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"`. Under `track: app` only S1 and S6 apply.
 
-## S1. The six docs
+## S1. The project docs
 
-`SYSTEM` is the folder `bash "$RUN" path system` prints (create it). Templates: `${CLAUDE_PLUGIN_ROOT}/templates/system/<name>.md`. Write them in this order, one doc at a time, each from its template:
+`SYSTEM` is the folder `bash "$RUN" path system` prints (create it). Templates: `${CLAUDE_PLUGIN_ROOT}/templates/system/<name>.md`. Write them in this order, one doc at a time, each from its template: every project gets 1. `architecture.md` 2. `design.md` 3. `decisions.md`, and under `track: system` also 4. `invariants.md` 5. `budgets.md` 6. `stability.md` 7. `threat-model.md`.
 
-1. `design.md` 2. `invariants.md` 3. `budgets.md` 4. `stability.md` 5. `threat-model.md` 6. `decisions.md`
+- `architecture.md` comes from the brainstorm, the stack research and `prd.md` on a new project, from the code on one that has it; the answer to what should still be true in two years goes in its last section.
+- `design.md` gets one section per subsystem the code already has, none on a new project: each later run adds the section of what it builds.
+- When `design.md` there still has the old system-track headings (`## Thesis`) and no `architecture.md` exists, run `bash "$RUN" system-docs split` first: it moves that file to `architecture.md`, whose sections it covers, and starts `design.md` from the template.
 
 For each doc:
 - Fill first what the code (`context.md`), `brainstorm.md` and `prd.md` already answer; cite nothing you did not read.
@@ -15,12 +17,12 @@ For each doc:
 - Keep each heading and field shape of the template exactly: scripts read `## INV-<n>:`, `## BUD-<n>:` and `limit:` lines. Number from 1. Never invent an invariant or a budget the human or the code did not give.
 - `invariants.md`: `test:` names an existing test only after reading it; otherwise `none yet`.
 - `budgets.md`: one unit per budget; `limit:` is `<= <number> <unit>`, or `>= <number> <unit>` for throughput; `measured by:` names a benchmark, existing or to be built.
-- `decisions.md`: one entry per decision taken in this session that shapes the system (the track, the licence, each seam and each tension resolved in `design.md`), dated, `human` as its source.
+- `decisions.md`: one entry per decision taken in this session that shapes the system (the track, the licence, the stack, each seam and each tension resolved in `architecture.md`), dated, `human` as its source.
 
 Care (`care:` in conventions) decides depth:
-- `blitz` and `mvp`: `design.md`, `invariants.md` and `budgets.md` as short checklists: one line per item in each `design.md` section, and in the other two each entry's heading and fields with nothing more; `stability.md` and `decisions.md` as under `normal`; no `threat-model.md`.
-- `normal`: all six in full.
-- `strict`: all six in full, and every invariant has its enforcing test before the first feature run: each `test: none yet` becomes a task of the first run, and doc-keeper lists them until each has one.
+- `blitz` and `mvp`: `architecture.md`, `design.md`, `invariants.md` and `budgets.md` as short checklists: one line per item in each section, and in the last two each entry's heading and fields with nothing more; `stability.md` and `decisions.md` as under `normal`; no `threat-model.md`.
+- `normal`: all of them in full.
+- `strict`: all of them in full, and every invariant has its enforcing test before the first feature run: each `test: none yet` becomes a task of the first run, and doc-keeper lists them until each has one.
 
 With no human present: fill from the code and the PRD only, leave every unanswered section as its template line, and record it as `procedures/talking.md` **Deciding for a human who is not there** says.
 
@@ -41,8 +43,8 @@ Proposed in `procedures/repo-setup.md` R3 under `track: system`, each with its p
 
 - **Change record per PR**: each PR adds a change file in the format `stability.md` "Change record" names, declaring its version bump; a CI check fails a PR without one, and the release script builds the changelog and version from them. Pros: every release says what changed and how it breaks. Cons: one more file per PR.
 - **Docs check**: CI fails when a generated reference (CLI help, config schema, API, package graph) drifts from its committed copy, when a code sample in the docs fails to run, or when a docs link is broken. Pros: docs cannot rot silently. Cons: slower CI; generators to keep.
-- **End-to-end across real backends**: the same suite runs against every implementation of each seam in `design.md`, each backend a real instance started in CI. A backend that cannot be split per task is a `shared_resources` entry. Pros: catches what mocks hide. Cons: slow, needs services in CI.
-- **Packaging test**: CI packs the package exactly as it is published, installs it into a clean folder on each runtime `design.md` lists, and imports or runs it. Pros: catches missing files, wrong entry points and undeclared dependencies before end users do. Cons: one more job per runtime.
+- **End-to-end across real backends**: the same suite runs against every implementation of each interface in `architecture.md`, each backend a real instance started in CI. A backend that cannot be split per task is a `shared_resources` entry. Pros: catches what mocks hide. Cons: slow, needs services in CI.
+- **Packaging test**: CI packs the package exactly as it is published, installs it into a clean folder on each runtime `architecture.md` lists, and imports or runs it. Pros: catches missing files, wrong entry points and undeclared dependencies before end users do. Cons: one more job per runtime.
 - **Benchmark suite**: the committed suite that measures every budget in `budgets.md`, run by the `bench:` command, printing one `BUD-<n> <number> <unit>` line per budget. Pros: budgets are checked in review and README numbers can be reproduced. Cons: noisy on shared runners; pin the machine in `on:`.
 
 ## S4. Docs as a product
@@ -50,7 +52,7 @@ Proposed in `procedures/repo-setup.md` R3 under `track: system`, each with its p
 The product's own docs are built by feature runs; here they are only proposed, as items under the first milestone in `progress.md` on the human's yes; with `docs: no`, say them in the final message instead.
 
 - Docs for end users typed by kind, each page one kind: tutorial (learning by doing one guided path), how-to (one task, steps only), explanation (why it works this way), reference (every element, generated from the code where it can be).
-- A contributor architecture doc written from `design.md`: the package graph, the seams and how to add an implementation, how to run the tests and the benchmarks.
+- A contributor guide written from `architecture.md`: the parts, the interfaces and how to add an implementation, how to run the tests and the benchmarks.
 - `llms.txt` at the docs root, listing the pages an agent reads first.
 
 ## S5. Agent experience, for a developer tool
@@ -64,4 +66,4 @@ When the product's end users include developers who work with coding agents (a C
 
 ## S6. Commit
 
-The six docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). The system folder is always committed: when `git check-ignore -q <the system folder>/` says it is ignored (a docs folder kept local), replace the docs folder's ignore line with `<folder>/*` and run `bash "$RUN" ignore '!<folder>/system/'` before the commit. Tell the human one line: the docs written, the licence, and the CI pieces accepted.
+The docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). Under `track: system` the folder is always committed (its reviewers read it in task worktrees); under `track: app` it follows the docs folder's choice. Under `track: system`, when `git check-ignore -q <the system folder>/` says it is ignored (a docs folder kept local), replace the docs folder's ignore line with `<folder>/*` and run `bash "$RUN" ignore '!<the folder bash "$RUN" path --relative system prints>/'` before the commit. Tell the human one line: the docs written, the licence, and the CI pieces accepted.

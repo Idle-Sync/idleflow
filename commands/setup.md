@@ -100,9 +100,9 @@ Under `track: system`, also R3's **System track** proposals, whatever "Stack dec
 
 Skip **R4**.
 
-## 3b. System track
+## 3b. Project docs
 
-Under `track: system`, read `${CLAUDE_PLUGIN_ROOT}/procedures/system-track.md` and follow it: the six docs at the depth `care:` sets, written from `context.md` and the code first, the licence, the docs and agent-experience proposals. Docs already in the system folder (`bash "$RUN" path system`) are filled only where still the template.
+When `bash "$RUN" purpose` prints `team` and `system_dir:` is `unset`, ask once where the docs a team publishes (the architecture and the design) live: **With idleflow's docs, `idleflow-docs/system` (Recommended)** / **The team's own `docs/` folder** (`docs/architecture`), and write the answer into `system_dir:`. Then read `${CLAUDE_PLUGIN_ROOT}/procedures/system-track.md` and follow it: the architecture, design and decision docs, and under `track: system` its other docs, at the depth `care:` sets, written from `context.md` and the code first; under `track: system` also the licence and the docs and agent-experience proposals. Docs already in the folder (`bash "$RUN" path system`) are filled only where still the template. When `prd.md` holds architecture, design or data-model content, propose moving it as `procedures/repo-setup.md` R2 step 5b says.
 
 ## 4. Tooling
 
@@ -136,7 +136,7 @@ Run **R6** (snapshot). Then the approvals from step 2b.5.
 
 **Plugin gaps** as `commands/feature.md` says, then `bash "$RUN" finish done`.
 
-Final message, nothing more: one line each for the purpose, readability mode, care mode, under `track: system` the system docs written, the licence and the CI pieces accepted, docs (and where lessons live), the design system file when step 5b wrote it and what the human chose (kept, proposed or mixed, and the `/idleflow:feature .idleflow/design-streamline.md` command when there is one), stack recorded, tooling installed (and the restart it needs, if any); the commit; `Next: /idleflow:feature "<the first item from prd.md or progress.md Next, or: describe the change>"`. Then ask: **Start a feature now** / **End the session** (read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; this answer is its yes) / **Stop here**.
+Final message, nothing more: one line each for the purpose, readability mode, care mode, the project docs written, under `track: system` the licence and the CI pieces accepted, docs (and where lessons live), the design system file when step 5b wrote it and what the human chose (kept, proposed or mixed, and the `/idleflow:feature .idleflow/design-streamline.md` command when there is one), stack recorded, tooling installed (and the restart it needs, if any); the commit; `Next: /idleflow:feature "<the first item from prd.md or progress.md Next, or: describe the change>"`. Then ask: **Start a feature now** / **End the session** (read `${CLAUDE_PLUGIN_ROOT}/commands/endsession.md` and follow it; this answer is its yes) / **Stop here**.
 
 ## Rules you never break
 

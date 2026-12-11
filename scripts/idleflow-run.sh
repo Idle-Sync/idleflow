@@ -177,6 +177,8 @@
 #                                            .idleflow/hooks/context.sh, registered in .claude/settings.local.json (local)
 #                                            or .claude/settings.json (repo); prints installed|up to date
 #   idleflow-run.sh context remove                 -> unregisters the hook from both settings files and deletes its copy
+#   idleflow-run.sh system-docs split              -> moves an old system-track design.md to architecture.md once, starts
+#                                            design.md from the template and commits the two
 #   idleflow-run.sh rollover check|how|restart     -> check: `busy: <what>` (exit 1) while a run is active, else `ready`; how: the
 #                                            restart this session gets (tmux, systemd or none); restart: asks for it 5 seconds
 #                                            on (exit 3 with the command to run by hand when nothing can restart it)
@@ -448,7 +450,7 @@ design_system_rel() { if [ "$(conventions_value docs)" = yes ]; then layout_path
 # A system project's design, invariants, decision log, budgets, stability policy and threat model
 # (track: system): in the docs folder whether the project docs are on or not, and committed even when
 # the rest of that folder is kept local, since tasks change them and every clone is held to them.
-system_rel() { echo "$(docs_dir_rel)/system"; }
+system_rel() { record_path system_dir "$(docs_dir_rel)/system"; }
 # The ids a task's plan line lists (`key: [A, B]`, `key: none`), one per line.
 plan_list() { # plan_list <task-id> <key>
   local v; v="$(plan_field "$1" "$2")"; v="${v//\`/}"
@@ -4108,7 +4110,9 @@ Task: $tid")
     mine=(); ex=()
     if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); ex+=(":(exclude,literal)${e:3}"); done < "$ACTIVE/dirty-before"; fi
     ensure_union_merge
-    sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
+    # every project's architecture, design and decision docs, wherever system_dir keeps them; the licence
+    # only under the system track
+    sysf=("$(system_rel)"); if [ "$(conventions_value track)" = system ]; then sysf+=(LICENSE); fi
     for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "${sysf[@]+"${sysf[@]}"}" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
@@ -4717,6 +4721,28 @@ Task: $tid")
     n="$("${G[@]}" rev-list --count 'HEAD..@{u}')"
     [ "$n" -gt 0 ] && echo "$n"
     exit 0
+    ;;
+  system-docs)
+    # The system track's design.md once held what architecture.md holds now: split moves it there once,
+    # starts design.md from the template, and commits the two files alone.
+    [ "${1:-}" = split ] || { echo "usage: idleflow-run.sh system-docs split" >&2; exit 2; }
+    sd="$(system_rel)"
+    if [ ! -f "$REPO/$sd/design.md" ] || ! grep -qx '## Thesis' "$REPO/$sd/design.md"; then
+      echo "system-docs: $sd/design.md has no old system-track sections; nothing to split"; exit 0
+    fi
+    if [ -e "$REPO/$sd/architecture.md" ]; then echo "system-docs: $sd/architecture.md exists already; merge the two by hand" >&2; exit 1; fi
+    if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- "$sd/design.md")" ]; then echo "system-docs: $sd/design.md has uncommitted changes; commit or discard them first" >&2; exit 1; fi
+    pname="$(sed -n '1s/^# \(.*\) — system design$/\1/p' "$REPO/$sd/design.md")"
+    if "${G[@]}" ls-files --error-unmatch -- "$sd/design.md" >/dev/null 2>&1; then "${G[@]}" mv -- "$sd/design.md" "$sd/architecture.md"
+    else mv "$REPO/$sd/design.md" "$REPO/$sd/architecture.md"; fi
+    sed -i.bak '1s/ — system design$/ — architecture/' "$REPO/$sd/architecture.md" && rm -f "$REPO/$sd/architecture.md.bak"
+    if [ -n "$pname" ]; then sed "1s/<Project name>/$(printf '%s' "$pname" | sed 's/[\\/&]/\\&/g')/" "$HERE/../templates/system/design.md" > "$REPO/$sd/design.md"
+    else cp "$HERE/../templates/system/design.md" "$REPO/$sd/design.md"; fi
+    if "${G[@]}" ls-files --error-unmatch -- "$sd/architecture.md" >/dev/null 2>&1; then
+      "${G[@]}" add -- "$sd/architecture.md" "$sd/design.md"
+      gcommit -m "docs: split the system design into architecture.md and design.md" -- "$sd/architecture.md" "$sd/design.md" >/dev/null
+    fi
+    echo "system-docs: $sd/design.md -> $sd/architecture.md; $sd/design.md starts from the template"
     ;;
   rollover)
     # Hands a long session off to a fresh conversation (commands/rollover.md). A restart ends every
@@ -6128,6 +6154,16 @@ Task: $tid")
       done < <(awk 'match($0, /^- \[[^]]*\] [A-Z][A-Z_]*: [^ ]* -> [^ ]* because/) {
           split($0, w, " "); key = w[3]; sub(/:$/, "", key); last[key] = w[6] "\t" $0; if (!(key in seen)) { seen[key] = 1; order[++n] = key }
         } END { for (i = 1; i <= n; i++) print order[i] "\t" last[order[i]] }' "$RUNS/config-proposals.md")
+    fi
+
+    # the product in prd.md, how it is built in the project docs (architecture.md, design.md)
+    ptech="$(grep -i -E '^## (.*[^a-z])?(architecture|two-year|stack|data models?|schemas?|database|system design|apis?)([^a-z]|$)' "$REPO/$(prd_rel)" 2>/dev/null | head -3 | sed 's/^#* *//' | paste -sd ';' - | sed 's/;/; /g' || true)"
+    [ -z "$ptech" ] || check_line warn prd-tech "$(prd_rel) still has sections on how the system is built: $ptech" "move them to $(system_rel)/architecture.md or design.md (procedures/repo-setup.md R2 step 5b)"
+    sysd="$REPO/$(system_rel)"
+    if [ -f "$sysd/design.md" ] && [ ! -f "$sysd/architecture.md" ] && grep -qx '## Thesis' "$sysd/design.md"; then
+      check_line warn system-docs "$(system_rel)/design.md has the old system-track sections, which architecture.md now holds" "idleflow-run.sh system-docs split"
+    elif [ -f "$CONVENTIONS" ] && ! purpose_local && [ ! -f "$sysd/architecture.md" ]; then
+      check_line warn system-docs "$(system_rel)/architecture.md is missing, so plans have no map of the parts, their boundaries and who owns which data" "/idleflow:setup (writes the project docs)"
     fi
 
     progress="$REPO/$(progress_rel)"

@@ -94,6 +94,9 @@ mean the default.
   `care: blitz` or `care: mvp` run skipped or let through, one `## ` entry per item, committed; the
   run that fixes an entry removes it in the same commit. `learning_log` is written only under
   `learning: teach`. The vocabulary file holds one term per concept for the repo's docs (`idleflow-run.sh vocab`).
+- `system_dir`: the folder of the project docs (`architecture.md`, `design.md`, `decisions.md`, and the
+  system track's others), `idleflow-docs/system` when unset. A team repo may keep them beside the docs
+  it publishes; setup asks once.
 - `layout`: `new` (default) keeps the docs people read in `idleflow-docs/` and idleflow's records in
   `.idleflow/`. `old` keeps the pre-layout places: the PRD, progress, index, vocabulary, debt and
   learning files at the repo root, and sessions, design system, market research and research under
@@ -267,15 +270,17 @@ without.
 How idleflow treats a project whose end users are programs and developers. Set by `/idleflow:init` and
 `/idleflow:setup`; `procedures/system-track.md` says how the docs, licence and CI pieces are made.
 
-- `track`: `app` (the default; a missing line means `app`) adds nothing to any run. `system` is for
-  an engine, library, backend runtime, database layer, protocol or other infrastructure: six docs in
-  the folder `idleflow-run.sh path system` prints (`design.md`, `invariants.md`, `decisions.md`, `budgets.md`,
-  `stability.md`, `threat-model.md`, from `templates/system/`) bind every run. Each plan task names
+- `track`: every project keeps `architecture.md`, `design.md` and `decisions.md` in the folder
+  `idleflow-run.sh path system` prints (from `templates/system/`); the planner reads them before each
+  plan and asks before a plan changes a boundary, a data owner or the stack. `app` (the default; a
+  missing line means `app`) adds nothing more. `system` is for an engine, library, backend runtime,
+  database layer, protocol or other infrastructure: `invariants.md`, `budgets.md`, `stability.md` and
+  `threat-model.md` there also bind every run. Each plan task names
   the invariants (`INV-<n>`) and budgets (`BUD-<n>`) its change could touch, and `idleflow-run.sh plan-check`
   requires both fields; test design adds property, fuzz or simulation cases for named invariants
   and end-to-end and packaging cases for API tasks; the correctness reviewer blocks on a broken
   invariant or a budget over its limit; the API reviewer judges breaking changes by `stability.md`;
-  the security reviewer checks against `threat-model.md`; doc-keeper keeps the six docs true to the
+  the security reviewer checks against `threat-model.md`; doc-keeper keeps the docs true to the
   code; the retro appends the run's system decisions to `decisions.md`.
 - `bench`: the command that runs the committed benchmark suite and prints one
   `BUD-<n> <number> <unit>` line per budget it measures. Asked and approved like `coverage` and

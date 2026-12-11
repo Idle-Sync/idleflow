@@ -76,6 +76,7 @@ index_file: idleflow-docs/index.md
 vocabulary_file: idleflow-docs/vocabulary.md
 index_rewrite: yes
 sessions_dir: idleflow-docs/sessions
+system_dir: unset
 session_names: time-author
 time_log: .idleflow/time-log.md
 debt_file: .idleflow/debt.md

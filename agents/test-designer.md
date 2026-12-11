@@ -21,7 +21,7 @@ Inputs in your prompt: the issue path, `context.md`, the draft `plan.md`, the le
 
    When your prompt gives `System: <folder>`, also:
    - a task whose `invariants:` names any: for each invariant (its heading in `<folder>/invariants.md`), property-based, fuzz or deterministic-simulation cases that try to break it, whichever fits the code it guards (concurrency: simulated interleavings and crashes under a fixed seed; storage: generated operation sequences checked against a model; protocol: fuzzed and reordered messages);
-   - a task with `api: true`: end-to-end cases across each real backend the seams in `<folder>/design.md` name, and a packaging case: pack the published package, install it in a clean folder, then import or run it.
+   - a task with `api: true`: end-to-end cases across each real backend the interfaces in `<folder>/architecture.md` name, and a packaging case: pack the published package, install it in a clean folder, then import or run it.
 
    Cover every class of case for what the task changes: the main behaviour, each boundary of its inputs and state, each way it can fail and what the end user or caller then sees, and recovery after a failure or an interruption. Leave out a case that only re-tests what an existing test already proves, and say which test proves it. A case for a file another task owns belongs to that task.
 5. **Strength.** Per task:
