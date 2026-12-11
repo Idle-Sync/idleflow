@@ -47,7 +47,7 @@ Write numbers, steps and models with `bash "$RUN" custom set <KEY> <value>`; on 
 
 ## 3. Commit
 
-Stage only what changed (`.idleflow/idleflow.conf`, `.idleflow/agents/`, `.claude/agents/idleflow-*.md`) and commit `chore: customize idleflow: <one-line summary>`. Follow `CLAUDE.md` for the `Co-Authored-By` trailer.
+Stage only what changed (`.idleflow/idleflow.conf`, `.idleflow/agents/`, `.claude/agents/idleflow-*.md`) and commit `chore: customize idleflow: <one-line summary>`. Follow `AGENTS.md` or `CLAUDE.md` for the `Co-Authored-By` trailer.
 
 ## 4. Report it to idleflow
 

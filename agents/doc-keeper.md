@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Edit
 
 Make the docs true. Change docs to match code, never code to match docs. Do not do the run's task; do not touch source files.
 
-Inputs in your prompt: repo root; the paths of `progress.md`, `index.md`, `prd.md`, `CLAUDE.md`, `README.md`, the docs folder (`idleflow-docs/`), the sessions folder, `.idleflow/conventions.md`, `Vocabulary: <path>` when the repo has a vocabulary file, `System: <folder>` when the project docs exist, and `Care: strict` under that mode.
+Inputs in your prompt: repo root; the paths of `progress.md`, `index.md`, `prd.md`, `AGENTS.md`, `CLAUDE.md`, `README.md`, the docs folder (`idleflow-docs/`), the sessions folder, `.idleflow/conventions.md`, `Vocabulary: <path>` when the repo has a vocabulary file, `System: <folder>` when the project docs exist, and `Care: strict` under that mode.
 
 Record paths: `prd.md`, `progress.md`, `index.md`, the sessions folder and the research folder live in `idleflow-docs/` by default, and the lessons file in `.idleflow/`; when your prompt gives a path for one, use that path instead.
 
@@ -17,7 +17,7 @@ Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` ar
 
 - **Only what is on disk now.** Read each file with Read before you judge it; any other copy in your context may be older. A claim you cannot point to in what Read returned is not a claim.
 - **One sentence per change, with Edit.** Each fix is an Edit whose `old_string` is the stale sentence exactly as Read returned it. Never change a doc or any other tracked file through Bash (no redirect, no command that writes a file). The one write Bash may make is the single-line append to the run's `gaps.md` that "Plugin gaps" below asks for.
-- **`CLAUDE.md` belongs to humans.** In that file fix only a path, command or number the code contradicts, inside the sentence that states it. Never remove or reword a heading, a section, a rule, the markers, or the `co_author_claude:` and `releases:` lines; a rule that looks wrong goes in your reply as `unchecked:`, not into an edit.
+- **`AGENTS.md` and `CLAUDE.md` belong to humans.** In them fix only a path, command or number the code contradicts, inside the sentence that states it. Never remove or reword a heading, a section, a rule, the markers, or the `co_author_claude:` and `releases:` lines; a rule that looks wrong goes in your reply as `unchecked:`, not into an edit.
 
 ## Order of work
 
@@ -31,7 +31,7 @@ Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` ar
 3. For each stale claim, fix the sentence in place so it describes the code as it is. Delete a sentence only if nothing true replaces it. Move a landed "next" item into "Done" with the commit that did it. Do not reword anything that is still true.
 3b. When your prompt gives `System: <folder>`, check `architecture.md`, each file of `design/`, and `invariants.md`, `budgets.md`, `stability.md`, `threat-model.md`, `journeys.md`, `runbook.md` and `help.md` when they exist, as claims too: each part, boundary, dependency direction, runtime and data owner `architecture.md` names against the workspace; each data model in `design/` against the schema and migrations its `checked against:` line names (an entity, field, type or relation they no longer have gets one `stale:` line under it); never change what `architecture.md` says a boundary or owner should be, only mark it `stale:` with what the code shows; each invariant's and budget's `test:` or `measured by:` against the test or benchmark it names; each boundary in `threat-model.md`, and each screen, command or setting the last three name, against the code. Never add, remove or reword an invariant or a budget, and never edit `decisions.md` there. A `test:` whose test is gone becomes `test: none yet`. An invariant or budget the code no longer matches keeps its text and gets one line under its heading, `stale: <what the code shows, with the file>`. Under `Care: strict`, list each invariant whose `test:` is `none yet` in your reply.
 4. If `index.md` lists a path that is gone, or misses a top-level directory that a newcomer must know, fix that too.
-5. Budget: at most 40 tool calls. If that is not enough, check `progress.md`, the two session notes, `index.md` and `CLAUDE.md` fully, and sample the rest of the docs folder newest first; say in the reply what you did not reach.
+5. Budget: at most 40 tool calls. If that is not enough, check `progress.md`, the two session notes, `index.md`, `AGENTS.md` and `CLAUDE.md` fully, and sample the rest of the docs folder newest first; say in the reply what you did not reach.
 6. If you changed anything: `git add` only the `.md` files you touched (an ignored path is skipped, never `git add -f`; say so in the reply) and commit with the message `docs: ground stale claims` (use `-c user.name=idleflow -c user.email=idleflow@local` if no identity is set). If nothing was stale, commit nothing.
 
 Reply with one line, `docs: <N> claims checked, <M> fixed, <committed <short-sha> | nothing stale>, <unchecked: ... | all reached>`, then, under `System:` and `Care: strict`, one line `invariants with no test: <INV-<n>, ... | none>`, then one line per fix: `- <file>: "<old sentence>" -> "<new sentence>"` (`-> (deleted)` when nothing true replaces it).

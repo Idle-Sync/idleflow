@@ -40,7 +40,7 @@ Stop, write nothing, and say what is still running when any of these holds:
   - every entry of `.idleflow/runs/<id>/after-merge.md`, with its `/idleflow:fix` command, ahead of any push;
   - each line of `.idleflow/runs/<id>/plan.md` "By hand after merge" that is not `none`: the change to make by hand in the main checkout;
   - a run that finished `needs-human`: its reason and, once that is dealt with, `/idleflow:feature resume <run id>`.
-- **Releases.** When `CLAUDE.md` says `releases: github-tagged` and a run this session proposed a tag (or every box of a `progress.md` milestone is ticked and it has no tag yet: `git tag --list`), the next step is the two commands of `${CLAUDE_PLUGIN_ROOT}/skills/release/SKILL.md` step 4, with the version filled in. Deploy steps named in `CLAUDE.md` or `progress.md` that have not run are next steps too.
+- **Releases.** When `AGENTS.md` or `CLAUDE.md` says `releases: github-tagged` and a run this session proposed a tag (or every box of a `progress.md` milestone is ticked and it has no tag yet: `git tag --list`), the next step is the two commands of `${CLAUDE_PLUGIN_ROOT}/skills/release/SKILL.md` step 4, with the version filled in. Deploy steps named in those or `progress.md` that have not run are next steps too.
 - **Restarts.** Tooling installed this session (`tooling_installed` above 0 in a run's `run.json`, or an install you ran) and plugin updates mean the next session starts with a Claude Code restart.
 - **Worktrees.** `bash "$RUN" wt audit`: every worktree but the main checkout, one line each, `<state> <branch> <path>`.
   - `merged` (clean, work in the default branch and on a remote) and `ignored` (merged, holding files git ignores, which go with them): removable; step 5 offers it.
@@ -62,7 +62,7 @@ When `docs: yes`:
    - "Next" is the handoff: a numbered list in the order the next session should do it, one line each, with the exact command where there is one. Order: uncommitted changes and unpushed commits, CI, restarts, release and deploy steps, `needs-human` runs and open deviations, then the first open box of the first unfinished milestone in `progress.md`. Put the human's notes from `$ARGUMENTS` where they belong.
    - "Open questions" holds what the human still has to decide.
 2. `progress.md`: one entry at the top, under `<!-- progress start -->`: `## <date> — session end`, at most four bullets: what landed this session, and the first two items of the handoff. Skip it when a run's retro already wrote an entry today and nothing landed since.
-3. Stage only those two files, plus any `idleflow-run.sh docs` regenerated, and commit: `docs: session handoff`. Follow `CLAUDE.md` for the `Co-Authored-By` trailer. `git add` refuses an ignored path: skip it, never `git add -f`, and say the note stays local.
+3. Stage only those two files, plus any `idleflow-run.sh docs` regenerated, and commit: `docs: session handoff`. Follow `AGENTS.md` or `CLAUDE.md` for the `Co-Authored-By` trailer. `git add` refuses an ignored path: skip it, never `git add -f`, and say the note stays local.
 
 No meta commentary in the note or the commit.
 

@@ -592,7 +592,7 @@ def cmd_outside(globs):
 
 
 # --- attribution guard ---------------------------------------------------------------------------
-# Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
+# Under `co_author_claude: no` in the repo's AGENTS.md or CLAUDE.md, no commit, tag, release or pull request carries a line that
 # credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 # so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 # trailer, so text that mentions one in a sentence is allowed.
@@ -674,10 +674,12 @@ def attribution_check(payload, cmd):
         root = repo_root(where)
         if root is None:
             continue
-        try:
-            rules = attr_read(os.path.join(root, "CLAUDE.md"))
-        except Exception:
-            continue
+        rules = ""
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            try:
+                rules += attr_read(os.path.join(root, name)) + "\n"
+            except Exception:
+                pass
         if not re.search(r"^co_author_claude:\s*no\s*$", rules, re.M):
             continue
         # the command that writes, up to the next command; each message value starts a paragraph of
@@ -707,7 +709,7 @@ def attribution_check(payload, cmd):
     for t in texts:
         if ATTR_LINES.search(t):
             refuse(payload,
-                "[idleflow] BLOCKED: under co_author_claude: no in CLAUDE.md, no commit, tag, release or pull request "
+                "[idleflow] BLOCKED: under co_author_claude: no in AGENTS.md or CLAUDE.md, no commit, tag, release or pull request "
                 "carries a line that credits an assistant or links a session (a co-author trailer naming "
                 "one, a session trailer or link, a generated-with footer). Remove that line and run it again.\n")
     return

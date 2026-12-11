@@ -38,7 +38,7 @@ For the lines `/idleflow:doctor` reports (`bash "$RUN" lessons --check`: `old <l
 
 ## Rules
 
-- Lessons live in the lessons file, never in `CLAUDE.md`.
+- Lessons live in the lessons file, never in `AGENTS.md` or `CLAUDE.md`.
 - Remove a lesson whose code is gone or that a later change made wrong; do not keep it for history.
 - One lesson per line; nothing else in the file uses a line that starts `- [`.
 - No meta commentary in the file or the commit.

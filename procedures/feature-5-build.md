@@ -24,7 +24,7 @@ Before the group's worktrees: the services check (step 0, "The services the test
    - its task id and worktree path;
    - the task's plan extract: paste the output of `bash "$RUN" extract <task-id>` (the one exception to the no-paste rule);
    - the absolute paths of `context.md` and `.idleflow/conventions.md`;
-   - `co_author_claude: <value>` (from `CLAUDE.md`; `no` when the file or the line is absent), `Commit format: <what bash "$RUN" commit-style prints>`;
+   - `co_author_claude: <value>` (from `AGENTS.md` or `CLAUDE.md`; `no` when absent), `Commit format: <what bash "$RUN" commit-style prints>`;
    - `Run commands with: bash "<absolute path of idleflow-run.sh>" exec <task-id> -- <command>`;
    - `Repo gate: <command>`, or `Repo gate: none` when `bash "$RUN" get gate` is empty (under `gate_runs: once`, the line that paragraph names);
    - `Known base failures: <absolute path>` when `.idleflow/runs/active/known-failures.md` exists; `Care: strict` under that mode;

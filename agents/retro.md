@@ -42,7 +42,7 @@ Not lessons: one-off bugs, things already in lessons.md (if a near-duplicate exi
      3. unpushed commits (`git rev-list --count @{u}..HEAD`, or `no upstream for <branch>`);
      4. CI not yet run, when this run's merged commits touch `.github/workflows/`;
      5. a Claude Code restart, when `run.json` has `tooling_installed` above 0;
-     6. when your prompt gives a proposed tag, the two commands from `CLAUDE.md` "Releases" with the version filled in, and any deploy step `CLAUDE.md` names for a release;
+     6. when your prompt gives a proposed tag, the two commands from `AGENTS.md` or `CLAUDE.md` "Releases" with the version filled in, and any deploy step they name for a release;
      7. every `deviations:` or `blocked_on:` in the task reports that is not `none`;
      8. every `unverified:` entry in the current review files of the merged tasks and of the checks after merge (`review/<id>-<kind>.md` and `review/merged-<kind>.md`, not the moved-aside `.<n>.md`): a `ci <job name>` entry as the job that must pass before the work ships; an `environment:` entry as the check to run once its cause is fixed, with the command; a `tool:` entry as the check to make by hand;
      9. every line of the run's `known-failures.md` that names an A-id of a task that merged (`t_merge` in `run.json`), as the failure on the base to fix, with its `/idleflow:fix` command;
