@@ -3510,7 +3510,7 @@ hp '{"hookEventName":"PreToolUse","cwd":"%s","toolName":"Bash","toolInput":{"com
 check "a guard reads Grok Build's payload" '[ "$hp1" = 2 ] && [ "$hp2" = 0 ]'
 hpo="$(hp '{"cwd":"/","workspacePaths":["/"],"toolCall":{"id":"1","name":"run_command","args":{"CommandLine":"cd %s && pkill -f node"}}}' "$gq" "$KILLG")"
 hpa="$(hp '{"workspacePaths":["%s"],"toolCall":{"id":"1","name":"run_command","args":{"CommandLine":"pkill -f node"}}}' "$gq" "$KILLG")"
-check "a guard reads Antigravity's payload, and refuses in the form it reads" 'printf "%s" "$hpa" | grep -q "\"decision\": \"deny\"" && [ -z "$hpo" ]'
+check "a guard reads Antigravity's payload, and refuses in the form it reads" 'echo "$hpa" | has -F "\"decision\": \"deny\"" && [ -z "$hpo" ]'
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: ../../../../zz\\n*** Add File: .idleflow-run/marker\\n+x\\n*** End Patch"}}' "$gw2" "$GUARD"; hp3=$hpc
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: .idleflow-run/result.md\\n@@\\n-a\\n+pkill -f node\\n*** End Patch"}}' "$gw2" "$GUARD"; hp4=$hpc
 hp '{"cwd":"%s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: result.md\\n@@\\n+pkill -f node\\n*** End Patch"}}' "$gq" "$KILLG"; hp5=$hpc
