@@ -2919,12 +2919,20 @@ usid="$(cat "$us/.git/uid" 2>/dev/null)"; ust="$(date -u +%Y-%m-%dT%H:%M:%S)"
 # a turn: <message id> <timestamp> <model> <input> <cache write> <cache read> <output>
 ust1() { printf '{"type":"assistant","timestamp":"%s.000Z","message":{"id":"%s","model":"%s","usage":{"input_tokens":%s,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":%s}}}\n' "$2" "$1" "$3" "$4" "$5" "$6" "$7"; }
 { ust1 m0 2001-01-01T00:00:00 big 900 900 900 900; ust1 m1 "$ust" big 1 20 300 5; ust1 m1 "$ust" big 1 20 300 40; ust1 m2 "$ust" big 2 0 100 10; ust1 m3 "$ust" "<synthetic>" 7 7 7 7; echo '{"type":"user","usage":"assistant"}'; echo 'not json "usage" "assistant"'; } > "$usp/s-1.jsonl"
-ust1 a1 "$ust" small 3 4 5 6 > "$usp/s-1/subagents/agent-x.jsonl"; printf '{"agentType":"idleflow:explorer"}' > "$usp/s-1/subagents/agent-x.meta.json"
+{ ust1 m1 "$ust" big 1 20 300 40; ust1 a1 "$ust" small 3 4 5 6; } > "$usp/s-1/subagents/agent-x.jsonl"; printf '{"agentType":"idleflow:explorer"}' > "$usp/s-1/subagents/agent-x.meta.json"
 ust1 b1 "$ust" big 8 8 8 8 > "$usp/s-2.jsonl"
 uso="$(cd "$us" && CLAUDE_CONFIG_DIR="$usc" bash "$RUN" usage | awk '{ $1 = $1; print }')"
-check "usage adds up the turns since the run started, per agent and model and billing class, a streamed turn once, another session's never" '[ "$uso" = "$(printf "%s\n" "agent model agents input cache_write cache_read output" "explorer small 1 3 4 5 6" "orchestrator big 1 3 20 400 50" "total 6 24 405 56")" ]'
+check "usage adds up the turns since the run started, per agent and model and billing class, a turn streamed or copied into an agent once, another session's never" '[ "$uso" = "$(printf "%s\n" "agent model agents input cache_write_5m cache_write_1h cache_read output" "explorer small 1 3 4 0 5 6" "orchestrator big 1 3 20 0 400 50" "total 6 24 0 405 56")" ]'
 ( cd "$us" && CLAUDE_CODE_SESSION_ID=s-2 CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) >/dev/null 2>&1; rm -f "$usp"/*.jsonl
-check "finish keeps the token use in run.json and the log, with the session that finished it, so it outlives the transcripts" '(cd "$us" && CLAUDE_CONFIG_DIR="$usc" bash "$RUN" usage "$usid") | has "^orchestrator  *big  *2  *11 " && has -F "\"cache_write\":28" "$us/.idleflow/runs/log.jsonl"'
+check "finish keeps the token use in run.json and the log, with the session that finished it, so it outlives the transcripts" '(cd "$us" && CLAUDE_CONFIG_DIR="$usc" bash "$RUN" usage "$usid") | has "^orchestrator  *big  *2  *11 " && has -F "\"cache_write_5m\":28" "$us/.idleflow/runs/log.jsonl"'
+# the run stopped at 11 and was resumed at 12 by another session
+{ ust1 c1 2026-01-01T10:30:00 big 1 5 0 0; ust1 c2 2026-01-01T11:30:00 big 100 0 0 0; ust1 c3 2026-01-01T13:30:00 big 1000 0 0 0; } > "$usp/s-3.jsonl"
+printf '{"type":"assistant","timestamp":"2026-01-01T12:30:00.000Z","message":{"id":"c4","model":"big","usage":{"input_tokens":10,"cache_creation_input_tokens":9,"cache_creation":{"ephemeral_1h_input_tokens":7}}}}\n' > "$usp/s-4.jsonl"
+printf '{"spans":[["s-3","2026-01-01T10:00:00Z","2026-01-01T11:00:00Z"],["s-4","2026-01-01T12:00:00Z","2026-01-01T13:00:00Z"]]}' > "$scratch/us.json"
+check "what a session did while the run was stopped is not the run's, and the two kinds of cache write are told apart" '[ "$(CLAUDE_CONFIG_DIR="$usc" idleflow_rt usage "$scratch/us.json" | awk "/^total/ { print \$2, \$3, \$4 }")" = "11 7 7" ]'
+printf '{"started":"2026-01-01T10:00:00Z","spans":[["s-3","2026-01-01T10:00:00Z",null]]}' > "$scratch/us.json"
+CLAUDE_CODE_SESSION_ID=s-4 idleflow_rt usage "$scratch/us.json" open
+check "a resume ends the span of the session before it and starts its own" '[ "$(idleflow_rt get "$scratch/us.json" spans | grep -c "\[\"s-3\",\"2026-01-01T10:00:00Z\",\"20.*\[\"s-4\",\"20[^\"]*\",null\]")" = 1 ]'
 ( cd "$us" && bash "$RUN" new use-b >/dev/null 2>&1; CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) > "$scratch/us.out" 2>&1
 check "a run whose transcripts are not there finishes as before" 'has "finished: done" "$scratch/us.out" && ! has "token use could not" "$scratch/us.out"'
 echo "--- context use: measured by a hook in idleflow repos only"

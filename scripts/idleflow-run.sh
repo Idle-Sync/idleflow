@@ -2518,6 +2518,7 @@ park_active() { # park_active <what to say first> [<anyway> [<how to park anyway
   move_active "$RUNS/$old" "parking the unfinished run" || exit 1
   if [ -f "$RUNS/$old/run.json" ]; then
     idleflow_rt set "$RUNS/$old/run.json" status '"abandoned"' || true
+    idleflow_rt usage "$RUNS/$old/run.json" park >/dev/null 2>&1 || true
     decisions_log "$old" || true
     if history_put "$old" "- run:" "$(history_run_line "$RUNS/$old/run.json" abandoned)"; then history_commit "$old" || true; fi
   fi
@@ -2958,9 +2959,10 @@ case "$cmd" in
     base_sha="$("${G[@]}" rev-parse -q --verify HEAD 2>/dev/null || true)"
     kj=""; [ -z "$kind" ] || kj=",\"kind\":\"$kind\""
     # the session that starts it, whose transcripts hold what the run uses (usage)
-    case "${CLAUDE_CODE_SESSION_ID:-}" in ""|*[!A-Za-z0-9-]*) sess="[]";; *) sess="[\"$CLAUDE_CODE_SESSION_ID\"]";; esac
+    now="$(date -u +%FT%TZ)"
+    case "${CLAUDE_CODE_SESSION_ID:-}" in ""|*[!A-Za-z0-9-]*) spans="[]";; *) spans="[[\"$CLAUDE_CODE_SESSION_ID\",\"$now\",null]]";; esac
     cat > "$ACTIVE/run.json" <<JSON
-{"id":"$id","plugin_version":$(json_str "$(plugin_version)"),"by":$(json_str "$(git config user.name || echo unknown)"),"slug":"$safe","base":$(json_str "$base"),"base_sha":"$base_sha","started":"$(date -u +%FT%TZ)","status":"planning","size":null,"tasks":{},"retries":0,"fixes":0,"gate_trips":0,"review_findings":0,"sessions":$sess${kj}}
+{"id":"$id","plugin_version":$(json_str "$(plugin_version)"),"by":$(json_str "$(git config user.name || echo unknown)"),"slug":"$safe","base":$(json_str "$base"),"base_sha":"$base_sha","started":"$now","status":"planning","size":null,"tasks":{},"retries":0,"fixes":0,"gate_trips":0,"review_findings":0,"spans":$spans${kj}}
 JSON
     echo "{\"repo\":$(json_str "$(native_path "$REPO")"),\"shared\":[],\"tasks\":{}}" > "$ACTIVE/ownership.json"
     # the human's own uncommitted changes as the run starts: snapshot never commits them (idleflow's
@@ -4346,6 +4348,7 @@ Task: $tid")
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
     idleflow_rt set "$ACTIVE/run.json" finished null
     idleflow_rt set "$ACTIVE/run.json" status '"building"'
+    idleflow_rt usage "$ACTIVE/run.json" open >/dev/null 2>&1 || true
     echo "resumed $rid: merged:${merged:- none}; to go on:${goon:- none}; to build again:${again:- none}; split:${split:- none} (tasks the run never started are built as planned)"
     ;;
   ci)
@@ -4494,7 +4497,7 @@ Task: $tid")
     PORTS_RUN_ID="$id" release_ports
     [ -z "$rt" ] || rm -rf "$rt"
     # what the run's sessions and agents used, kept in run.json before the log takes its copy
-    idleflow_rt usage "$RUNS/$id/run.json" write >/dev/null 2>&1 || echo "finish: the run's token use could not be read" >&2
+    idleflow_rt usage "$RUNS/$id/run.json" close >/dev/null 2>&1 || echo "finish: the run's token use could not be read" >&2
     if ! idleflow_rt finish "$RUNS/$id/run.json" "$status" "$RUNS/log.jsonl"; then
       echo "finish: run $id moved to $(native_path "$RUNS/$id"), but recording its end failed; set its status there and add its line to $(native_path "$RUNS/log.jsonl") by hand" >&2
       exit 1
