@@ -1822,7 +1822,7 @@ Task: T1" idleflow/r2/T1
   r4base="$(git rev-parse HEAD)"
   git switch -q -c idleflow/r4/blitz && echo d > d.txt && git add d.txt && commit -m d && git switch -q - && git merge -q --ff-only idleflow/r4/blitz
   printf '%s\n' '{"id":"r0","status":"done"}' '{"id":"r1","by":"x \"care\":\"strict\"","status":"done","tasks":{},"care":"blitz"}' '{"id":"r2","status":"done","tasks":{"T1":{"status":"approved"}},"care":"normal"}' '{"id":"r3","status":"needs-human","care":"mvp"}' "{\"id\":\"r4\",\"status\":\"done\",\"care\":\"blitz\",\"blitz_base\":\"$r4base\",\"blitz_branch\":\"idleflow/r4/blitz\"}" > .idleflow/runs/log.jsonl
-  printf '# Debt\n\n<!--\n## an example\n-->\n## No test for the export\n- kind: untested path\n- where: a.txt\n' > debt.md
+  printf '# Debt\n\n<!--\n## an example\n-->\n## No test for the export\n- kind: untested path\n- where: a.txt\n' > .idleflow/debt.md
 ) >/dev/null 2>&1
 rec="$(cd "$cr" && bash "$RUN" care-record)"
 check "care-record lists each run with its care, its status and the files its merges changed, a fast-forwarded light branch too" '[ "$rec" = "$(printf "r0 - done -\nr1 blitz done a.txt\nr2 normal done b.txt\nr3 mvp needs-human -\nr4 blitz done d.txt")" ]'
@@ -1867,8 +1867,8 @@ check "session notes are named by time and author" 'bash "$RUN" session-name | h
 # (the real date is looked up before the shim is on PATH, so the shim never runs itself)
 clock="$IDLEFLOW_TMP_ROOT/clock"; mkdir -p "$clock"
 printf '#!/bin/sh\n[ "$1" = "+%%Y%%m%%d-%%H%%M" ] && { echo 20260101-1200; exit 0; }\nexec "%s" "$@"\n' "$(command -v date)" > "$clock/date" && chmod +x "$clock/date"
-mkdir -p docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)"
-check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "docs/sessions/s_20260101-1200-human-2.md" ] && [ -e docs/sessions/s_20260101-1200-human.md ]'
+mkdir -p idleflow-docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)"
+check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "idleflow-docs/sessions/s_20260101-1200-human-2.md" ] && [ -e idleflow-docs/sessions/s_20260101-1200-human.md ]'
 rm -rf docs
 cp .idleflow/conventions.md "$d-conv.bak"
 sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
@@ -1897,20 +1897,20 @@ check "team-install refuses broken JSON"  '! bash "$RUN" team-install 2>/dev/nul
 printf '{}' > .claude/settings.json
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor's path check ignores the install note" 'echo "$doc" | has "^ok paths"'
-printf '# Index\n- `src/keep.py` code\n- `src/gone.py` removed\n- `origin/main` a branch\n```\nsrc/in-a-code-block.py\n```\n' > index.md
+mkdir -p idleflow-docs; printf '# Index\n- `src/keep.py` code\n- `src/gone.py` removed\n- `origin/main` a branch\n```\nsrc/in-a-code-block.py\n```\n' > idleflow-docs/index.md
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor finds a path the docs name that is gone" 'echo "$doc" | has "^warn paths: 1 path(s) the docs name do not exist: index.md: src/gone.py |"'
-rm -f index.md
-printf '# P\n## Must do (v1)\n- a — done when: b\n## Milestones\n1. one\n' > prd.md; printf '# Progress\n<!-- progress start -->\n' > progress.md
+check "doctor finds a path the docs name that is gone" 'echo "$doc" | has "^warn paths: 1 path(s) the docs name do not exist: idleflow-docs/index.md: src/gone.py |"'
+rm -f idleflow-docs/index.md
+printf '# P\n## Must do (v1)\n- a — done when: b\n## Milestones\n1. one\n' > idleflow-docs/prd.md; printf '# Progress\n<!-- progress start -->\n' > idleflow-docs/progress.md
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor finds milestones still in prd.md" 'echo "$doc" | has "^warn milestones: milestones are still in prd.md"'
-printf '# P\n## Must do (v1)\n- a — done when: b\n' > prd.md; printf '# Progress\n## Milestones\n### M1: one\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
+check "doctor finds milestones still in prd.md" 'echo "$doc" | has "^warn milestones: milestones are still in idleflow-docs/prd.md"'
+printf '# P\n## Must do (v1)\n- a — done when: b\n' > idleflow-docs/prd.md; printf '# Progress\n## Milestones\n### M1: one\n- [ ] a\n## Log\n<!-- progress start -->\n' > idleflow-docs/progress.md
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor accepts milestones in progress.md" 'echo "$doc" | has "^ok milestones"'
-printf '# Progress\n## Milestones\n### M1: one\n- [x] a (run r1)\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
+printf '# Progress\n## Milestones\n### M1: one\n- [x] a (run r1)\n- [ ] a\n## Log\n<!-- progress start -->\n' > idleflow-docs/progress.md
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor finds a milestone item a merge doubled" 'echo "$doc" | has "^warn milestones: listed twice under Milestones (a merge kept both sides): a"'
-rm -f prd.md progress.md
+rm -f idleflow-docs/prd.md idleflow-docs/progress.md
 
 echo "--- customize"
 bash "$RUN" custom set DIFF_LIMIT 3000 >/dev/null
@@ -2179,7 +2179,7 @@ cp "$d-conv-rel.bak" .idleflow/conventions.md && rm -f "$d-conv-rel.bak"
 
 echo "--- detect: settings a repo with its own rules needs"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name H && git config user.email h@h \
-  && mkdir -p .idleflow docs/sessions tools && printf 'mode: repo\n' > .idleflow/conventions.md && echo l > lessons.md \
+  && mkdir -p .idleflow docs/sessions tools && printf 'mode: repo\nlayout: old\n' > .idleflow/conventions.md && echo l > lessons.md \
   && echo p > docs/progress.md && touch docs/sessions/s_0001.md && printf '# Index\n' > index.md \
   && printf '# Changelog\n## Unreleased\n' > CHANGELOG.md && printf 'Never write outside this folder.\n' > CLAUDE.md \
   && echo 'print(1)' > tools/gate.py && git add -A && git commit -qm "chore: start" \
@@ -2218,13 +2218,13 @@ fj2="$(mktemp -d)"; ( cd "$fj2" && git init -q && printf 'dev:=1\nPORT ?= 1\n' >
 det_j2="$(cd "$fj2" && bash "$RUN" detect)"; rm -rf "$fj2"
 check "a make assignment is not taken for a target" '! echo "$det_j2" | has "^suggest preview:"'
 check "detect suggests one preview when package.json and a justfile both have one" '[ "$(echo "$det_j" | grep -c "^suggest preview:")" = 1 ] && echo "$det_j" | has "^suggest preview: npm run dev —"'
-fv="$(mktemp -d)"; ( cd "$fv" && git init -q && printf '| use | means | never write |\n|---|---|---|\n| main checkout | the working tree of the repo | `main repo` |\n' > vocabulary.md && printf 'Open the main repo first, the main repo again.\n' > notes.md && git add vocabulary.md notes.md && git -c user.name=t -c user.email=t@example.invalid commit -q -m docs )
+fv="$(mktemp -d)"; ( cd "$fv" && git init -q && mkdir idleflow-docs && printf '| use | means | never write |\n|---|---|---|\n| main checkout | the working tree of the repo | `main repo` |\n' > idleflow-docs/vocabulary.md && printf 'Open the main repo first, the main repo again.\n' > notes.md && git add idleflow-docs/vocabulary.md notes.md && git -c user.name=t -c user.email=t@example.invalid commit -q -m docs )
 docv="$(cd "$fv" && bash "$RUN" doctor 2>/dev/null; true)"
-check "the doctor reports docs that use a spelling the vocabulary file bans, and points to the backfill" 'echo "$docv" | has -F "warn vocab: 1 line(s) in the repo" && echo "$docv" | has -F "s Markdown use a spelling vocabulary.md bans | fix: /idleflow:vocab backfill"'
+check "the doctor reports docs that use a spelling the vocabulary file bans, and points to the backfill" 'echo "$docv" | has -F "warn vocab: 1 line(s) in the repo" && echo "$docv" | has -F "s Markdown use a spelling idleflow-docs/vocabulary.md bans | fix: /idleflow:vocab backfill"'
 printf 'Open the main checkout first.\n' > "$fv/notes.md"
 check "the doctor is quiet once the docs use the vocabulary" '! (cd "$fv" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn vocab:"'
-printf '# Vocabulary\n' > "$fv/vocabulary.md"
-check "the doctor reports a vocabulary file it cannot check" '(cd "$fv" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn vocab: vocabulary.md could not be checked"'
+printf '# Vocabulary\n' > "$fv/idleflow-docs/vocabulary.md"
+check "the doctor reports a vocabulary file it cannot check" '(cd "$fv" && bash "$RUN" doctor 2>/dev/null; true) | has "^warn vocab: idleflow-docs/vocabulary.md could not be checked"'
 rm -r -- "$fv"
 rm -rf "$f"
 
@@ -2235,7 +2235,7 @@ if [ "$(git -C "$HERE/.." rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$HERE
   check "idleflow's own repo keeps its templates' generated blocks empty" '( cd "$HERE/.." && bash scripts/idleflow-run.sh docs --check >/dev/null 2>&1 )'
 fi
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name Ada && git config user.email a@a && mkdir -p .idleflow src \
-  && printf 'mode: repo\n' > .idleflow/conventions.md && touch pnpm-lock.yaml \
+  && printf 'mode: repo\nlayout: old\n' > .idleflow/conventions.md && touch pnpm-lock.yaml \
   && printf '{"scripts":{"test":"vitest `run`"},"dependencies":{"react":"^19.0.0"}}' > package.json \
   && printf 'build:\n\tcc x\nVAR := 1\n' > Makefile && echo a > src/a.ts \
   && printf '# Progress\n\n## Milestones\n\n### M1: Sign in — users sign in\n- [x] a\n- [ ] b\n\n## Log\n<!-- progress start -->\n' > progress.md \
@@ -2346,7 +2346,7 @@ check "no node_modules in main, no suggestion" '! (cd "$f" && bash "$RUN" detect
 rm -rf "$f"
 echo "--- which files idleflow-run.sh docs keeps"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name Ada && git config user.email a@a && mkdir -p .idleflow docs templates \
-  && printf 'mode: repo\nindex_file: docs/index.md\n' > .idleflow/conventions.md && printf 'docs/\n' >> .git/info/exclude \
+  && printf 'mode: repo\nlayout: old\nindex_file: docs/index.md\n' > .idleflow/conventions.md && printf 'docs/\n' >> .git/info/exclude \
   && printf '# Progress\n\n## Milestones\n\n### M1: Sign in\n- [x] a\n- [x] b\n- [ ] c\n' > progress.md \
   && printf '# Index\n<!-- idleflow:generated milestones -->\n<!-- idleflow:end -->\n' > docs/index.md \
   && printf '# Index template\n<!-- idleflow:generated files -->\n<!-- idleflow:end -->\n' > templates/index.md \
@@ -2442,7 +2442,7 @@ check "while_waiting is a conventions setting idleflow-run.sh reads" 'grep -q "l
 check "explain is a conventions setting idleflow-run.sh reads" 'grep -q "services_start language tone explain" "$HERE/idleflow-run.sh"'
 
 # one term per concept: idleflow-run.sh vocab over idleflow's own Markdown, and what it counts as a hit
-check "idleflow's own Markdown uses one term per concept (vocabulary.md)" '(cd "$HERE/.." && bash "$RUN" vocab --all) > "$scratch/vocab.out" 2>&1'
+check "idleflow's own Markdown uses one term per concept (vocabulary.md)" '(cd "$HERE/.." && bash "$RUN" vocab --file vocabulary.md --all) > "$scratch/vocab.out" 2>&1'
 printf '%s\n' '| use | means | never write |' '|---|---|---|' '| main checkout | the repo outside the worktrees | main repo, run dir |' '| end user | who uses the product | |' '| human | who runs idleflow | user |' > "$scratch/vocab.md"
 printf '%s\n' 'in the main repo' 'in `main repo` code' '```sh' 'main repo' '```' 'the Main Repo, twice: main repo' 'a user and end users' 'superuser, end user' 'a quote: "main repo" <!-- vocab: allow -->' 'run dir' > "$scratch/vdoc.md"
 printf 'the run dir\r\n' >> "$scratch/vdoc.md"
@@ -2678,7 +2678,7 @@ check "/idleflow:refine writes the edge cases where idleflow-run.sh path researc
 lr="$scratch/launchfx"; mkdir -p "$lr/.idleflow/runs/20261201-000000-m1" "$lr/.idleflow/runs/active" "$lr/kit/video" && git -C "$lr" init -q
 printf '{"status": "done", "tasks": {"T1": {"status": "approved", "t_merge": 1}}}\n' > "$lr/.idleflow/runs/20261201-000000-m1/run.json"; printf '{}\n' > "$lr/.idleflow/runs/active/run.json"
 mkdir -p "$lr/.idleflow/runs/20261201-000000-audit"; printf '{"status": "done", "tasks": {}}\n' > "$lr/.idleflow/runs/20261201-000000-audit/run.json"
-printf '# Progress\n- [x] Players can join a table (run 20261201-000000-m1)\n- [ ] Players can chat at the table\n' > "$lr/progress.md"
+mkdir -p "$lr/idleflow-docs"; printf '# Progress\n- [x] Players can join a table (run 20261201-000000-m1)\n- [ ] Players can chat at the table\n' > "$lr/idleflow-docs/progress.md"
 printf -- '- Join a table in one tap — source: progress: "Players can join a table"\n- Seats four players — source: run 20261201-000000-m1\n' > "$lr/kit/claims.md"
 : > "$lr/kit/video/theme.ogg"; printf -- '- video/theme.ogg — a music library — CC0 — https://example.org/theme\n- video/font.woff2 — a font library — — https://example.org/font\n' > "$lr/kit/licences.md"
 check "launch-check passes a kit whose claims are all traced and whose assets are all licensed" '(cd "$lr" && bash "$RUN" launch-check kit/)'
@@ -2879,6 +2879,15 @@ check "a moved folder the human kept out of git stays out, the lessons leave doc
 lf="$(mktemp -d)"
 ( cd "$lf" && git init -q && mkdir -p .idleflow docs/research && printf 'docs: no\n' > .idleflow/conventions.md && echo '# Site' > index.md && echo r > docs/research/notes.md && echo '# Our debts' > debt.md && git add -A && commit -m own )
 check "files of the project's own named like idleflow's are not moved or reported" '[ -z "$(cd "$lf" && bash "$RUN" layout)" ] && (cd "$lf" && bash "$RUN" doctor 2>/dev/null; true) | has "^ok docs-place" && [ "$(cd "$lf" && bash "$RUN" layout move)" = "layout: nothing to move" ]'
+# a team's repo is asked before the move, by its purpose or, with none set, by who committed to it
+la="$(mktemp -d)"
+( cd "$la" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo team > .idleflow/purpose && echo '# P' > prd.md && git add -A && commit -m old ) >/dev/null 2>&1
+lat="$(cd "$la" && bash "$RUN" migrate 2>&1)"
+lap="$(cd "$la" && bash "$RUN" path --relative prd)"
+( cd "$la" && rm .idleflow/purpose && git -c user.name=Second -c user.email=second@example.invalid commit -q --allow-empty -m two ) >/dev/null 2>&1
+lau="$(cd "$la" && bash "$RUN" migrate 2>&1)"
+( cd "$la" && echo own > .idleflow/purpose && bash "$RUN" migrate ) >/dev/null 2>&1
+check "the move waits for a yes in a team's repo or one several people commit to, which keeps its files where they are, and needs none in the human's own" 'echo "$lat" | has -F "wait for your yes" && echo "$lau" | has -F "wait for your yes" && [ "$lap" = prd.md ] && [ -f "$la/idleflow-docs/prd.md" ]'
 # after the one move the old places are the project's: what appears there is never read, moved or committed
 ( cd "$lm" && mkdir -p docs/research && echo d > docs/research/draft.md && echo own > progress.md && bash "$RUN" snapshot ) >/dev/null 2>&1
 check "after the move the project's own docs/research and root progress.md are never idleflow's" '[ "$(cd "$lm" && bash "$RUN" path --relative research)" = idleflow-docs/research ] && [ "$(cd "$lm" && bash "$RUN" migrate)" = "migrate: nothing to move" ] && [ "$(git -C "$lm" status --porcelain -uall | sort | tr "\n" ",")" = "?? docs/research/draft.md,?? progress.md," ] && (cd "$lm" && bash "$RUN" doctor 2>/dev/null; true) | has "^ok docs-place"'
@@ -2889,7 +2898,7 @@ check "a repo set up with the layout never reads, moves or commits the project's
 check "layout keep leaves the files in the old places to the project" '[ -z "$(cd "$ln" && bash "$RUN" layout)" ] && has -x "layout: new" "$ln/.idleflow/conventions.md" && [ "$(cd "$ln" && bash "$RUN" path --relative progress)" = idleflow-docs/progress.md ]'
 # the move never writes through a link a repo holds
 ls="$(mktemp -d)"; lso="$(mktemp -d)"; echo keep > "$lso/target"
-( cd "$ls" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf '[p](prd.md)\n' > README.md && ln -s "$lso/target" README.md.layout.tmp && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
+( cd "$ls" && git init -q && mkdir -p .idleflow && echo own > .idleflow/purpose && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf '[p](prd.md)\n' > README.md && ln -s "$lso/target" README.md.layout.tmp && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
 ( cd "$ls" && git rm -rq --cached idleflow-docs && mv idleflow-docs/prd.md prd.md && rmdir idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && ln -s "$lso" idleflow-docs && git add -A && commit -m linked ) >/dev/null 2>&1
 lsm="$(cd "$ls" && bash "$RUN" migrate 2>&1)"; lsr=$?
 if [ -L "$ls/idleflow-docs" ]; then

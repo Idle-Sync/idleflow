@@ -4680,9 +4680,17 @@ Task: $tid")
     # the one move of a repo set up before idleflow-docs/: its files keep working where they are while a
     # run's worktrees exist or two copies of one need the human, and move at a later start
     migrate_layout() {
-      local due old new ln gd
+      local due old new ln gd ask=""
       if purpose_local; then return 0; fi
       due="$(layout_pending due)"; [ -n "$due" ] || return 0
+      # a team's repo is asked first (procedures/repo-setup.md R2 step 6); one with no purpose yet counts
+      # as a team's when more than one person has committed to it
+      case "$(purpose_value)" in
+        own) ;;
+        team) ask=1;;
+        *) [ "$("${G[@]}" log --format=%an 2>/dev/null | awk '$0 != "idleflow"' | sort -u | wc -l | tr -d ' ')" -le 1 ] || ask=1;;
+      esac
+      if [ -n "$ask" ]; then echo "migrate: idleflow's docs wait for your yes to move to $DOCS_DIR/ (idleflow-run.sh layout move due)"; return 0; fi
       while read -r old new; do
         [ ! -e "$REPO/$new" ] || { echo "migrate: both $old and $new exist; keep one by hand, so the rest can move"; return 0; }
       done <<< "$due"
