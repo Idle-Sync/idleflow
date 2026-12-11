@@ -450,7 +450,7 @@ layout_linked() {
   local p
   while IFS= read -r p; do
     if [ -n "$p" ] && [ -L "$REPO/$p" ]; then printf '%s\n' "$p"; return 0; fi
-  done < <(printf '%s\n' .idleflow .idleflow/conventions.md docs "$DOCS_DIR"; printf '%s\n' "$1" | tr ' ' '\n')
+  done < <(printf '%s\n' .idleflow .idleflow/conventions.md .gitignore docs "$DOCS_DIR"; printf '%s\n' "$1" | tr ' ' '\n')
   return 1
 }
 # the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
