@@ -3442,6 +3442,43 @@ check "each of Antigravity's agents names one of its models and its tools" '[ "$
 pg="$(cd "$scratch/pk-antigravity" && "$cxpy" -c 'import json; [print(h["command"]) for g in json.load(open("hooks.json"))["idleflow"]["PreToolUse"] for h in g["hooks"]]' | tr -d '\r' | while IFS= read -r c; do printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":"/"}' | bash -c "$c"; echo "$?"; done | tr -d '\r' | tr '\n' ' ')"
 check "Antigravity's hooks file starts each guard, and a call nothing refuses is answered" '[ "$pg" = "{\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 " ]'
 
+echo "--- the structure score: circles, coupling, change locality, file size, naming"
+st="$(mktemp -d)"; git -C "$st" init -q
+sts() { ( cd "$st" && git add -A && bash "$RUN" structure 2>&1 ); }
+mkdir -p "$st/src/billing" "$st/src/users" "$st/src/shared" "$st/tests"
+for n in 1 2 3 4; do
+  echo "export const b$n = $n" > "$st/src/billing/b$n.ts"
+  echo "export const u$n = $n" > "$st/src/users/u$n.ts"
+  echo "export const s$n = $n" > "$st/src/shared/s$n.ts"
+done
+printf "import { s1 } from '../shared/s1.js'\nimport './style.css'\n" >> "$st/src/billing/b1.ts"
+printf "import { b1 } from '@/billing/b1'\nimport React from 'react'\n" >> "$st/src/users/u1.ts"
+printf "import '../src/users/u1'\n" > "$st/tests/a.test.ts"
+sto="$(sts)"
+check "structure finds no circle where imports go one way, and says what it cannot measure" 'echo "$sto" | has -xF "ok structure-cycles: 10.0 of 10: no modules import each other in a circle" && echo "$sto" | has "^skip structure-coupling: not measured: fewer than 30 files" && echo "$sto" | has "^skip structure-locality: not measured: only 0 commits" && echo "$sto" | has "^ok structure: healthy (10.0 of 10 over 12 files)"'
+printf "// import '../users/u1'\nimport type { u1 } from '../users/u1'\n" >> "$st/src/shared/s1.ts"
+stt="$(sts)"
+printf "import { u1 } from '../users/u1'\n" >> "$st/src/shared/s1.ts"
+sto="$(sts)"
+check "structure sees a circle through a path alias and a .js name, but not one a comment or a type alone makes" 'echo "$stt" | has "^ok structure-cycles" && echo "$sto" | has -F "structure-cycles: 0.0 of 10: 3 modules import each other in a circle (src/billing, src/shared, src/users), 100% of the files" && ! echo "$sto" | has "^ok structure:"'
+printf "import { gone } from './gone'\nimport { lost } from './lost'\nimport { none } from './none'\n" >> "$st/src/billing/b2.ts"
+sto="$(sts)"; check "structure gives no circles where too many imports cannot be followed" 'echo "$sto" | has "^skip structure-cycles: not measured: 3 of 6 imports"'
+git -C "$st" rm -rqf src tests; mkdir -p "$st/src/pk/alpha" "$st/src/pk/beta"
+for n in 0 1 2 3 4; do : > "$st/src/pk/alpha/a$n.py"; : > "$st/src/pk/beta/b$n.py"; done
+: > "$st/src/pk/__init__.py"; : > "$st/src/pk/alpha/__init__.py"; : > "$st/src/pk/beta/__init__.py"
+printf 'from pk.alpha import a1\n' > "$st/src/pk/__init__.py"; printf 'import pk\n' > "$st/src/pk/alpha/a1.py"; printf 'from ..beta.b1 import x\n' > "$st/src/pk/alpha/a2.py"
+printf 'from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pk.alpha import a2\n' > "$st/src/pk/beta/b1.py"
+stt="$(sts)"; printf 'def f():\n    from pk.alpha import a2\n' > "$st/src/pk/beta/b1.py"; sto="$(sts)"
+check "structure reads Python imports, relative and inside a function, but not those for types alone or a package's own" 'echo "$stt" | has "^ok structure-cycles" && echo "$sto" | has -F "2 modules import each other in a circle (src/pk/alpha, src/pk/beta)"'
+stc() { git -C "$st" add -A && git -C "$st" -c user.name=t -c user.email=t@t commit -qm "$1"; }
+stc one
+for n in $(seq 1 50); do echo "# $n" >> "$st/src/pk/alpha/a3.py"; echo "# $n" >> "$st/src/pk/alpha/a4.py"; echo "# $n" >> "$st/src/pk/main.py"; stc "$n"; done
+sto="$(sts)"; check "structure counts a commit to one module and the file that wires it as staying in one" 'echo "$sto" | has -E "^ok structure-locality: 10[.]0 of 10: (98|100)% of the last 5[01] commits"'
+awk 'BEGIN { for (i = 0; i < 900; i++) print "x = " i }' > "$st/src/pk/beta/utils.py"
+sto="$(sts)"; check "structure names long files and names that say nothing" 'echo "$sto" | has -F "structure-file-size: " && echo "$sto" | has -F "src/pk/beta/utils.py: 901" && echo "$sto" | has -F "1 file under a name that says nothing (src/pk/beta/utils.py)"'
+stb="$(mktemp -d)"; git -C "$stb" init -q; sto="$(cd "$stb" && bash "$RUN" structure)"
+check "structure judges no repo too small to judge, and writes nothing" 'echo "$sto" | has "^skip structure: 0 files of code" && [ -z "$(git -C "$stb" status --porcelain)" ]'
+
 echo "--- the code map: where a name is defined, who calls it, what it uses"
 cm="$(mktemp -d)"; cmh="$(mktemp -d)"
 ( cd "$cm" && git init -q && mkdir -p lib && printf 'class Store:\n    def save(self, x):\n        return check(x)\n\ndef check(x):\n    return len(x)\n' > lib/store.py \

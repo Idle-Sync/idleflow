@@ -225,6 +225,7 @@
 #                                            vocabulary file is not checked (exit 0, and it says so)
 #   idleflow-run.sh commands                       -> the repo's commands (worktree_setup, gate, ..., services) as committed, approved or unapproved here
 #   idleflow-run.sh approve <key>                  -> records this human's approval of that exact committed command (local git config)
+#   idleflow-run.sh structure                      -> how well the folders hold the code: a score per dimension and a band (healthy, watch, act)
 #   idleflow-run.sh agent <name>                   -> how to spawn that agent here: agent, model, extra instructions, contract
 #   idleflow-run.sh models [check|refresh|probe [tier...]|unavailable <model> [why]|available <model>|<tier>]
 #                                         -> what each model tier is on this harness (IDLEFLOW_HARNESS, else the one
@@ -6115,6 +6116,11 @@ Task: $tid")
     if [ -n "$latest" ] && version_newer "$(plugin_version)" "$latest"; then
       echo "idleflow $latest is available (installed $(plugin_version)). Update between sessions: $(update_how)."
     fi
+    ;;
+  structure)
+    # how well the repo's folders hold its code, as doctor lines; it changes nothing
+    [ -n "$_IDLEFLOW_PY" ] || { echo "structure: needs Python 3.8 or newer" >&2; exit 1; }
+    "$_IDLEFLOW_PY" -I "$(native_path "$HERE/structure.py")" "$(native_path "$REPO")"
     ;;
   space)
     # Where the disk and memory go, as doctor lines: each checkout and what of it git ignores, the

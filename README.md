@@ -394,6 +394,7 @@ scripts/rt.sh                   finds the Python (>= 3.8) the scripts run idlefl
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)
 scripts/idleflow.py             the JSON / gate / guard logic (Python)
 scripts/codemap.py              the code map: definitions, calls and imports of a repo, in SQLite
+scripts/structure.py            the structure score: how well a repo's folders hold its code (idleflow-run.sh structure)
 scripts/port.py                 builds the Codex, Grok Build and Antigravity packages from this source
 scripts/selftest.sh             end-to-end check of the scripts in a throwaway repo
 scripts/slop-scan.sh            the static tier of /idleflow:unslopify: catalogue patterns found in UI source
