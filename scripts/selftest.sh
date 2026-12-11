@@ -3513,6 +3513,8 @@ for text, want in [
         ("const a = require('./x')", ["./x"]), ("const a = await import('./x')", ["./x"]), ("import('./x').then(f)", ["./x"]),
         ("import { type as t } from './x'", ["./x"]), ("import { type A as B } from './x'", []),
         ("const tick = /`/g\nimport './x'", ["./x"]), ("s.split(/[/`]/)\nimport './x'", ["./x"]), ("a = b / c; import './x'; d = e / `f`", ["./x"]),
+        ("f = s => /`/\nimport './x'", ["./x"]), ("function f() { return /`/ }\nimport './x'", ["./x"]), ("f(\n  /`/)\nimport './x'", ["./x"]),
+        ("const avg = total! / n // import './y'", []), ("m[k]! / 2; const q = require('./x') / 3", ["./x"]), ("const a = <p>{/* ` */}</p>\nimport './x'", ["./x"]),
         ("import a = require('./x')", ["./x"]), ("g('pages/*'); const a = require('./x') /** doc */", ["./x"]),
         ("import type { A } from './x'", []), ("import { type A } from './x'", []), ("export type { A } from './x'", []),
         ("type A = import('./x').A", []), ("let s = \"import a from './x'\"", []), ("let a = 1 // import './x'", []),
@@ -3521,7 +3523,7 @@ for text, want in [
 
 start = time.time()
 for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000,
-             "=/[=/]" * 160000, "=/a[" * 240000, "=" + " " * 990000, "= " * 490000):
+             "=/[=/]" * 160000, "=/a[" * 240000, "=" + " " * 990000, "= " * 490000, "[=/" * 300000, ("[=/" * 33 + "]") * 9000):
     S.js_names(text)
 if time.time() - start > 60:
     print("crafted source took %d seconds to read" % (time.time() - start))

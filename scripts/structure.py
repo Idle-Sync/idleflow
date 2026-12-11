@@ -177,8 +177,8 @@ def one_module(module):
 # Read left to right, so that a comment or a string is never read as code. Every form ends at the end of the
 # text at the latest, which keeps the reading linear whatever the file holds.
 JS_TOKEN = re.compile(r"""//[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?"""
-                      # a regular expression, where a value starts; cut short, so that failing to end one stays cheap
-                      r"""|(?<=[=(,:;\[!&|?{])[ \t]*/(?![/*])(?:[^/\\\[\n]|\\[^\n]|\[(?:[^\]\\\n]|\\[^\n]){0,100}\]){1,200}/"""
+                      # a regular expression, where a value starts (x! / y is a division); at the end of its line at the latest
+                      r"""|(?:(?<=[=(,:;\[!&|?{])|(?<==>)|(?<=\breturn))(?<![\w$)\]]!)\s*/(?![/*])(?:[^/\\\[\n]|\\[^\n]|\[(?:[^\]\\\n]|\\[^\n])*\]?)+/?"""
                       r"""|[\w$]+|[^\s\w]""", re.S)
 
 
