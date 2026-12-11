@@ -444,6 +444,15 @@ layout_pending() {
   if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ] && { [ "${1:-}" != due ] || layout_due lessons docs/lessons.md; }; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
   return 0
 }
+# layout_linked <pending lines>: the first path of the move that is a symbolic link, whose target may lie
+# outside the repo, so the move never writes through one; exit 1 when there is none
+layout_linked() {
+  local p
+  while IFS= read -r p; do
+    if [ -n "$p" ] && [ -L "$REPO/$p" ]; then printf '%s\n' "$p"; return 0; fi
+  done < <(printf '%s\n' .idleflow .idleflow/conventions.md docs "$DOCS_DIR"; printf '%s\n' "$1" | tr ' ' '\n')
+  return 1
+}
 # the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
 docs_dir_rel() { if [ "$(conventions_value layout)" = old ]; then echo docs; else echo "$DOCS_DIR"; fi; }
 prd_rel() { layout_path prd; }
@@ -4521,6 +4530,7 @@ Task: $tid")
         # a repo that kept the old places can still move them later
         if [ "${2:-}" = due ]; then pend="$(layout_pending due)"; else pend="$(layout_pending all)"; fi
         [ -n "$pend" ] || { echo "layout: nothing to move"; exit 0; }
+        if ln="$(layout_linked "$pend")"; then echo "layout: $ln is a symbolic link; nothing was moved" >&2; exit 1; fi
         # worktrees branch from HEAD; a move once they exist would meet the renames at every merge
         if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
           echo "layout: idleflow worktrees exist; move the files once their run has merged and removed them" >&2; exit 1
@@ -4587,7 +4597,7 @@ Task: $tid")
           else case "$new" in *.md) rewrite+=("$new	$(dirname "$old")");; esac; fi
         done <<< "$pend"
         for f in README.md CLAUDE.md "$DOCS_DIR"/*.md; do
-          [ -f "$REPO/$f" ] || continue
+          if [ ! -f "$REPO/$f" ] || [ -L "$REPO/$f" ]; then continue; fi
           printf '%s\n' "${rewrite[@]+"${rewrite[@]}"}" | cut -f1 | grep -xF -- "$f" >/dev/null || rewrite+=("$f	$(dirname "$f")")
         done
         # the file with its links following the move (exit 3: none changed); LINKS=report prints, in
@@ -4632,16 +4642,17 @@ Task: $tid")
               }
               if (!rep) print out line }
             END { exit hit ? 0 : 3 }' "$@"; }
+        ltmp="$(mktemp)"
         for r in ${rewrite[@]+"${rewrite[@]}"}; do
           f="${r%%	*}"; from="${r#*	}"
-          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" LINKS=rewrite SHOW="" layout_links "$REPO/$f" > "$REPO/$f.layout.tmp"; then
-            mv "$REPO/$f.layout.tmp" "$REPO/$f"
+          if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" LINKS=rewrite SHOW="" layout_links "$REPO/$f" > "$ltmp"; then
+            cat "$ltmp" > "$REPO/$f"
             if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
             elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
             echo "layout: rewrote links in $f"
           else
-            arc=$?; rm -f "$REPO/$f.layout.tmp"
-            [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map"; exit 1; }
+            arc=$?
+            [ "$arc" = 3 ] || { echo "layout: the links in $f could not be rewritten (awk exit $arc); the files are moved, nothing is committed: fix the links in $f and commit by hand" >&2; rm -f "$map" "$ltmp"; exit 1; }
           fi
         done
         # the Markdown it does not rewrite (the team's own docs) is never edited: a link there to a moved
@@ -4654,7 +4665,7 @@ Task: $tid")
           case "$f" in */*) fd="${f%/*}";; *) fd=.;; esac
           MAP="$map" FROM="$fd" HERE_DIR="$fd" LINKS=report SHOW="layout: $f" layout_links "$REPO/$f" || true
         done < <("${G[@]}" grep -l -z -F --untracked -e '](' -- '*.md' 2>/dev/null || true)
-        rm -f "$map"
+        rm -f "$map" "$ltmp"
         if [ "${#paths[@]}" -gt 0 ]; then
           uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
           gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || { echo "layout: moved, but the commit failed; commit the moved files by hand" >&2; exit 1; }
@@ -4667,7 +4678,7 @@ Task: $tid")
     # the one move of a repo set up before idleflow-docs/: its files keep working where they are while a
     # run's worktrees exist or two copies of one need the human, and move at a later start
     migrate_layout() {
-      local due old new
+      local due old new ln
       if purpose_local; then return 0; fi
       due="$(layout_pending due)"; [ -n "$due" ] || return 0
       while read -r old new; do
@@ -4676,6 +4687,7 @@ Task: $tid")
       if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
         echo "migrate: idleflow's docs move to $DOCS_DIR/ once the run with worktrees has ended"; return 0
       fi
+      if ln="$(layout_linked "$due")"; then echo "migrate: $ln is a symbolic link, so idleflow's docs stay where they are"; return 0; fi
       bash "$0" layout move due
     }
     moves=()

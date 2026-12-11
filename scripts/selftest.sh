@@ -2887,6 +2887,14 @@ ln="$(mktemp -d)"
 check "a repo set up with the layout never reads, moves or commits the project's own files of those names" '[ -f "$ln/progress.md" ] && [ "$(cd "$ln" && bash "$RUN" path --relative progress)" = idleflow-docs/progress.md ] && [ "$(git -C "$ln" status --porcelain -uall)" = "?? docs/research/draft.md" ]'
 ( cd "$ln" && bash "$RUN" layout keep ) >/dev/null 2>&1
 check "layout keep leaves the files in the old places to the project" '[ -z "$(cd "$ln" && bash "$RUN" layout)" ] && has -x "layout: new" "$ln/.idleflow/conventions.md" && [ "$(cd "$ln" && bash "$RUN" path --relative progress)" = idleflow-docs/progress.md ]'
+# the move never writes through a link a repo holds
+ls="$(mktemp -d)"; lso="$(mktemp -d)"; echo keep > "$lso/target"
+( cd "$ls" && git init -q && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf '[p](prd.md)\n' > README.md && ln -s "$lso/target" README.md.layout.tmp && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
+( cd "$ls" && git rm -rq --cached idleflow-docs && mv idleflow-docs/prd.md prd.md && rmdir idleflow-docs && printf 'docs: yes\n' > .idleflow/conventions.md && ln -s "$lso" idleflow-docs && git add -A && commit -m linked ) >/dev/null 2>&1
+lsm="$(cd "$ls" && bash "$RUN" migrate 2>&1)"; lsr=$?
+if [ -L "$ls/idleflow-docs" ]; then
+  check "the layout move writes through no symbolic link, and one in its way never stops a command" '[ "$(cat "$lso/target")" = keep ] && [ "$lsr" = 0 ] && echo "$lsm" | has "idleflow-docs is a symbolic link" && [ -f "$ls/prd.md" ] && [ ! -e "$lso/prd.md" ]'
+else skip "the layout move writes through no symbolic link" "this system makes no symbolic links"; fi
 # docs/ kept local keeps the new places local, also for docs made after the move; the lessons are found mid-move
 check "after a move from a local docs/, a doc made later is still kept out of git, and lessons_in: docs finds the moved lessons file" 'mkdir -p "$lp/idleflow-docs/research" && echo x > "$lp/idleflow-docs/research/later.md" && git -C "$lp" check-ignore -q idleflow-docs/research/later.md && cp "$lp/.idleflow/conventions.md" "$scratch/lp-conv" && grep -v "^lessons_in:" "$scratch/lp-conv" > "$lp/.idleflow/conventions.md" && echo "lessons_in: docs" >> "$lp/.idleflow/conventions.md" && (cd "$lp" && bash "$RUN" path lessons) | has "[/\\\\]\.idleflow[/\\\\]lessons\.md$"; r=$?; cp "$scratch/lp-conv" "$lp/.idleflow/conventions.md"; [ "$r" = 0 ]'
 # the link rewrite works with mawk, the default awk of some Linux distributions
