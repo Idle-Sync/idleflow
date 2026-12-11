@@ -4962,7 +4962,10 @@ Task: $tid")
     block="$(awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b { print } b && $0 == "<!-- idleflow end -->" { exit }' "$REPO/CLAUDE.md")"
     left="$(awk '{ l = $0; sub(/\r$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
       l == "<!-- idleflow start -->" && !b { b = 1; if (!imp++) print "@AGENTS.md"; next } b == 1 { if (l == "<!-- idleflow end -->") b = 2; next } { print }' "$REPO/CLAUDE.md")"
-    if [ -s "$REPO/AGENTS.md" ]; then { [ -z "$(tail -c1 "$REPO/AGENTS.md")" ] || echo; echo; } >> "$REPO/AGENTS.md"; fi
+    if [ -s "$REPO/AGENTS.md" ]; then
+      sep=$'\n'; [ -z "$(tail -c1 "$REPO/AGENTS.md")" ] || sep=$'\n\n'
+      printf '%s' "$sep" >> "$REPO/AGENTS.md"
+    fi
     printf '%s\n' "$block" >> "$REPO/AGENTS.md"
     printf '%s\n' "$left" > "$REPO/CLAUDE.md"
     if ! { "${G[@]}" add -- AGENTS.md CLAUDE.md && gcommit -m "docs: keep the rules for coding agents in AGENTS.md" -- AGENTS.md CLAUDE.md >/dev/null; }; then
