@@ -513,7 +513,7 @@ def cmd_outside(globs):
 
 
 # --- attribution guard ---------------------------------------------------------------------------
-# Under `co_author_claude: no` in the repo's CLAUDE.md, no commit, tag, release or pull request carries a line that
+# Under `co_author_claude: no` in the repo's AGENTS.md or CLAUDE.md, no commit, tag, release or pull request carries a line that
 # credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply,
 # so the rule is enforced here. Only trailer-shaped lines count: a line that starts with the
 # trailer, so text that mentions one in a sentence is allowed.

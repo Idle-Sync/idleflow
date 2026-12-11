@@ -18,7 +18,7 @@ Read by `/idleflow:setup` and `/idleflow:init` when they write a project's rules
 ## Write
 
 When a command writes a project's rules:
-1. When neither file holds idleflow's block: append `templates/AGENTS.md` to `AGENTS.md` (created when missing), and put the line `@AGENTS.md` first in `CLAUDE.md` (created when missing) unless it has it or is a link to `AGENTS.md`. A block already in `CLAUDE.md` stays there; the doctor offers the move. The block has `co_author_claude:` and `releases:` answered and the commands `bash "$RUN" docs` fills in.
+1. When neither file holds idleflow's block, append `templates/AGENTS.md` to `AGENTS.md` (created when missing), or to `CLAUDE.md` when git ignores `AGENTS.md`. A block already in `CLAUDE.md` stays there; the doctor offers the move. With the block in `AGENTS.md`, `CLAUDE.md` (created when missing) gets the line `@AGENTS.md` first, unless it has it or one file is a link to the other. The block has `co_author_claude:` and `releases:` answered and the commands `bash "$RUN" docs` fills in.
 2. Outside the block, add only what the explorer's map, the conventions and the human's answers show every session needs and the repo does not already say, one or two lines each, under the rules above.
 3. An existing file is fitted, not replaced: write or replace idleflow's block between its markers; propose each line outside it that breaks a rule above as an audit finding (**Audit**), never moved or rewritten without the human's yes.
 4. **A second opinion from `/init`.** With no human present, skip. Otherwise ask once: **Also have Claude Code's `/init` look at the repo** / **Not now**. On a yes:
@@ -32,8 +32,8 @@ When a command writes a project's rules:
 For the root files and every nested one (`git ls-files '*CLAUDE.md' '*AGENTS.md'`):
 1. For each line or section that breaks a rule above, a finding: file and line, what it holds, and where it belongs by the table. idleflow's block in an older shape is one finding: replace the block (**Replace the block**).
 2. Show the findings grouped by destination and ask once: **Move them all** / **Choose which** (multiSelect, four per question) / **Not now**. Lines a human wrote move only on this yes and are never rewritten silently.
-3. For each chosen finding: create the skill, the `.claude/rules/` file, or the lesson; for a hook or deny rule, propose the exact setting and add it only on the human's yes; delete what the repo already shows; then remove the lines from `CLAUDE.md`, leaving a one-line pointer where a session needs to know the item exists.
-4. Commit the moved files and `CLAUDE.md` together: `docs: keep CLAUDE.md to rules and commands`, in the commit format `bash "$RUN" commit-style` prints.
+3. For each chosen finding: create the skill, the `.claude/rules/` file, or the lesson; for a hook or deny rule, propose the exact setting and add it only on the human's yes; delete what the repo already shows; then remove the lines from the file, leaving a one-line pointer where a session needs to know the item exists.
+4. Commit the moved files and the audited ones together: `docs: keep agent instructions to rules and commands`, in the commit format `bash "$RUN" commit-style` prints.
 
 ## Replace the block
 

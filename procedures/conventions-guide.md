@@ -105,7 +105,7 @@ mean the default.
   project's alone. `idleflow-run.sh layout keep` writes `new` without moving. A line above whose value is one of those old places
   counts as that old default, not as a choice.
 - `generated_docs`: the Markdown files whose generated blocks `idleflow-run.sh docs` keeps, space-separated,
-  or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file
+  or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file,
   `AGENTS.md` and `CLAUDE.md` even when kept out of git. Name the files when the repo holds Markdown whose
   markers are content (a template it ships).
 - `index_rewrite`: `yes` lets the retro rewrite the index after a run; `no` leaves it to the repo's

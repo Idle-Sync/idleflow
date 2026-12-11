@@ -18,7 +18,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the p
 4. Ask once with AskUserQuestion, `multiSelect: true`: one option per `warn` or `fail` line with a fix, and one for a `suggest models-probe` line (its description says it sends one short request per model to the harness, costing a few tokens). Label = the check name; description = the detail and the fix. Leave out an `update` fix while `.idleflow/runs/active/` exists. Selected means fix it.
 5. Apply the selected fixes in this order, showing each command's output:
    - `idleflow-run.sh <args>` → `bash "$RUN" <args>`. `migrate` runs before every other fix.
-   - the `claude-md` fixes → `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md`: **Audit** for `audit CLAUDE.md`, **Replace the block** for `replace the CLAUDE.md block`, then **Audit** for the lines outside the block.
+   - the `claude-md` fixes → `${CLAUDE_PLUGIN_ROOT}/procedures/claude-md.md`: **Audit** for `audit <file>`, **Replace the block** for `replace the block in <file>`, then **Audit** for the lines outside the block.
    - `/idleflow:<command>` → read `${CLAUDE_PLUGIN_ROOT}/commands/<command>.md` and follow it, or `${CLAUDE_PLUGIN_ROOT}/skills/<command>/SKILL.md` when the name is a skill; the word after the name picks its step.
    - an update → run the quoted commands exactly, then say the new version takes effect only after a Claude Code restart.
    - the `generated` fixes → `bash "$RUN" docs`, then replace each `(describe)` with one line read from the code; commit the regenerated files alone: `docs: regenerate generated sections`.

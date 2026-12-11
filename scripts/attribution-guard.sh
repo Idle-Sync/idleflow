@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook on Bash.
 #
-# Under `co_author_claude: no` in the repo's CLAUDE.md, refuses any command in the line that publishes
+# Under `co_author_claude: no` in the repo's AGENTS.md or CLAUDE.md, refuses any command in the line that publishes
 # text (a git commit, merge, tag or note; a gh pull request, issue, release or api call) whose message,
 # body, notes or the file they are read from carries a line that credits an assistant or links a session. CLAUDE.md is guidance a session may judge not to apply; this makes the rule hold.
 # Outside such a repo, and for every other command, it allows everything.

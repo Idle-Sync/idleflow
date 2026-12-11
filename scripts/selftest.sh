@@ -3405,6 +3405,17 @@ check "the attribution rule holds from AGENTS.md" '[ "$(amg)" = 2 ]'
 ame="$(cd "$am" && bash "$RUN" agents-md move 2>&1)"; amr=$?
 check "a block with no end is not moved" '[ "$amr" = 1 ] && echo "$ame" | has "nothing was moved" && [ -z "$(git -C "$am" status --porcelain)" ]'
 
+# a fresh repo with the block in CLAUDE.md, put in the state named, whose move must change nothing
+amk() { ( cd "$am" && git reset -q --hard && git clean -qfdx -e .idleflow && rm -f .git/MERGE_HEAD .git/hooks/pre-commit .git/info/exclude && git checkout -q --orphan "k$RANDOM$RANDOM" && git rm -rqf --cached . && rm -f AGENTS.md && cat "$HERE/../templates/AGENTS.md" > CLAUDE.md && git add -A && commit -m base ) >/dev/null 2>&1; }
+ams() { ( cd "$am" && before="$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)"; bash "$RUN" agents-md move >/dev/null 2>&1 && exit 1; [ "$before" = "$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)" ] && ! { bash "$RUN" doctor 2>/dev/null; true; } | has "^suggest agents-md" ); }
+amk; ( cd "$am" && git rm -q --cached CLAUDE.md && echo CLAUDE.md > .gitignore && git add .gitignore && commit -m ignored ); check "a CLAUDE.md kept out of git is never published by the move" 'ams'
+amk; echo private > "$am/AGENTS.md"; check "an AGENTS.md the human has not committed is never committed by the move" 'ams'
+amk; ( cd "$am" && git rev-parse HEAD > .git/MERGE_HEAD ); check "the move waits for a merge in progress" 'ams'
+amk; mkdir -p "$am/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$am/.git/hooks/pre-commit"; chmod +x "$am/.git/hooks/pre-commit"
+check "a move whose commit is refused leaves both files as they were" '! (cd "$am" && bash "$RUN" agents-md move 2>/dev/null) && [ -z "$(git -C "$am" status --porcelain)" ] && [ ! -e "$am/AGENTS.md" ]'
+amk; cp "$am/CLAUDE.md" "$am/AGENTS.md"; git -C "$am" add -A; check "a block in both files is reported, and neither is changed" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn claude-md: AGENTS.md and CLAUDE.md both hold" && [ "$(cd "$am" && bash "$RUN" agents-md move)" = "agents-md: CLAUDE.md has no block to move" ]'
+amk; ( cd "$am" && mv CLAUDE.md AGENTS.md && git add -A && commit -m noimport ); check "the doctor misses the import that Claude Code reads AGENTS.md through" '{ (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | has "^warn docs: missing: .*the line @AGENTS.md in CLAUDE.md"'
+
 echo "--- the code map: where a name is defined, who calls it, what it uses"
 cm="$(mktemp -d)"; cmh="$(mktemp -d)"
 ( cd "$cm" && git init -q && mkdir -p lib && printf 'class Store:\n    def save(self, x):\n        return check(x)\n\ndef check(x):\n    return len(x)\n' > lib/store.py \

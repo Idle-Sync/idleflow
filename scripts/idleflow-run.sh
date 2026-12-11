@@ -380,8 +380,8 @@ lessons_rel() {
 }
 lessons_path() { echo "$REPO/$(lessons_rel)"; }
 # idleflow's files live in two folders: idleflow-docs/ holds the docs it writes for people to read,
-# .idleflow/ the records its scripts and agents read. The repo root keeps only README.md and
-# CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
+# .idleflow/ the records its scripts and agents read. The repo root keeps only README.md,
+# AGENTS.md and CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
 DOCS_DIR=idleflow-docs
 # Each moved file: <name> <conventions key or -> <new place> <old place>. A repo set up before the
 # layout has its files moved once, by `migrate` at the start of the next command (layout_due); after
@@ -545,9 +545,22 @@ docs_wanted() {
 # before the rules moved there; empty when neither does.
 rules_block_file() {
   local f
-  for f in AGENTS.md CLAUDE.md; do
-    if grep -q '<!-- idleflow start -->' "$REPO/$f" 2>/dev/null; then echo "$f"; return 0; fi
-  done
+  for f in AGENTS.md CLAUDE.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
+}
+has_rules_block() { [ -f "$REPO/$1" ] && awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { f = 1 } END { exit !f }' "$REPO/$1"; }
+# Why `agents-md move` cannot move the block out of CLAUDE.md now; nothing when it can. Both files must be
+# git's and unchanged, so that nothing the human keeps out of git is published and a failed move is undone.
+agents_md_blocked() {
+  local gd; gd="$("${G[@]}" rev-parse --absolute-git-dir)"
+  if purpose_local; then echo "purpose $(purpose_value) keeps idleflow's files out of the repo"
+  elif [ -L "$REPO/CLAUDE.md" ] || [ -L "$REPO/AGENTS.md" ]; then echo "one of the two files is a symbolic link"
+  elif has_rules_block AGENTS.md; then echo "AGENTS.md holds a block of idleflow's rules too; keep one by hand"
+  elif ! "${G[@]}" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1; then echo "CLAUDE.md is kept out of git"
+  elif "${G[@]}" check-ignore -q --no-index -- AGENTS.md; then echo "git ignores AGENTS.md"
+  elif [ -n "$("${G[@]}" status --porcelain -- CLAUDE.md AGENTS.md)" ]; then echo "CLAUDE.md or AGENTS.md has changes that are not committed"
+  elif [ -f "$gd/MERGE_HEAD" ] || [ -f "$gd/CHERRY_PICK_HEAD" ] || [ -f "$gd/REVERT_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then echo "a merge or rebase is in progress"
+  elif ! awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b && $0 == "<!-- idleflow end -->" { f = 1 } END { exit !f }' "$REPO/CLAUDE.md"; then echo "the block in CLAUDE.md has no line '<!-- idleflow end -->'"
+  fi
 }
 # Files every task may add its own lines to (a changelog, an index the repo's checks require rows
 # in); parallel tasks cannot own one file, so these sit outside ownership and merge by union.
@@ -1033,6 +1046,8 @@ generated_doc_files() {
     ""|unset) { "${G[@]}" grep -l -e '<!-- idleflow:generated ' -- '*.md' 2>/dev/null || true; printf '%s\n' "$(index_rel)" "$(progress_rel)" AGENTS.md CLAUDE.md; };;
     *) read -ra list <<< "$v"
        for f in "${list[@]}"; do
+         # its block may have moved from there since
+         [ "$f" != CLAUDE.md ] || echo AGENTS.md
          repo_relative_path "$f" || echo "[idleflow] generated_docs: skipped '$f' (not a path inside the repo)" >&2
        done;;
   esac | LC_ALL=C sort -u | while IFS= read -r f; do
@@ -4941,23 +4956,19 @@ Task: $tid")
     # import of it in CLAUDE.md, and commits the two alone.
     [ "${1:-}" = move ] || { echo "usage: idleflow-run.sh agents-md move" >&2; exit 2; }
     if [ "$(rules_block_file)" != CLAUDE.md ]; then echo "agents-md: CLAUDE.md has no block to move"; exit 0; fi
-    if purpose_local; then echo "agents-md: purpose $(purpose_value), so nothing of idleflow's goes in AGENTS.md" >&2; exit 1; fi
-    for f in CLAUDE.md AGENTS.md; do
-      [ ! -L "$REPO/$f" ] || { echo "agents-md: $f is a symbolic link; nothing was moved" >&2; exit 1; }
-      [ -z "$("${G[@]}" status --porcelain --untracked-files=no -- "$f")" ] || { echo "agents-md: $f has uncommitted changes; commit or discard them first" >&2; exit 1; }
-    done
-    tracked=""; ! "${G[@]}" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1 || tracked=1
-    if [ -n "$tracked" ] && "${G[@]}" check-ignore -q --no-index -- AGENTS.md; then echo "agents-md: AGENTS.md is ignored by git, so the rules stay in CLAUDE.md" >&2; exit 1; fi
-    block="$(awk '{ l = $0; sub(/\r$/, "", l) } l == "<!-- idleflow start -->" { b = 1 } b { print l } l == "<!-- idleflow end -->" && b { done = 1; exit } END { exit !done }' "$REPO/CLAUDE.md")" \
-      || { echo "agents-md: the block in CLAUDE.md has no line '<!-- idleflow end -->'; nothing was moved" >&2; exit 1; }
+    why="$(agents_md_blocked)"; [ -z "$why" ] || { echo "agents-md: $why; nothing was moved" >&2; exit 1; }
+    block="$(awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b { print } b && $0 == "<!-- idleflow end -->" { exit }' "$REPO/CLAUDE.md")"
     left="$(awk '{ l = $0; sub(/\r$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
       l == "<!-- idleflow start -->" && !b { b = 1; if (!imp++) print "@AGENTS.md"; next } b == 1 { if (l == "<!-- idleflow end -->") b = 2; next } { print }' "$REPO/CLAUDE.md")"
     if [ -s "$REPO/AGENTS.md" ]; then { [ -z "$(tail -c1 "$REPO/AGENTS.md")" ] || echo; echo; } >> "$REPO/AGENTS.md"; fi
     printf '%s\n' "$block" >> "$REPO/AGENTS.md"
     printf '%s\n' "$left" > "$REPO/CLAUDE.md"
-    if [ -n "$tracked" ]; then
-      "${G[@]}" add -- AGENTS.md CLAUDE.md
-      gcommit -m "docs: keep the rules for coding agents in AGENTS.md" -- AGENTS.md CLAUDE.md >/dev/null || { echo "agents-md: moved, but the commit failed; commit AGENTS.md and CLAUDE.md by hand" >&2; exit 1; }
+    if ! { "${G[@]}" add -- AGENTS.md CLAUDE.md && gcommit -m "docs: keep the rules for coding agents in AGENTS.md" -- AGENTS.md CLAUDE.md >/dev/null; }; then
+      # both were as committed, or AGENTS.md was not there, so they go back to that
+      "${G[@]}" reset -q -- AGENTS.md CLAUDE.md 2>/dev/null || true
+      "${G[@]}" checkout -q -- CLAUDE.md
+      "${G[@]}" checkout -q -- AGENTS.md 2>/dev/null || rm -f "$REPO/AGENTS.md"
+      echo "agents-md: the commit failed, so both files are as they were" >&2; exit 1
     fi
     echo "agents-md: idleflow's rules are in AGENTS.md now, and CLAUDE.md imports it"
     ;;
@@ -6446,7 +6457,11 @@ Task: $tid")
     if [ "$(conventions_value docs)" = yes ]; then
       gone=()
       for f in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
-      [ -n "$(rules_block_file)" ] || gone+=("AGENTS.md block")
+      case "$(rules_block_file)" in
+        "") gone+=("AGENTS.md block");;
+        # Claude Code reads AGENTS.md only through the import
+        AGENTS.md) [ "$REPO/AGENTS.md" -ef "$REPO/CLAUDE.md" ] || tr -d '\r' 2>/dev/null < "$REPO/CLAUDE.md" | grep -E '^@(\./)?AGENTS\.md$' >/dev/null || gone+=("the line @AGENTS.md in CLAUDE.md");;
+      esac
       if [ "${#gone[@]}" -gt 0 ]; then check_line warn docs "missing: ${gone[*]}" "/idleflow:setup"; else check_line ok docs "$(prd_rel), $(progress_rel), $(index_rel), $(vocabulary_rel) and the block in $(rules_block_file) are present"; fi
     fi
     # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's records (idleflow-run.sh layout)
@@ -6463,15 +6478,17 @@ Task: $tid")
       if [ -z "$cm" ] || [ ! -f "$REPO/$cm" ]; then continue; fi
       cm_found=1
       n="$(wc -l < "$REPO/$cm" | tr -d ' ')"
-      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit CLAUDE.md"; }
+      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit $cm"; }
       caps="$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && /(^|[^A-Za-z])(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|DO NOT)([^A-Za-z]|$)/ { n++ } END { print n + 0 }' "$REPO/$cm")"
-      [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit CLAUDE.md"; }
+      [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit $cm"; }
       if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then
-        cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the CLAUDE.md block"
+        cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the block in $cm"
       fi
     done <<< "$({ "${G[@]}" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md' 2>/dev/null; printf '%s\n' CLAUDE.md AGENTS.md; } | awk '!seen[$0]++')"
     # the rules every harness reads sit in AGENTS.md; a block from before that can move there
-    if [ "$(rules_block_file)" = CLAUDE.md ] && ! purpose_local && [ ! -L "$REPO/CLAUDE.md" ] && [ ! -L "$REPO/AGENTS.md" ] \
+    if has_rules_block AGENTS.md && has_rules_block CLAUDE.md && ! [ "$REPO/AGENTS.md" -ef "$REPO/CLAUDE.md" ]; then
+      cm_warn=1; check_line warn claude-md "AGENTS.md and CLAUDE.md both hold idleflow's block of rules, which can come to differ" "keep the one in AGENTS.md, with the line @AGENTS.md in CLAUDE.md"
+    elif [ "$(rules_block_file)" = CLAUDE.md ] && [ -z "$(agents_md_blocked)" ] \
        && ! grep -qF -- "- declined: agents-md -> move " "$IDLE/suggestions.md" 2>/dev/null; then
       check_line suggest agents-md "idleflow's rules for this repo are in CLAUDE.md, which only Claude Code reads; AGENTS.md is read by other coding tools too" "idleflow-run.sh agents-md move"
     fi
