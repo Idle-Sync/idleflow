@@ -19,8 +19,10 @@
 # offered and enforced). Exit 0 and a final "PASS" line mean everything worked.
 
 # Every check's test is single-quoted on purpose, so check() expands it when it runs: shellcheck
-# then sees neither the expansion (SC2016) nor the variables the test reads (SC2034).
-# shellcheck disable=SC2016,SC2034
+# then sees neither the expansion (SC2016) nor the variables the test reads (SC2034). The two parts
+# the Windows job runs (SELFTEST_PART) end the suite early, so shellcheck takes the helpers a later
+# section calls for never invoked (SC2329).
+# shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$HERE/idleflow-run.sh"
