@@ -4110,7 +4110,9 @@ Task: $tid")
     mine=(); ex=()
     if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); ex+=(":(exclude,literal)${e:3}"); done < "$ACTIVE/dirty-before"; fi
     ensure_union_merge
-    sysf=(); [ "$(conventions_value track)" = system ] && sysf=("$(system_rel)" LICENSE)
+    # every project's architecture, design and decision docs, wherever system_dir keeps them; the licence
+    # only under the system track
+    sysf=("$(system_rel)"); if [ "$(conventions_value track)" = system ]; then sysf+=(LICENSE); fi
     for f in $(printf '%s\n' .idleflow "$DOCS_DIR" "${sysf[@]+"${sysf[@]}"}" CLAUDE.md "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)" "$(lessons_rel)" "$(debt_rel)" "$(sessions_rel)" "$(design_system_rel)" "$(market_research_rel)" "$(research_rel)" README.md .gitignore .gitattributes | awk '!seen[$0]++'); do
       [ -e "$REPO/$f" ] || continue
       # the human chose what is ignored (docs_in_git in R2); an ignored path is simply skipped
@@ -4729,12 +4731,12 @@ Task: $tid")
       echo "system-docs: $sd/design.md has no old system-track sections; nothing to split"; exit 0
     fi
     if [ -e "$REPO/$sd/architecture.md" ]; then echo "system-docs: $sd/architecture.md exists already; merge the two by hand" >&2; exit 1; fi
-    if [ -n "$("${G[@]}" status --porcelain -- "$sd/design.md")" ]; then echo "system-docs: $sd/design.md has uncommitted changes; commit or discard them first" >&2; exit 1; fi
+    if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- "$sd/design.md")" ]; then echo "system-docs: $sd/design.md has uncommitted changes; commit or discard them first" >&2; exit 1; fi
     pname="$(sed -n '1s/^# \(.*\) — system design$/\1/p' "$REPO/$sd/design.md")"
     if "${G[@]}" ls-files --error-unmatch -- "$sd/design.md" >/dev/null 2>&1; then "${G[@]}" mv -- "$sd/design.md" "$sd/architecture.md"
     else mv "$REPO/$sd/design.md" "$REPO/$sd/architecture.md"; fi
     sed -i.bak '1s/ — system design$/ — architecture/' "$REPO/$sd/architecture.md" && rm -f "$REPO/$sd/architecture.md.bak"
-    if [ -n "$pname" ]; then sed "1s/<Project name>/$(printf '%s' "$pname" | sed 's/[\/&]/\\&/g')/" "$HERE/../templates/system/design.md" > "$REPO/$sd/design.md"
+    if [ -n "$pname" ]; then sed "1s/<Project name>/$(printf '%s' "$pname" | sed 's/[\\/&]/\\&/g')/" "$HERE/../templates/system/design.md" > "$REPO/$sd/design.md"
     else cp "$HERE/../templates/system/design.md" "$REPO/$sd/design.md"; fi
     if "${G[@]}" ls-files --error-unmatch -- "$sd/architecture.md" >/dev/null 2>&1; then
       "${G[@]}" add -- "$sd/architecture.md" "$sd/design.md"
@@ -6155,11 +6157,13 @@ Task: $tid")
     fi
 
     # the product in prd.md, how it is built in the project docs (architecture.md, design.md)
-    ptech="$(grep -i -E '^##+ (.*[^a-z])?(architecture|two-year|stack|data model|schema|system design|api)([^a-z]|$)' "$REPO/$(prd_rel)" 2>/dev/null | head -3 | sed 's/^#* *//' | paste -sd ';' - | sed 's/;/; /g' || true)"
+    ptech="$(grep -i -E '^## (.*[^a-z])?(architecture|two-year|stack|data models?|schemas?|database|system design|apis?)([^a-z]|$)' "$REPO/$(prd_rel)" 2>/dev/null | head -3 | sed 's/^#* *//' | paste -sd ';' - | sed 's/;/; /g' || true)"
     [ -z "$ptech" ] || check_line warn prd-tech "$(prd_rel) still has sections on how the system is built: $ptech" "move them to $(system_rel)/architecture.md or design.md (procedures/repo-setup.md R2 step 5b)"
     sysd="$REPO/$(system_rel)"
     if [ -f "$sysd/design.md" ] && [ ! -f "$sysd/architecture.md" ] && grep -qx '## Thesis' "$sysd/design.md"; then
       check_line warn system-docs "$(system_rel)/design.md has the old system-track sections, which architecture.md now holds" "idleflow-run.sh system-docs split"
+    elif [ -f "$CONVENTIONS" ] && ! purpose_local && [ ! -f "$sysd/architecture.md" ]; then
+      check_line warn system-docs "$(system_rel)/architecture.md is missing, so plans have no map of the parts, their boundaries and who owns which data" "/idleflow:setup (writes the project docs)"
     fi
 
     progress="$REPO/$(progress_rel)"

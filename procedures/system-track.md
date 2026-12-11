@@ -66,4 +66,4 @@ When the product's end users include developers who work with coding agents (a C
 
 ## S6. Commit
 
-The docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). The system folder is always committed: when `git check-ignore -q <the system folder>/` says it is ignored (a docs folder kept local), replace the docs folder's ignore line with `<folder>/*` and run `bash "$RUN" ignore '!<folder>/system/'` before the commit. Tell the human one line: the docs written, the licence, and the CI pieces accepted.
+The docs, `LICENSE` and the conventions lines go in the caller's commit (init step 7, setup R6). The system folder is always committed: when `git check-ignore -q <the system folder>/` says it is ignored (a docs folder kept local), replace the docs folder's ignore line with `<folder>/*` and run `bash "$RUN" ignore '!<the folder bash "$RUN" path --relative system prints>/'` before the commit. Tell the human one line: the docs written, the licence, and the CI pieces accepted.
