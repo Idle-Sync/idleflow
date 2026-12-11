@@ -4705,6 +4705,11 @@ Task: $tid")
       if [ -f "$gd/MERGE_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] || ! "${G[@]}" symbolic-ref -q HEAD >/dev/null; then
         echo "migrate: idleflow's docs move to $DOCS_DIR/ once a branch is checked out with no merge or rebase in progress"; return 0
       fi
+      # a commit made here on a branch that lacks pushed ones would stop the fast-forward pull a run offers
+      # next; a fetch that fails leaves that unknown, so it waits too
+      if [ -n "$(bash "$0" behind 2>&1)" ]; then
+        echo "migrate: idleflow's docs move to $DOCS_DIR/ once this branch is known to have every commit pushed to it"; return 0
+      fi
       if ln="$(layout_linked "$due")"; then echo "migrate: $ln is a symbolic link, so idleflow's docs stay where they are"; return 0; fi
       bash "$0" layout move due
     }

@@ -2888,6 +2888,12 @@ lap="$(cd "$la" && bash "$RUN" path --relative prd)"
 lau="$(cd "$la" && bash "$RUN" migrate 2>&1)"
 ( cd "$la" && echo own > .idleflow/purpose && bash "$RUN" migrate ) >/dev/null 2>&1
 check "the move waits for a yes in a team's repo or one several people commit to, which keeps its files where they are, and needs none in the human's own" 'echo "$lat" | has -F "wait for your yes" && echo "$lau" | has -F "wait for your yes" && [ "$lap" = prd.md ] && [ -f "$la/idleflow-docs/prd.md" ]'
+# a branch that lacks pushed commits is not moved, so the pull a run offers next still fast-forwards
+lb="$(mktemp -d)"
+( cd "$lb" && git init -q --bare up.git && git clone -q up.git one && cd one && git checkout -q -b main && mkdir -p .idleflow && printf 'docs: yes\n' > .idleflow/conventions.md && echo own > .idleflow/purpose && echo '# P' > prd.md && git add -A && commit -m old && git push -q -u origin main &&
+  git clone -q -b main ../up.git ../two && cd ../two && echo x > x && git add x && commit -m x && git push -q ) >/dev/null 2>&1
+lbm="$(cd "$lb/one" && bash "$RUN" migrate 2>&1)"
+check "the move waits while the branch lacks pushed commits, so it still fast-forwards, and runs after the pull" 'echo "$lbm" | has "every commit pushed to it$" && (cd "$lb/one" && git pull -q --ff-only && bash "$RUN" migrate) >/dev/null 2>&1 && [ -f "$lb/one/idleflow-docs/prd.md" ]'
 # after the one move the old places are the project's: what appears there is never read, moved or committed
 ( cd "$lm" && mkdir -p docs/research && echo d > docs/research/draft.md && echo own > progress.md && bash "$RUN" snapshot ) >/dev/null 2>&1
 check "after the move the project's own docs/research and root progress.md are never idleflow's" '[ "$(cd "$lm" && bash "$RUN" path --relative research)" = idleflow-docs/research ] && [ "$(cd "$lm" && bash "$RUN" migrate)" = "migrate: nothing to move" ] && [ "$(git -C "$lm" status --porcelain -uall | sort | tr "\n" ",")" = "?? docs/research/draft.md,?? progress.md," ] && (cd "$lm" && bash "$RUN" doctor 2>/dev/null; true) | has "^ok docs-place"'
