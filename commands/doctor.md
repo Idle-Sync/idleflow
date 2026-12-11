@@ -23,7 +23,7 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the p
    - an update → run the quoted commands exactly, then say the new version takes effect only after a Claude Code restart.
    - the `generated` fixes → `bash "$RUN" docs`, then replace each `(describe)` with one line read from the code; commit the regenerated files alone: `docs: regenerate generated sections`.
    - the `milestones` fix → `procedures/repo-setup.md` R2 step 5 (it shows the diff and asks before committing).
-   - the `docs-place` fix → `procedures/repo-setup.md` R2 step 6: show the files it would move and ask **Move them (Recommended)** (`bash "$RUN" layout move`) / **Keep them where they are** (`bash "$RUN" layout keep`). While idleflow worktrees exist the move refuses; say so and leave the files.
+   - the `docs-place` fix → `procedures/repo-setup.md` R2 step 6: ask as it says. While idleflow worktrees exist the move refuses; say so and leave the files.
    - anything else → do it with the smallest edit, show the diff, and commit it alone: `chore: <what was fixed>`.
 6. Then the `suggest` lines:
    - `suggest trim conventions` (the conventions file still holds explanations an earlier template had; the guide holds them now): offer **Slim it** (`bash "$RUN" trim conventions --commit`, which keeps every setting and every line of the repo's own and commits that file alone; repeat its line) / **Later** / **Never suggest this** (append `- declined: conventions -> slim (doctor, <date>)` to `.idleflow/suggestions.md` and commit that file alone; under a local purpose, append it without a commit).

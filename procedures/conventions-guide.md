@@ -100,8 +100,9 @@ mean the default.
 - `layout`: `new` (default) keeps the docs people read in `idleflow-docs/` and idleflow's records in
   `.idleflow/`. `old` keeps the pre-layout places: the PRD, progress, index, vocabulary, debt and
   learning files at the repo root, and sessions, design system, market research and research under
-  `docs/`. `idleflow-run.sh layout keep` writes `old`; `idleflow-run.sh layout move` moves the files, writes `new` and
-  points the lines above at the new places. A line above whose value is one of those old places
+  `docs/`. A repo set up before the layout has its files moved once, at the start of its next command,
+  which writes `new` and points the lines above at the new places; after that the root and `docs/` are the
+  project's alone. `idleflow-run.sh layout keep` writes `new` without moving. A line above whose value is one of those old places
   counts as that old default, not as a choice.
 - `generated_docs`: the Markdown files whose generated blocks `idleflow-run.sh docs` keeps, space-separated,
   or `none`. Unset means every tracked Markdown file with a block, plus the index, the progress file

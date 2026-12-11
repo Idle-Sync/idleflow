@@ -373,8 +373,9 @@ lessons_path() { echo "$REPO/$(lessons_rel)"; }
 # CLAUDE.md of what idleflow writes, and the project's own docs/ is never written to.
 DOCS_DIR=idleflow-docs
 # Each moved file: <name> <conventions key or -> <new place> <old place>. A repo set up before the
-# layout keeps working from the old place until the human moves it (`idleflow-run.sh layout move`), or keeps
-# it there for good (`layout: old` in conventions, written by `idleflow-run.sh layout keep`).
+# layout has its files moved once, by `migrate` at the start of the next command (layout_due); after
+# that the root and docs/ are the project's alone, whatever files appear there. `layout: old` in
+# conventions, from an earlier version's `layout keep`, still keeps the old places.
 LAYOUT_MOVES="prd prd_file $DOCS_DIR/prd.md prd.md
 progress progress_file $DOCS_DIR/progress.md progress.md
 index index_file $DOCS_DIR/index.md index.md
@@ -386,8 +387,8 @@ design-system - $DOCS_DIR/design-system.md docs/design-system.md
 market-research - $DOCS_DIR/market-research.md docs/market-research.md
 research - $DOCS_DIR/research docs/research"
 # layout_path <name>: a value the human set in conventions wins (a value equal to the old place counts
-# as the old default the template once wrote, not a choice); else the new place, unless only the old
-# one exists or the repo keeps the old layout
+# as the old default the template once wrote, not a choice); else the new place, unless the repo keeps
+# the old layout or still waits for its one move and has only the old one
 layout_path() {
   local name key new old v
   read -r name key new old <<< "$(printf '%s\n' "$LAYOUT_MOVES" | awk -v n="$1" '$1 == n')"
@@ -397,12 +398,23 @@ layout_path() {
     case "$v" in ""|unset|"$old"|"$new") ;; *) record_path "$key" "$new"; return;; esac
   fi
   if [ "$(conventions_value layout)" = old ]; then echo "$old"; return; fi
-  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ]; then echo "$old"; else echo "$new"; fi
+  if [ ! -e "$REPO/$new" ] && [ -e "$REPO/$old" ] && layout_due "$name" "$old"; then echo "$old"; else echo "$new"; fi
+}
+# layout_due <name> <old place>: 0 when the file there is idleflow's and waits for the one move of a repo
+# set up before the layout: no layout decided yet, and either the file says itself it is idleflow's, or
+# the conventions name no place the layout brought while idleflow's main docs sit in the old places
+layout_due() {
+  case "$(conventions_value layout)" in ""|unset) ;; *) return 1;; esac
+  case "$1" in debt|learning) layout_ours "$1" "$2"; return;; esac
+  [ "$(conventions_value docs)" = yes ] || return 1
+  ! grep -E "^[a-z_]+: *$DOCS_DIR(/|[[:space:]]*\$)" "$CONVENTIONS" >/dev/null 2>&1 || return 1
+  [ -f "$REPO/prd.md" ] || [ -f "$REPO/progress.md" ] || compgen -G "$REPO/docs/sessions/s_*.md" >/dev/null
 }
 # the moved files still in their old place, as "<old> <new>" lines: every old place that exists and no
 # conventions value of the human's own points elsewhere, also when its new place exists too (two copies,
-# which the move refuses). Nothing under `layout: old`, unless asked with `all` (the move, the doctor's
-# later suggestion). A lessons file the human put in docs/ moves to .idleflow/ with the rest.
+# which the move refuses). Nothing once a layout is decided (`layout:`), unless asked with `all` (the
+# move, the doctor's later suggestion); with `due`, only what migrate moves by itself (layout_due). A
+# lessons file the human put in docs/ moves to .idleflow/ with the rest.
 # layout_ours <name> <old place>: 0 when the file there is one idleflow wrote, never a project's own
 # file that happens to share the name: the project docs exist only under `docs: yes`, the debt file
 # carries the template's opening text, the learning log a learning mode or its own heading, and session
@@ -418,9 +430,10 @@ layout_ours() {
 }
 layout_pending() {
   local name key new old v
-  [ "${1:-}" = all ] || [ "$(conventions_value layout)" != old ] || return 0
+  if [ "${1:-}" != all ]; then case "$(conventions_value layout)" in ""|unset) ;; *) return 0;; esac; fi
   while read -r name key new old; do
     if [ -z "$name" ] || [ ! -e "$REPO/$old" ]; then continue; fi
+    [ "${1:-}" != due ] || layout_due "$name" "$old" || continue
     layout_ours "$name" "$old" || continue
     if [ "$key" != - ]; then
       v="$(conventions_value "$key")"
@@ -428,7 +441,7 @@ layout_pending() {
     fi
     printf '%s %s\n' "$old" "$new"
   done <<< "$LAYOUT_MOVES"
-  if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ]; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
+  if [ "$(conventions_value lessons_in)" = docs ] && [ -e "$REPO/docs/lessons.md" ] && { [ "${1:-}" != due ] || layout_due lessons docs/lessons.md; }; then printf '%s %s\n' docs/lessons.md .idleflow/lessons.md; fi
   return 0
 }
 # the folder of idleflow's docs: idleflow-docs/, or docs/ in a repo that keeps the old layout
@@ -4493,20 +4506,20 @@ Task: $tid")
     esac
     ;;
   layout)
-    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's own records; a repo set up
-    # before that keeps its files where they are until the human says to move them
+    # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's own records; migrate runs
+    # `move due` for a repo set up before that, and `keep` leaves what is in the old places to the project
     pend="$(layout_pending)"
     case "${1:-}" in
       "")
         [ -z "$pend" ] || printf '%s\n' "$pend" | awk '{ print $1 " -> " $2 }'
         ;;
       keep)
-        set_conventions_value layout old
-        echo "layout: kept the old places (layout: old in conventions); idleflow-run.sh layout move moves them later"
+        set_conventions_value layout new
+        echo "layout: the files in the old places stay as the project's own (layout: new in conventions); idleflow's go in $DOCS_DIR/ and .idleflow/"
         ;;
       move)
         # a repo that kept the old places can still move them later
-        pend="$(layout_pending all)"
+        if [ "${2:-}" = due ]; then pend="$(layout_pending due)"; else pend="$(layout_pending all)"; fi
         [ -n "$pend" ] || { echo "layout: nothing to move"; exit 0; }
         # worktrees branch from HEAD; a move once they exist would meet the renames at every merge
         if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
@@ -4651,10 +4664,27 @@ Task: $tid")
     esac
     ;;
   migrate)
+    # the one move of a repo set up before idleflow-docs/: its files keep working where they are while a
+    # run's worktrees exist or two copies of one need the human, and move at a later start
+    migrate_layout() {
+      local due old new
+      if purpose_local; then return 0; fi
+      due="$(layout_pending due)"; [ -n "$due" ] || return 0
+      while read -r old new; do
+        [ ! -e "$REPO/$new" ] || { echo "migrate: both $old and $new exist; keep one by hand, so the rest can move"; return 0; }
+      done <<< "$due"
+      if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
+        echo "migrate: idleflow's docs move to $DOCS_DIR/ once the run with worktrees has ended"; return 0
+      fi
+      bash "$0" layout move due
+    }
     moves=()
     [ -e "$REPO/.claude/conventions.md" ] && moves+=(".claude/conventions.md:.idleflow/conventions.md")
     [ -e "$REPO/.claude/lessons.md" ] && moves+=(".claude/lessons.md:.idleflow/lessons.md")
-    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then echo "migrate: nothing to move"; exit 0; fi
+    if [ "${#moves[@]}" -eq 0 ] && [ ! -d "$REPO/.claude/runs" ]; then
+      if [ -z "$(layout_pending due)" ] || purpose_local; then echo "migrate: nothing to move"; exit 0; fi
+      migrate_layout; exit
+    fi
     # a run started by the old version must finish on it: its scripts and agents expect the old paths
     [ -d "$REPO/.claude/runs/active" ] && { echo "migrate: a run is still active in .claude/runs/active; finish it on the idleflow version that started it, then run this again" >&2; exit 1; }
     [ -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] && { echo "migrate: a merge is in progress; finish or abort it first" >&2; exit 1; }
@@ -4693,6 +4723,7 @@ Task: $tid")
       gcommit -m "chore: move idleflow files to .idleflow/" -- "${paths[@]}"
       echo "migrate: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
+    migrate_layout
     ;;
   session-name)
     # Named by time and author, not by a running number: two people writing a note on the same
@@ -6184,7 +6215,7 @@ Task: $tid")
     fi
     # idleflow-docs/ for the docs people read, .idleflow/ for idleflow's records (idleflow-run.sh layout)
     pend="$(layout_pending)"
-    if [ -n "$pend" ]; then check_line warn docs-place "idleflow files still in the places the layout moved them from: $(printf '%s\n' "$pend" | awk '{ printf "%s%s -> %s", (NR > 1 ? ", " : ""), $1, $2 }')" "idleflow-run.sh layout move (or idleflow-run.sh layout keep to leave them)"
+    if [ -n "$pend" ]; then check_line warn docs-place "idleflow files still in the places the layout moved them from: $(printf '%s\n' "$pend" | awk '{ printf "%s%s -> %s", (NR > 1 ? ", " : ""), $1, $2 }')" "idleflow-run.sh layout move (or idleflow-run.sh layout keep when they are the project's own)"
     elif [ "$(conventions_value layout)" = old ] && [ -n "$(layout_pending all)" ]; then check_line suggest docs-place "kept in the old places (layout: old); idleflow's docs can still move to $DOCS_DIR/ and its records to .idleflow/" "idleflow-run.sh layout move"
     elif [ "$(conventions_value layout)" = old ]; then check_line ok docs-place "kept in the old places (layout: old)"
     else check_line ok docs-place "docs in $DOCS_DIR/, records in .idleflow/"; fi
