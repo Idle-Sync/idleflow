@@ -19,12 +19,15 @@
 # offered and enforced). Exit 0 and a final "PASS" line mean everything worked.
 
 # Every check's test is single-quoted on purpose, so check() expands it when it runs: shellcheck
-# then sees neither the expansion (SC2016) nor the variables the test reads (SC2034).
-# shellcheck disable=SC2016,SC2034
+# then sees neither the expansion (SC2016) nor the variables the test reads (SC2034). The two parts
+# the Windows job runs (SELFTEST_PART) end the suite early, so shellcheck takes the helpers a later
+# section calls for never invoked (SC2329).
+# shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$HERE/idleflow-run.sh"
 GUARD="$HERE/ownership-guard.sh"
+KILLG="$HERE/kill-guard.sh"
 # shellcheck source=/dev/null
 source "$HERE/rt.sh"
 
@@ -37,6 +40,20 @@ fail() { echo "  FAIL  $1"; fails=$((fails+1)); }
 # was there; so a check never pipes into grep -q.
 has() { grep "$@" >/dev/null; }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; evidence "$2"; fi; }
+# last in every part, so every section before it is covered; each part of the check is a variable,
+# so a failure shows what it saw
+private_folder_check() {
+  sp_mktemp="$(mktemp 2>&1)|$(bash -c 'mktemp -d' 2>&1)"
+  sp_shared="$(dirname "$SUITE_PARENT")"
+  sp_beside=""
+  for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
+    if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
+  done
+  check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
+}
+# the summary that ends the suite, or the part of it this job runs (SELFTEST_PART, below)
+suite_end() { private_folder_check; echo; if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; exit 0; else echo "FAIL: $fails check(s)"; exit 1; fi; }
+case "${SELFTEST_PART:-}" in ""|1|2) ;; *) echo "selftest: SELFTEST_PART is 1 or 2, not '$SELFTEST_PART'" >&2; exit 2;; esac
 # pass_task <task-id>: what step 7 leaves before approving, an approving correctness review and a gate
 # that passed, written only where the test made none, then `approved` (in the checkout of the active run)
 pass_task() {
@@ -202,6 +219,18 @@ check "finish refuses an empty id"     '! bash "$RUN" finish x 2>/dev/null && [ 
 cp "$scratch/run.bak" .idleflow/runs/active/run.json
 check "run.json has no CRLF"           '! grep -q $'"'"'\r'"'"' .idleflow/runs/active/run.json'
 
+# The shared start ends here. The Windows job runs the suite as two parts at once (SELFTEST_PART=1 or
+# 2): part 1 is everything up to the "part 2 starts here" line further down, part 2 this shared start
+# and everything from that line on: this start runs in both, every later section in exactly one. A
+# section after that line needs nothing an earlier section made beyond this start; the heaviest
+# sections that need nothing more sit there, so the two parts take about as long.
+check "the suite splits into its two parts at exactly one line" '[ "$(grep -c "^# selftest: part 2 starts here$" "$HERE/selftest.sh")" = 1 ]'
+if [ "${SELFTEST_PART:-}" = 2 ]; then
+  # shellcheck source=/dev/null
+  source <(sed -n '/^# selftest: part 2 starts here$/,$p' "$HERE/selftest.sh")
+  suite_end
+fi
+
 echo "--- worktree / ownership"
 wt="$(bash "$RUN" wt add T1)"
 check "wt add prints path"             '[ -n "$wt" ] && [ -d "$wt" ]'
@@ -303,7 +332,6 @@ check "an id git, Windows or run.json keys cannot use is refused" '! bash "$RUN"
 rm -f "${d}__wt/keep-me"
 
 echo "--- kill guard"
-KILLG="$HERE/kill-guard.sh"
 kill_rc() { # kill_rc <command> [cwd] [project dir] -> exit code of the hook; the cwd defaults to task T1's worktree
   local j c; j="$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; j="${j//$'\n'/\\n}"
   c="$(native "${2:-$wt}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
@@ -575,72 +603,6 @@ check "doctor passes the new layout"      'echo "$doc" | has "^ok layout" && ech
 check "doctor names unanswered settings"  'echo "$doc" | has "^warn conventions: not answered yet: ignore_in docs"'
 check "update-check is silent offline"    '[ -z "$(bash "$RUN" update-check)" ]'
 check "migrate again is a no-op"          '[ "$(bash "$RUN" migrate)" = "migrate: nothing to move" ]'
-
-echo "--- a design system file only for a repo with a UI"
-cp .idleflow/conventions.md "$d-conv-ds.bak"
-check "a repo with no UI has no design line in the doctor" '[ "$(bash "$RUN" ui)" = no ] && ! { bash "$RUN" doctor; true; } | has "^[a-z]* design:"'
-printf 'body { margin: 0 }\n' > site.css && git add site.css
-check "a tracked stylesheet is a UI, and the doctor asks for its design system file" '[ "$(bash "$RUN" ui)" = "yes site.css" ] && { bash "$RUN" doctor; true; } | has -F "warn design: the repo has a UI (site.css) and no design system file (.idleflow/design-system.md) | fix: /idleflow:setup"'
-printf '# x\n' > .idleflow/design-system.md
-check "the doctor passes a UI repo that has its design system file" '{ bash "$RUN" doctor; true; } | has -F "ok design: .idleflow/design-system.md"'
-if grep -q '^docs:' .idleflow/conventions.md; then sed -i.bak 's#^docs: .*#docs: yes#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else echo 'docs: yes' >> .idleflow/conventions.md; fi
-check "with project docs on, the design system file lives with them" '[ "$(bash "$RUN" path --relative design-system)" = idleflow-docs/design-system.md ] && [ "$(bash "$RUN" path design-system)" = "$(native "$(git rev-parse --show-toplevel)")/idleflow-docs/design-system.md" ]'
-git rm -q --cached site.css && rm -f site.css .idleflow/design-system.md && cp "$d-conv-ds.bak" .idleflow/conventions.md && rm -f "$d-conv-ds.bak"
-mkdir -p dist tests/fixtures docs/_templates ProjectSettings
-printf 'a{}\n' > dist/app.css; printf '<p>x</p>\n' > tests/fixtures/page.html; printf '<p>x</p>\n' > docs/_templates/layout.html
-git add -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html
-check "built output, test fixtures and doc templates are not a UI" '[ "$(bash "$RUN" ui)" = no ]'
-printf 'm_EditorVersion: 6\n' > ProjectSettings/ProjectVersion.txt && git add ProjectSettings/ProjectVersion.txt
-check "a game engine's project file is a UI, though its type is left out of the diff" '[ "$(bash "$RUN" ui)" = "yes ProjectSettings/ProjectVersion.txt" ]'
-git rm -q --cached dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt
-rm -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt; rmdir dist tests/fixtures tests docs/_templates docs ProjectSettings 2>/dev/null || true
-cp .idleflow/conventions.md "$d-conv-cm.bak"; [ -f .idleflow/idleflow.conf ] && cp .idleflow/idleflow.conf "$d-conf-cm.bak"
-printf 'LARGE_REPO_LOC=1\n' >> .idleflow/idleflow.conf
-check "a large repo with no code map is told once" '{ bash "$RUN" doctor; true; } | has "^suggest code_map: [0-9]* hand-written code lines (LARGE_REPO_LOC 1) and no code map | fix: /idleflow:setup researches the code-map options\$"'
-if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: unset#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: unset\n' >> .idleflow/conventions.md; fi
-check "a code map left unset counts as none" '{ bash "$RUN" doctor; true; } | has "^suggest code_map:"'
-printf -- '- declined: code_map -> none (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
-check "a declined code map suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:"'
-sed -i.bak '/^- declined: code_map -> none/d' .idleflow/suggestions.md && rm -f .idleflow/suggestions.md.bak; [ -s .idleflow/suggestions.md ] || rm -f .idleflow/suggestions.md
-if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: ck#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: ck\n' >> .idleflow/conventions.md; fi
-printf 'code_map_query: ck --sem\n' >> .idleflow/conventions.md
-printf 'coverage: cov run\nmutation: mut run\n' >> .idleflow/conventions.md
-git add .idleflow/conventions.md && git commit -q -m 'test: a code map' && cm_committed=1
-check "a repo with a code map is not told, and its query command is approved like any repo command" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:" && bash "$RUN" commands | has -xF "unapproved code_map_query: ck --sem" && bash "$RUN" approve code_map_query >/dev/null && bash "$RUN" commands | has -xF "approved code_map_query: ck --sem"'
-check "coverage and mutation are repo commands, approved like the gate and asked again when they change" 'bash "$RUN" commands | has -xF "unapproved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run" && bash "$RUN" approve coverage >/dev/null && bash "$RUN" commands | has -xF "approved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run"'
-git config --local --unset idleflow.approved-code-map-query 2>/dev/null || true
-git config --local --unset idleflow.approved-coverage 2>/dev/null || true
-[ -z "${cm_committed:-}" ] || git reset -q --mixed HEAD~1
-cp "$d-conv-cm.bak" .idleflow/conventions.md && rm -f "$d-conv-cm.bak"; if [ -f "$d-conf-cm.bak" ]; then cp "$d-conf-cm.bak" .idleflow/idleflow.conf && rm -f "$d-conf-cm.bak"; else rm -f .idleflow/idleflow.conf; fi
-cp .idleflow/conventions.md "$d-conv-rel.bak"
-printf 'release: unreleased\nkept_data: no\n' >> .idleflow/conventions.md
-check "unreleased software with no release tag gets no release suggestion" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
-git tag v0.1.0 >/dev/null 2>&1
-check "a release tag on unreleased software suggests switching to live" '{ bash "$RUN" doctor; true; } | has -F "suggest release: conventions say release: unreleased, but the repo has a release tag (v0.1.0) | fix: set release: live in .idleflow/conventions.md once the software has end users or outside callers"'
-git tag backup-1 >/dev/null 2>&1; git tag -d v0.1.0 >/dev/null 2>&1
-check "a tag that is not a release tag suggests nothing" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
-rs_try() { # rs_try <file> <content>: commits the file, prints the doctor's release line, removes the file
-  mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add -- "$1" && commit -q -m "sign $1"
-  { bash "$RUN" doctor 2>/dev/null; true; } | grep "^suggest release:" || true
-  git rm -q -- "$1" && commit -q -m "no sign $1"
-}
-rs1="$(rs_try package.json '{"name": "kit", "version": "1.2.0", "main": "index.js", "files": ["dist"]}')"
-rs2="$(rs_try package.json '{"name": "app", "version": "0.1.0", "private": true, "files": ["dist"]}')"
-rs2b="$(rs_try package.json '{"name": "app", "version": "1.0.0", "main": "index.js"}')"
-rs3="$(rs_try .github/workflows/deploy.yml "$(printf 'jobs:\n  ship:\n    environment: production # the live site\n    steps:\n      - run: ./deploy.sh\n')")"
-rs4="$(rs_try .github/workflows/ci.yml "$(printf 'jobs:\n  test:\n    name: production-check\n    environment: staging\n    steps:\n      - run: npm ci --production\n      - run: npm publish --dry-run\n')")"
-rs5="$(rs_try docs/OpenAPI.yaml "$(printf 'openapi: 3.1.0\nservers:\n  - url: https://api.tablegames.app/v1\n')")"
-rs6="$(rs_try docs/openapi.yaml "$(printf 'openapi: 3.1.0\ninfo:\n  license:\n    url: https://opensource.org/licenses/MIT\nservers:\n  - url: http://localhost:3000\n  - url: https://api.example.com\n')")"
-rs7="$(rs_try .github/workflows/release.yml "$(printf 'jobs:\n  pub:\n    steps:\n      - run: npm publish\n')")"
-rs8="$(rs_try Cargo.toml "$(printf '[package]\nname = "kit"\nversion = "0.3.0"\ndescription = "a kit"\nlicense = "MIT"\n')")"
-rs8b="$(rs_try Cargo.toml "$(printf '[package]\nname = "app"\nversion = "0.1.0"\n')")"
-check "a published package, a production deploy, a publishing workflow or a production API server on unreleased software suggests switching to live" 'echo "$rs1" | has -F "but the repo has a package.json a registry publishes" && echo "$rs8" | has -F "but the repo has a Cargo.toml crates.io takes" && echo "$rs3" | has -F "but the repo has a workflow that deploys to production (.github/workflows/deploy.yml)" && echo "$rs5" | has -F "but the repo has a production server in its API contract (docs/OpenAPI.yaml: api.tablegames.app)" && echo "$rs7" | has -F "but the repo has a workflow that publishes a package (.github/workflows/release.yml)"'
-check "what a new project writes by default, a private package, a staging job, a dry run and local or example API addresses suggest nothing" '[ -z "$rs2" ] && [ -z "$rs2b" ] && [ -z "$rs8b" ] && [ -z "$rs4" ] && [ -z "$rs6" ]'
-git tag -d backup-1 >/dev/null 2>&1; git tag v0.2.0 >/dev/null 2>&1; [ -f .idleflow/suggestions.md ] && cp .idleflow/suggestions.md "$d-sugg-rel.bak"
-printf -- '- declined: release -> live (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
-check "a declined release suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
-git tag -d v0.2.0 >/dev/null 2>&1; if [ -f "$d-sugg-rel.bak" ]; then cp "$d-sugg-rel.bak" .idleflow/suggestions.md && rm -f "$d-sugg-rel.bak"; else rm -f .idleflow/suggestions.md; fi
-cp "$d-conv-rel.bak" .idleflow/conventions.md && rm -f "$d-conv-rel.bak"
 
 echo "--- records where the repo keeps them"
 cp .idleflow/conventions.md "$d-conv.bak"
@@ -1899,6 +1861,99 @@ doc="$(cd "$cr" && bash "$RUN" doctor 2>/dev/null; true)"
 for sf in "$cr"/.idleflow/runs/*-promote-strict; do :; done; sf="$sf/issue.md"
 check "a promotion counts only by its promote key and a care at its floor, and the bar starts at the lowest care the runs were built under" 'echo "$doc" | has -x "suggest care: normal, and 3 runs were built under a lower care (runs: 4 blitz, 3 mvp, 2 normal) | fix: /idleflow:feature promote normal" && has -x -- "- run x-promote-normal (care blitz, done): files git cannot tell" "$sf" && has -x -- "- run r6 (care mvp, done): files git cannot tell" "$sf" && has -F "main user flows" "$sf" && has -F "The debt file paid back" "$sf" && has -F "A test for every rule" "$sf"'
 
+echo "--- team"
+check "session notes are named by time and author" 'bash "$RUN" session-name | has -E "^idleflow-docs/sessions/s_[0-9]{8}-[0-9]{4}-human\.md$"'
+# the clock is pinned for both names, so a minute that turns between them cannot change the answer
+# (the real date is looked up before the shim is on PATH, so the shim never runs itself)
+clock="$IDLEFLOW_TMP_ROOT/clock"; mkdir -p "$clock"
+printf '#!/bin/sh\n[ "$1" = "+%%Y%%m%%d-%%H%%M" ] && { echo 20260101-1200; exit 0; }\nexec "%s" "$@"\n' "$(command -v date)" > "$clock/date" && chmod +x "$clock/date"
+mkdir -p docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)"
+check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "docs/sessions/s_20260101-1200-human-2.md" ] && [ -e docs/sessions/s_20260101-1200-human.md ]'
+rm -rf docs
+cp .idleflow/conventions.md "$d-conv.bak"
+sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
+bash "$RUN" snapshot >/dev/null
+check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "idleflow-docs/progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
+# ignore_in: exclude keeps idleflow out of committed files, merge rules included
+cp .gitattributes "$d-attrs.bak"
+sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
+git add .idleflow/conventions.md && commit -q -m "local rules"
+attrs="$(git rev-parse --git-common-dir)/info/attributes"; rm -f "$attrs"
+printf '.idleflow/suggestions.md\n' >> .git/info/exclude
+bash "$RUN" snapshot >/dev/null
+check "local merge rules go to .git/info/attributes" 'grep -qx "idleflow-docs/progress.md merge=union" "$attrs" && grep -qx ".idleflow/lessons.md merge=union" "$attrs" && cmp -s .gitattributes "$d-attrs.bak" && git diff --quiet HEAD -- .gitattributes'
+check "an ignored record gets no merge rule"          '! grep -q "suggestions.md" "$attrs"'
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor reads the local merge rules"            'echo "$doc" | has "^ok merges"'
+grep -vxF '.idleflow/suggestions.md' .git/info/exclude > "$scratch/exclude"; cp "$scratch/exclude" .git/info/exclude; rm -f "$attrs"
+cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak" "$d-attrs.bak"; git add .idleflow/conventions.md && commit -q -m "shared rules again"
+printf '{"permissions":{"allow":["Bash(ls)"]}}' > .claude/settings.json
+bash "$RUN" team-install >/dev/null
+check "team-install recommends idleflow, keeps the rest" '[ "$(idleflow_rt get .claude/settings.json enabledPlugins.idleflow@idlesync)" = "true" ] && [ "$(idleflow_rt get .claude/settings.json extraKnownMarketplaces.idlesync.source.repo)" = "Idle-Sync/idleflow" ] && grep -q "Bash(ls)" .claude/settings.json'
+printf '{bad' > .claude/settings.json
+bash "$RUN" team-install >/dev/null
+check "team-install adds the CLAUDE.md note once" '[ "$(grep -c "idleflow install start" CLAUDE.md)" = "1" ] && grep -q "claude plugin install idleflow@idlesync" CLAUDE.md && grep -qF ".idleflow/lessons.md" CLAUDE.md'
+check "team-install refuses broken JSON"  '! bash "$RUN" team-install 2>/dev/null && [ "$(cat .claude/settings.json)" = "{bad" ]'
+printf '{}' > .claude/settings.json
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor's path check ignores the install note" 'echo "$doc" | has "^ok paths"'
+printf '# Index\n- `src/keep.py` code\n- `src/gone.py` removed\n- `origin/main` a branch\n```\nsrc/in-a-code-block.py\n```\n' > index.md
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor finds a path the docs name that is gone" 'echo "$doc" | has "^warn paths: 1 path(s) the docs name do not exist: index.md: src/gone.py |"'
+rm -f index.md
+printf '# P\n## Must do (v1)\n- a — done when: b\n## Milestones\n1. one\n' > prd.md; printf '# Progress\n<!-- progress start -->\n' > progress.md
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor finds milestones still in prd.md" 'echo "$doc" | has "^warn milestones: milestones are still in prd.md"'
+printf '# P\n## Must do (v1)\n- a — done when: b\n' > prd.md; printf '# Progress\n## Milestones\n### M1: one\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor accepts milestones in progress.md" 'echo "$doc" | has "^ok milestones"'
+printf '# Progress\n## Milestones\n### M1: one\n- [x] a (run r1)\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor finds a milestone item a merge doubled" 'echo "$doc" | has "^warn milestones: listed twice under Milestones (a merge kept both sides): a"'
+rm -f prd.md progress.md
+
+echo "--- customize"
+bash "$RUN" custom set DIFF_LIMIT 3000 >/dev/null
+c="$(bash "$RUN" conf)"
+check "a project setting overrides the default" 'echo "$c" | has -x "DIFF_LIMIT=3000"'
+check "STEP_MUTATION is a setting"         'bash "$RUN" custom set STEP_MUTATION on >/dev/null && bash "$RUN" custom unset STEP_MUTATION >/dev/null'
+check "STEP_UX is a setting"                'bash "$RUN" custom set STEP_UX off >/dev/null && bash "$RUN" custom unset STEP_UX >/dev/null && bash "$RUN" conf | has "^STEP_UX="'
+check "STEP_TEST_DESIGN is a setting" 'bash "$RUN" custom set STEP_TEST_DESIGN off >/dev/null && bash "$RUN" custom unset STEP_TEST_DESIGN >/dev/null && bash "$RUN" conf | has "^STEP_TEST_DESIGN=" && ! bash "$RUN" custom set STEP_TEST_DESIGN sometimes 2>/dev/null'
+check "out-of-range values are refused"   '! bash "$RUN" custom set DEBATE_ROUNDS 5 2>/dev/null && ! bash "$RUN" custom set MODEL_NO_SUCH_AGENT opus 2>/dev/null'
+printf 'touch "%s/pwned"\nDIFF_SLACK=$(touch "%s/pwned")\n' "$m" "$m" >> .idleflow/idleflow.conf
+c="$(bash "$RUN" conf 2>&1)"
+mkdir -p src && touch src/x.py
+check "catch-all excludes are refused"   '! bash "$RUN" custom set DIFF_EXCLUDE_ADD "**/*" 2>/dev/null && ! bash "$RUN" custom set DIFF_EXCLUDE_ADD "*/*" 2>/dev/null && bash "$RUN" custom set DIFF_EXCLUDE_ADD "**/gen/**" >/dev/null && bash "$RUN" custom unset DIFF_EXCLUDE_ADD >/dev/null'
+check "report consent is local, never committed" '[ "$(bash "$RUN" custom report)" = ask ] && bash "$RUN" custom report always >/dev/null && [ "$(git config --local idleflow.reportCustomizations)" = always ] && ! grep -q REPORT .idleflow/idleflow.conf && ! bash "$RUN" custom set REPORT_CUSTOMIZATIONS always 2>/dev/null'
+check "the project file is parsed, never run" 'echo "$c" | has "ignored in .idleflow/idleflow.conf" && [ ! -e "$m/pwned" ] && echo "$c" | has -x "DIFF_SLACK=300"'
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor lists skipped and kept settings" 'echo "$doc" | has "^warn customizations: lines skipped" && echo "$doc" | has "^ok customizations: DIFF_LIMIT=3000"'
+bash "$RUN" custom set MODEL_REVIEW_CONFORM opus >/dev/null; mkdir -p .idleflow/agents; echo "Also check X." > .idleflow/agents/retro.md
+a1="$(bash "$RUN" agent review-conform 2>/dev/null)"; a2="$(bash "$RUN" agent retro 2>/dev/null)"
+check "agent reports the model its pinned tier is here, and instructions" 'echo "$a1" | has -x "model: opus (tier frontier, from MODEL_REVIEW_CONFORM)" && echo "$a2" | has "^extra: .*\.idleflow/agents/retro\.md"'
+bash "$RUN" custom replace planner >/dev/null 2>&1
+a1="$(bash "$RUN" agent planner 2>/dev/null)"
+check "replace copies the built-in agent"  'grep -q "^name: idleflow-planner" .claude/agents/idleflow-planner.md && echo "$a1" | has -x "agent: idleflow-planner"'
+sed -i.bak 's/^You are the planner\./You are the planner for this repo./' .claude/agents/idleflow-planner.md && rm -f .claude/agents/idleflow-planner.md.bak
+printf 'a line an older idleflow had\n' >> .idleflow/agents/planner.base.md
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor sees the built-in agent changed" 'echo "$doc" | has "^warn agents: the built-in planner changed"'
+bash "$RUN" custom merge planner >/dev/null 2>&1
+doc="$(bash "$RUN" doctor 2>/dev/null; true)"
+check "merge keeps the project's edits"    'grep -q "planner for this repo" .claude/agents/idleflow-planner.md && echo "$doc" | has "^ok agents: replaced planner is current"'
+bash "$RUN" custom restore planner >/dev/null 2>&1
+printf -- '- [r1] SIZE_S_MAX: 150 -> 200 because a; evidence: r1\n- [r2] SIZE_S_MAX: 150 -> 250 because b; evidence: r1 r2\n- [r2] MAX_RETRIES: 1 -> 2 because c; evidence: r2\n- [r2] DIFF_LIMIT: 1500 -> 3000 because d; evidence: r2\n' > .idleflow/runs/config-proposals.md
+printf -- '- declined: MAX_RETRIES -> 2 (r2, today)\n' > .idleflow/suggestions.md
+sug="$({ bash "$RUN" doctor 2>/dev/null; true; } | grep '^suggest [A-Z]' || true)"
+check "doctor offers the newest open suggestion" '[ "$(echo "$sug" | wc -l | tr -d " ")" = "1" ] && echo "$sug" | has "^suggest SIZE_S_MAX: .*150 -> 250.*fix: /idleflow:customize SIZE_S_MAX 250"'
+a1="$(bash "$RUN" agent planner 2>/dev/null)"
+check "restore brings the built-in back"   '[ ! -e .claude/agents/idleflow-planner.md ] && echo "$a1" | has -x "agent: idleflow:planner"'
+printf 'x\n' > .claude/conventions.md
+check "migrate refuses two copies"        '! bash "$RUN" migrate 2>/dev/null'
+cd "$d"
+
+# selftest: part 2 starts here
+[ "${SELFTEST_PART:-}" != 1 ] || suite_end
 echo "--- resume a stopped run"
 rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
@@ -2056,96 +2111,71 @@ bash "$RUN" finish "done" >/dev/null
 check "resume refuses a run that finished done, and a name that is no run" '! bash "$RUN" resume "$rid" 2>/dev/null && ! bash "$RUN" resume no-such-run 2>/dev/null && ! bash "$RUN" resume ../x 2>/dev/null'
 git branch -q -D "idleflow/$rid/T3-before-resume" "idleflow/$rid/T3-before-resume-2" "idleflow/$rid/T5-before-resume" "idleflow/$rid/T1-away"; git branch -q -D elsewhere
 
-echo "--- team"
-check "session notes are named by time and author" 'bash "$RUN" session-name | has -E "^idleflow-docs/sessions/s_[0-9]{8}-[0-9]{4}-human\.md$"'
-# the clock is pinned for both names, so a minute that turns between them cannot change the answer
-# (the real date is looked up before the shim is on PATH, so the shim never runs itself)
-clock="$IDLEFLOW_TMP_ROOT/clock"; mkdir -p "$clock"
-printf '#!/bin/sh\n[ "$1" = "+%%Y%%m%%d-%%H%%M" ] && { echo 20260101-1200; exit 0; }\nexec "%s" "$@"\n' "$(command -v date)" > "$clock/date" && chmod +x "$clock/date"
-mkdir -p docs/sessions && touch "$(PATH="$clock:$PATH" bash "$RUN" session-name)"
-check "a second note in the same minute gets a suffix" '[ "$(PATH="$clock:$PATH" bash "$RUN" session-name)" = "docs/sessions/s_20260101-1200-human-2.md" ] && [ -e docs/sessions/s_20260101-1200-human.md ]'
-rm -rf docs
-cp .idleflow/conventions.md "$d-conv.bak"
-sed -i.bak '/^ignore_in:/d' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; printf 'ignore_in: gitignore\nlearning_log: docs/learn/log.md\n' >> .idleflow/conventions.md
-bash "$RUN" snapshot >/dev/null
-check "snapshot sets union merges for shared logs, the learning log among them, never for the debt file" 'grep -qx ".idleflow/lessons.md merge=union" .gitattributes && grep -qx "idleflow-docs/progress.md merge=union" .gitattributes && grep -qx "docs/learn/log.md merge=union" .gitattributes && ! grep -q "^debt.md " .gitattributes && git ls-files --error-unmatch .gitattributes >/dev/null 2>&1'
-# ignore_in: exclude keeps idleflow out of committed files, merge rules included
-cp .gitattributes "$d-attrs.bak"
-sed -i.bak 's#^ignore_in: .*#ignore_in: exclude#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak
-git add .idleflow/conventions.md && commit -q -m "local rules"
-attrs="$(git rev-parse --git-common-dir)/info/attributes"; rm -f "$attrs"
-printf '.idleflow/suggestions.md\n' >> .git/info/exclude
-bash "$RUN" snapshot >/dev/null
-check "local merge rules go to .git/info/attributes" 'grep -qx "idleflow-docs/progress.md merge=union" "$attrs" && grep -qx ".idleflow/lessons.md merge=union" "$attrs" && cmp -s .gitattributes "$d-attrs.bak" && git diff --quiet HEAD -- .gitattributes'
-check "an ignored record gets no merge rule"          '! grep -q "suggestions.md" "$attrs"'
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor reads the local merge rules"            'echo "$doc" | has "^ok merges"'
-grep -vxF '.idleflow/suggestions.md' .git/info/exclude > "$scratch/exclude"; cp "$scratch/exclude" .git/info/exclude; rm -f "$attrs"
-cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak" "$d-attrs.bak"; git add .idleflow/conventions.md && commit -q -m "shared rules again"
-printf '{"permissions":{"allow":["Bash(ls)"]}}' > .claude/settings.json
-bash "$RUN" team-install >/dev/null
-check "team-install recommends idleflow, keeps the rest" '[ "$(idleflow_rt get .claude/settings.json enabledPlugins.idleflow@idlesync)" = "true" ] && [ "$(idleflow_rt get .claude/settings.json extraKnownMarketplaces.idlesync.source.repo)" = "Idle-Sync/idleflow" ] && grep -q "Bash(ls)" .claude/settings.json'
-printf '{bad' > .claude/settings.json
-bash "$RUN" team-install >/dev/null
-check "team-install adds the CLAUDE.md note once" '[ "$(grep -c "idleflow install start" CLAUDE.md)" = "1" ] && grep -q "claude plugin install idleflow@idlesync" CLAUDE.md && grep -qF ".idleflow/lessons.md" CLAUDE.md'
-check "team-install refuses broken JSON"  '! bash "$RUN" team-install 2>/dev/null && [ "$(cat .claude/settings.json)" = "{bad" ]'
-printf '{}' > .claude/settings.json
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor's path check ignores the install note" 'echo "$doc" | has "^ok paths"'
-printf '# Index\n- `src/keep.py` code\n- `src/gone.py` removed\n- `origin/main` a branch\n```\nsrc/in-a-code-block.py\n```\n' > index.md
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor finds a path the docs name that is gone" 'echo "$doc" | has "^warn paths: 1 path(s) the docs name do not exist: index.md: src/gone.py |"'
-rm -f index.md
-printf '# P\n## Must do (v1)\n- a — done when: b\n## Milestones\n1. one\n' > prd.md; printf '# Progress\n<!-- progress start -->\n' > progress.md
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor finds milestones still in prd.md" 'echo "$doc" | has "^warn milestones: milestones are still in prd.md"'
-printf '# P\n## Must do (v1)\n- a — done when: b\n' > prd.md; printf '# Progress\n## Milestones\n### M1: one\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor accepts milestones in progress.md" 'echo "$doc" | has "^ok milestones"'
-printf '# Progress\n## Milestones\n### M1: one\n- [x] a (run r1)\n- [ ] a\n## Log\n<!-- progress start -->\n' > progress.md
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor finds a milestone item a merge doubled" 'echo "$doc" | has "^warn milestones: listed twice under Milestones (a merge kept both sides): a"'
-rm -f prd.md progress.md
-
-echo "--- customize"
-bash "$RUN" custom set DIFF_LIMIT 3000 >/dev/null
-c="$(bash "$RUN" conf)"
-check "a project setting overrides the default" 'echo "$c" | has -x "DIFF_LIMIT=3000"'
-check "STEP_MUTATION is a setting"         'bash "$RUN" custom set STEP_MUTATION on >/dev/null && bash "$RUN" custom unset STEP_MUTATION >/dev/null'
-check "STEP_UX is a setting"                'bash "$RUN" custom set STEP_UX off >/dev/null && bash "$RUN" custom unset STEP_UX >/dev/null && bash "$RUN" conf | has "^STEP_UX="'
-check "STEP_TEST_DESIGN is a setting" 'bash "$RUN" custom set STEP_TEST_DESIGN off >/dev/null && bash "$RUN" custom unset STEP_TEST_DESIGN >/dev/null && bash "$RUN" conf | has "^STEP_TEST_DESIGN=" && ! bash "$RUN" custom set STEP_TEST_DESIGN sometimes 2>/dev/null'
-check "out-of-range values are refused"   '! bash "$RUN" custom set DEBATE_ROUNDS 5 2>/dev/null && ! bash "$RUN" custom set MODEL_NO_SUCH_AGENT opus 2>/dev/null'
-printf 'touch "%s/pwned"\nDIFF_SLACK=$(touch "%s/pwned")\n' "$m" "$m" >> .idleflow/idleflow.conf
-c="$(bash "$RUN" conf 2>&1)"
-mkdir -p src && touch src/x.py
-check "catch-all excludes are refused"   '! bash "$RUN" custom set DIFF_EXCLUDE_ADD "**/*" 2>/dev/null && ! bash "$RUN" custom set DIFF_EXCLUDE_ADD "*/*" 2>/dev/null && bash "$RUN" custom set DIFF_EXCLUDE_ADD "**/gen/**" >/dev/null && bash "$RUN" custom unset DIFF_EXCLUDE_ADD >/dev/null'
-check "report consent is local, never committed" '[ "$(bash "$RUN" custom report)" = ask ] && bash "$RUN" custom report always >/dev/null && [ "$(git config --local idleflow.reportCustomizations)" = always ] && ! grep -q REPORT .idleflow/idleflow.conf && ! bash "$RUN" custom set REPORT_CUSTOMIZATIONS always 2>/dev/null'
-check "the project file is parsed, never run" 'echo "$c" | has "ignored in .idleflow/idleflow.conf" && [ ! -e "$m/pwned" ] && echo "$c" | has -x "DIFF_SLACK=300"'
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor lists skipped and kept settings" 'echo "$doc" | has "^warn customizations: lines skipped" && echo "$doc" | has "^ok customizations: DIFF_LIMIT=3000"'
-bash "$RUN" custom set MODEL_REVIEW_CONFORM opus >/dev/null; mkdir -p .idleflow/agents; echo "Also check X." > .idleflow/agents/retro.md
-a1="$(bash "$RUN" agent review-conform 2>/dev/null)"; a2="$(bash "$RUN" agent retro 2>/dev/null)"
-check "agent reports the model its pinned tier is here, and instructions" 'echo "$a1" | has -x "model: opus (tier frontier, from MODEL_REVIEW_CONFORM)" && echo "$a2" | has "^extra: .*\.idleflow/agents/retro\.md"'
-bash "$RUN" custom replace planner >/dev/null 2>&1
-a1="$(bash "$RUN" agent planner 2>/dev/null)"
-check "replace copies the built-in agent"  'grep -q "^name: idleflow-planner" .claude/agents/idleflow-planner.md && echo "$a1" | has -x "agent: idleflow-planner"'
-sed -i.bak 's/^You are the planner\./You are the planner for this repo./' .claude/agents/idleflow-planner.md && rm -f .claude/agents/idleflow-planner.md.bak
-printf 'a line an older idleflow had\n' >> .idleflow/agents/planner.base.md
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "doctor sees the built-in agent changed" 'echo "$doc" | has "^warn agents: the built-in planner changed"'
-bash "$RUN" custom merge planner >/dev/null 2>&1
-doc="$(bash "$RUN" doctor 2>/dev/null; true)"
-check "merge keeps the project's edits"    'grep -q "planner for this repo" .claude/agents/idleflow-planner.md && echo "$doc" | has "^ok agents: replaced planner is current"'
-bash "$RUN" custom restore planner >/dev/null 2>&1
-printf -- '- [r1] SIZE_S_MAX: 150 -> 200 because a; evidence: r1\n- [r2] SIZE_S_MAX: 150 -> 250 because b; evidence: r1 r2\n- [r2] MAX_RETRIES: 1 -> 2 because c; evidence: r2\n- [r2] DIFF_LIMIT: 1500 -> 3000 because d; evidence: r2\n' > .idleflow/runs/config-proposals.md
-printf -- '- declined: MAX_RETRIES -> 2 (r2, today)\n' > .idleflow/suggestions.md
-sug="$({ bash "$RUN" doctor 2>/dev/null; true; } | grep '^suggest [A-Z]' || true)"
-check "doctor offers the newest open suggestion" '[ "$(echo "$sug" | wc -l | tr -d " ")" = "1" ] && echo "$sug" | has "^suggest SIZE_S_MAX: .*150 -> 250.*fix: /idleflow:customize SIZE_S_MAX 250"'
-a1="$(bash "$RUN" agent planner 2>/dev/null)"
-check "restore brings the built-in back"   '[ ! -e .claude/agents/idleflow-planner.md ] && echo "$a1" | has -x "agent: idleflow:planner"'
-printf 'x\n' > .claude/conventions.md
-check "migrate refuses two copies"        '! bash "$RUN" migrate 2>/dev/null'
-cd "$d"
+echo "--- a design system file only for a repo with a UI"
+cp .idleflow/conventions.md "$d-conv-ds.bak"
+check "a repo with no UI has no design line in the doctor" '[ "$(bash "$RUN" ui)" = no ] && ! { bash "$RUN" doctor; true; } | has "^[a-z]* design:"'
+printf 'body { margin: 0 }\n' > site.css && git add site.css
+check "a tracked stylesheet is a UI, and the doctor asks for its design system file" '[ "$(bash "$RUN" ui)" = "yes site.css" ] && { bash "$RUN" doctor; true; } | has -F "warn design: the repo has a UI (site.css) and no design system file (.idleflow/design-system.md) | fix: /idleflow:setup"'
+printf '# x\n' > .idleflow/design-system.md
+check "the doctor passes a UI repo that has its design system file" '{ bash "$RUN" doctor; true; } | has -F "ok design: .idleflow/design-system.md"'
+if grep -q '^docs:' .idleflow/conventions.md; then sed -i.bak 's#^docs: .*#docs: yes#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else echo 'docs: yes' >> .idleflow/conventions.md; fi
+check "with project docs on, the design system file lives with them" '[ "$(bash "$RUN" path --relative design-system)" = idleflow-docs/design-system.md ] && [ "$(bash "$RUN" path design-system)" = "$(native "$(git rev-parse --show-toplevel)")/idleflow-docs/design-system.md" ]'
+git rm -q --cached site.css && rm -f site.css .idleflow/design-system.md && cp "$d-conv-ds.bak" .idleflow/conventions.md && rm -f "$d-conv-ds.bak"
+mkdir -p dist tests/fixtures docs/_templates ProjectSettings
+printf 'a{}\n' > dist/app.css; printf '<p>x</p>\n' > tests/fixtures/page.html; printf '<p>x</p>\n' > docs/_templates/layout.html
+git add -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html
+check "built output, test fixtures and doc templates are not a UI" '[ "$(bash "$RUN" ui)" = no ]'
+printf 'm_EditorVersion: 6\n' > ProjectSettings/ProjectVersion.txt && git add ProjectSettings/ProjectVersion.txt
+check "a game engine's project file is a UI, though its type is left out of the diff" '[ "$(bash "$RUN" ui)" = "yes ProjectSettings/ProjectVersion.txt" ]'
+git rm -q --cached dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt
+rm -f dist/app.css tests/fixtures/page.html docs/_templates/layout.html ProjectSettings/ProjectVersion.txt; rmdir dist tests/fixtures tests docs/_templates docs ProjectSettings 2>/dev/null || true
+cp .idleflow/conventions.md "$d-conv-cm.bak"; [ -f .idleflow/idleflow.conf ] && cp .idleflow/idleflow.conf "$d-conf-cm.bak"
+printf 'LARGE_REPO_LOC=1\n' >> .idleflow/idleflow.conf
+check "a large repo with no code map is told once" '{ bash "$RUN" doctor; true; } | has "^suggest code_map: [0-9]* hand-written code lines (LARGE_REPO_LOC 1) and no code map | fix: /idleflow:setup researches the code-map options\$"'
+if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: unset#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: unset\n' >> .idleflow/conventions.md; fi
+check "a code map left unset counts as none" '{ bash "$RUN" doctor; true; } | has "^suggest code_map:"'
+printf -- '- declined: code_map -> none (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
+check "a declined code map suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:"'
+sed -i.bak '/^- declined: code_map -> none/d' .idleflow/suggestions.md && rm -f .idleflow/suggestions.md.bak; [ -s .idleflow/suggestions.md ] || rm -f .idleflow/suggestions.md
+if grep -q '^code_map:' .idleflow/conventions.md; then sed -i.bak 's#^code_map: .*#code_map: ck#' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; else printf 'code_map: ck\n' >> .idleflow/conventions.md; fi
+printf 'code_map_query: ck --sem\n' >> .idleflow/conventions.md
+printf 'coverage: cov run\nmutation: mut run\n' >> .idleflow/conventions.md
+git add .idleflow/conventions.md && git commit -q -m 'test: a code map' && cm_committed=1
+check "a repo with a code map is not told, and its query command is approved like any repo command" '! { bash "$RUN" doctor; true; } | has "^suggest code_map:" && bash "$RUN" commands | has -xF "unapproved code_map_query: ck --sem" && bash "$RUN" approve code_map_query >/dev/null && bash "$RUN" commands | has -xF "approved code_map_query: ck --sem"'
+check "coverage and mutation are repo commands, approved like the gate and asked again when they change" 'bash "$RUN" commands | has -xF "unapproved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run" && bash "$RUN" approve coverage >/dev/null && bash "$RUN" commands | has -xF "approved coverage: cov run" && bash "$RUN" commands | has -xF "unapproved mutation: mut run"'
+git config --local --unset idleflow.approved-code-map-query 2>/dev/null || true
+git config --local --unset idleflow.approved-coverage 2>/dev/null || true
+[ -z "${cm_committed:-}" ] || git reset -q --mixed HEAD~1
+cp "$d-conv-cm.bak" .idleflow/conventions.md && rm -f "$d-conv-cm.bak"; if [ -f "$d-conf-cm.bak" ]; then cp "$d-conf-cm.bak" .idleflow/idleflow.conf && rm -f "$d-conf-cm.bak"; else rm -f .idleflow/idleflow.conf; fi
+cp .idleflow/conventions.md "$d-conv-rel.bak"
+printf 'release: unreleased\nkept_data: no\n' >> .idleflow/conventions.md
+check "unreleased software with no release tag gets no release suggestion" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
+git tag v0.1.0 >/dev/null 2>&1
+check "a release tag on unreleased software suggests switching to live" '{ bash "$RUN" doctor; true; } | has -F "suggest release: conventions say release: unreleased, but the repo has a release tag (v0.1.0) | fix: set release: live in .idleflow/conventions.md once the software has end users or outside callers"'
+git tag backup-1 >/dev/null 2>&1; git tag -d v0.1.0 >/dev/null 2>&1
+check "a tag that is not a release tag suggests nothing" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
+rs_try() { # rs_try <file> <content>: commits the file, prints the doctor's release line, removes the file
+  mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add -- "$1" && commit -q -m "sign $1"
+  { bash "$RUN" doctor 2>/dev/null; true; } | grep "^suggest release:" || true
+  git rm -q -- "$1" && commit -q -m "no sign $1"
+}
+rs1="$(rs_try package.json '{"name": "kit", "version": "1.2.0", "main": "index.js", "files": ["dist"]}')"
+rs2="$(rs_try package.json '{"name": "app", "version": "0.1.0", "private": true, "files": ["dist"]}')"
+rs2b="$(rs_try package.json '{"name": "app", "version": "1.0.0", "main": "index.js"}')"
+rs3="$(rs_try .github/workflows/deploy.yml "$(printf 'jobs:\n  ship:\n    environment: production # the live site\n    steps:\n      - run: ./deploy.sh\n')")"
+rs4="$(rs_try .github/workflows/ci.yml "$(printf 'jobs:\n  test:\n    name: production-check\n    environment: staging\n    steps:\n      - run: npm ci --production\n      - run: npm publish --dry-run\n')")"
+rs5="$(rs_try docs/OpenAPI.yaml "$(printf 'openapi: 3.1.0\nservers:\n  - url: https://api.tablegames.app/v1\n')")"
+rs6="$(rs_try docs/openapi.yaml "$(printf 'openapi: 3.1.0\ninfo:\n  license:\n    url: https://opensource.org/licenses/MIT\nservers:\n  - url: http://localhost:3000\n  - url: https://api.example.com\n')")"
+rs7="$(rs_try .github/workflows/release.yml "$(printf 'jobs:\n  pub:\n    steps:\n      - run: npm publish\n')")"
+rs8="$(rs_try Cargo.toml "$(printf '[package]\nname = "kit"\nversion = "0.3.0"\ndescription = "a kit"\nlicense = "MIT"\n')")"
+rs8b="$(rs_try Cargo.toml "$(printf '[package]\nname = "app"\nversion = "0.1.0"\n')")"
+check "a published package, a production deploy, a publishing workflow or a production API server on unreleased software suggests switching to live" 'echo "$rs1" | has -F "but the repo has a package.json a registry publishes" && echo "$rs8" | has -F "but the repo has a Cargo.toml crates.io takes" && echo "$rs3" | has -F "but the repo has a workflow that deploys to production (.github/workflows/deploy.yml)" && echo "$rs5" | has -F "but the repo has a production server in its API contract (docs/OpenAPI.yaml: api.tablegames.app)" && echo "$rs7" | has -F "but the repo has a workflow that publishes a package (.github/workflows/release.yml)"'
+check "what a new project writes by default, a private package, a staging job, a dry run and local or example API addresses suggest nothing" '[ -z "$rs2" ] && [ -z "$rs2b" ] && [ -z "$rs8b" ] && [ -z "$rs4" ] && [ -z "$rs6" ]'
+git tag -d backup-1 >/dev/null 2>&1; git tag v0.2.0 >/dev/null 2>&1; [ -f .idleflow/suggestions.md ] && cp .idleflow/suggestions.md "$d-sugg-rel.bak"
+printf -- '- declined: release -> live (doctor, 2026-01-01)\n' >> .idleflow/suggestions.md
+check "a declined release suggestion stays quiet" '! { bash "$RUN" doctor; true; } | has "^suggest release:"'
+git tag -d v0.2.0 >/dev/null 2>&1; if [ -f "$d-sugg-rel.bak" ]; then cp "$d-sugg-rel.bak" .idleflow/suggestions.md && rm -f "$d-sugg-rel.bak"; else rm -f .idleflow/suggestions.md; fi
+cp "$d-conv-rel.bak" .idleflow/conventions.md && rm -f "$d-conv-rel.bak"
 
 echo "--- detect: settings a repo with its own rules needs"
 f="$(mktemp -d)"; ( cd "$f" && git init -q && git config user.name H && git config user.email h@h \
@@ -3348,13 +3378,4 @@ mkdir -p "$gq/.idleflow/context"; printf '1 prompt a[$(touch %s/pwned)]%% (1 tok
 (cd "$gq" && bash "$RUN" context evil >/dev/null 2>&1); cxc=$?
 check "idleflow-run.sh context reads a measurement as data, never as code" '[ ! -e "$gq/pwned" ] && [ "$cxc" = 1 ]'
 
-# last, so every section before it is covered; each part is a variable, so a failure shows what it saw
-sp_mktemp="$(mktemp 2>&1)|$(bash -c 'mktemp -d' 2>&1)"
-sp_shared="$(dirname "$SUITE_PARENT")"
-sp_beside=""
-for sp_f in "$SUITE_PARENT"?* "$sp_shared"/?*"$(basename "$SUITE_PARENT")"*; do
-  if [ -e "$sp_f" ] || [ -L "$sp_f" ]; then sp_beside="$sp_beside $sp_f"; fi
-done
-check "the suite makes nothing beside its private folder: the repo, the temp roots and every mktemp are inside it" '[ -O "$SUITE_PARENT" ] && [ ! -L "$SUITE_PARENT" ] && [ "$(dirname "$SUITE_ROOT")" = "$SUITE_PARENT" ] && [ "$TMPDIR" = "$SUITE_PARENT/tmp" ] && case "$IDLEFLOW_TMP_ROOT" in "$SUITE_PARENT"/*) true;; *) false;; esac && case "$sp_mktemp" in "$SUITE_PARENT/tmp/"*"|$SUITE_PARENT/tmp/"*) true;; *) false;; esac && [ -z "$sp_beside" ] && [ -n "$sp_shared" ]'
-echo
-if [ "$fails" -eq 0 ]; then echo "PASS ($(idleflow_rt_name))"; else echo "FAIL: $fails check(s)"; exit 1; fi
+suite_end
