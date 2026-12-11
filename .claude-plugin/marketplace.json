@@ -12,7 +12,7 @@
       "name": "idleflow",
       "source": "./",
       "description": "A project's whole life in Claude Code: start, build through plan-debate-build-review, design and UX, quality, launch, and keeping docs and prompts lean.",
-      "version": "0.16.0"
+      "version": "0.17.0"
     }
   ]
 }

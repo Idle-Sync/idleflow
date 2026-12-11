@@ -1,6 +1,6 @@
 {
   "name": "idleflow",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A project's whole life in Claude Code: start it from an idea, build each change through plan, debate, parallel worktrees and review, design and walk what end users see, hunt bugs over time, keep docs and records true to the code, and keep what agents read small.",
   "author": {
     "name": "Sayantan Ghosh",
