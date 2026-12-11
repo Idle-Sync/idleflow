@@ -3479,6 +3479,10 @@ git -C "$st" mv src/pk/alpha src/pk/gamma; stc moved
 sto="$(sts)"; check "structure leaves out the commits made before a folder was renamed" 'echo "$sto" | has "^skip structure-locality: not measured: only "'
 awk 'BEGIN { for (i = 0; i < 900; i++) print "x = " i }' > "$st/src/pk/beta/utils.py"
 sto="$(sts)"; check "structure names long files and names that say nothing" 'echo "$sto" | has -F "structure-file-size: " && echo "$sto" | has -F "src/pk/beta/utils.py: 900" && echo "$sto" | has -F "1 file under a name that says nothing (src/pk/beta/utils.py)"'
+sto="$(sts)"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor suggests a fix for each failing part of the structure, as no failure of the setup" 'echo "$sto" | has "^fail structure-file-size" && echo "$stt" | has "^suggest structure-file-size: .*utils.py: 900.* | fix: " && ! echo "$stt" | has "^fail structure"'
+mkdir -p "$st/.idleflow"; echo "- declined: structure-file-size -> fix (doctor, today)" > "$st/.idleflow/suggestions.md"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor keeps a declined part of the structure quiet" '! echo "$stt" | has "structure-file-size"'
 # 36 files whose one small circle runs through a workspace package and an index file
 st="$(mktemp -d)"; git -C "$st" init -q
 for m in one two three four; do mkdir -p "$st/packages/$m/src"; echo "{\"name\": \"@o/$m\"}" > "$st/packages/$m/package.json"; done
@@ -3507,6 +3511,10 @@ for text, want in [
         ("import d, { type B } from './x'", ["./x"]), ("import type from './x'", ["./x"]), ("import * as a from './x'", ["./x"]),
         ("export * from './x'", ["./x"]), ("export type T = number\nexport * from './x'", ["./x"]),
         ("const a = require('./x')", ["./x"]), ("const a = await import('./x')", ["./x"]), ("import('./x').then(f)", ["./x"]),
+        ("import { type as t } from './x'", ["./x"]), ("import { type A as B } from './x'", []),
+        ("const tick = /`/g\nimport './x'", ["./x"]), ("s.split(/[/`]/)\nimport './x'", ["./x"]), ("a = b / c; import './x'; d = e / `f`", ["./x"]),
+        ("f = s => /`/\nimport './x'", ["./x"]), ("function f() { return /`/ }\nimport './x'", ["./x"]), ("f(\n  /`/)\nimport './x'", ["./x"]),
+        ("const avg = total! / n // import './y'", []), ("m[k]! / 2; const q = require('./x') / 3", ["./x"]), ("const a = <p>{/* ` */}</p>\nimport './x'", ["./x"]),
         ("import a = require('./x')", ["./x"]), ("g('pages/*'); const a = require('./x') /** doc */", ["./x"]),
         ("import type { A } from './x'", []), ("import { type A } from './x'", []), ("export type { A } from './x'", []),
         ("type A = import('./x').A", []), ("let s = \"import a from './x'\"", []), ("let a = 1 // import './x'", []),
@@ -3514,7 +3522,8 @@ for text, want in [
     same(text, S.js_names(text), want)
 
 start = time.time()
-for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000):
+for text in ("import type x\n" * 70000, "/* " * 300000, "\n" * 990000, "import" + " " * 990000, "from'@/a'\n" * 90000, "`" * 900000, "\"\\" * 400000,
+             "=/[=/]" * 160000, "=/a[" * 240000, "=" + " " * 990000, "= " * 490000, "[=/" * 300000, ("[=/" * 33 + "]") * 9000):
     S.js_names(text)
 if time.time() - start > 60:
     print("crafted source took %d seconds to read" % (time.time() - start))

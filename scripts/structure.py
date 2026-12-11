@@ -176,7 +176,10 @@ def one_module(module):
 
 # Read left to right, so that a comment or a string is never read as code. Every form ends at the end of the
 # text at the latest, which keeps the reading linear whatever the file holds.
-JS_TOKEN = re.compile(r"""//[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?|[\w$]+|[^\s\w]""", re.S)
+JS_TOKEN = re.compile(r"""//[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?"""
+                      # a regular expression, where a value starts (x! / y is a division); at the end of its line at the latest
+                      r"""|(?:(?<=[=(,:;\[!&|?{])|(?<==>)|(?<=\breturn))(?<![\w$)\]]!)\s*/(?![/*])(?:[^/\\\[\n]|\\[^\n]|\[(?:[^\]\\\n]|\\[^\n])*\]?)+/?"""
+                      r"""|[\w$]+|[^\s\w]""", re.S)
 
 
 def js_names(text):
@@ -212,8 +215,9 @@ def js_names(text):
             if not name or clause[:1] == ["type"] and clause[1:2] not in ([], [","]):
                 continue
             parts = " ".join(clause).strip()
+            # { type A } and { type A as B } are types; { type } and { type as A } are a value of that name
             inside = [p.split() for p in parts[1:-1].split(",") if p.strip()] if parts.startswith("{") else []
-            if not inside or any(p[0] != "type" or len(p) == 1 for p in inside):
+            if not inside or any(p[0] != "type" or len(p) in (1, 3) for p in inside):
                 out.append(name)
     return out
 

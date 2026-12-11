@@ -6547,6 +6547,17 @@ Task: $tid")
       else check_line warn design "the repo has a UI ($ui_file) and no design system file ($(design_system_rel))" "/idleflow:setup"; fi
     fi
 
+    # how the folders hold the code: a failing part is a suggestion, since the setup itself is fine
+    while IFS= read -r line; do
+      case "$line" in
+        "fail structure-"*)
+          kv="${line#fail }"; key="${kv%%:*}"
+          grep -qF -- "- declined: $key -> " "$IDLE/suggestions.md" 2>/dev/null \
+            || check_line suggest "$key" "${kv#*: }" "/idleflow:doctor, which offers to fix it in a run";;
+        "ok structure: "*) check_line ok structure "${line#ok structure: }";;
+      esac
+    done <<< "$(bash "$0" structure 2>/dev/null || true)"
+
     # unreleased software skips compatibility work; a sign of a release says that may no longer hold
     if [ "$(conventions_value release)" = unreleased ] && ! grep -qF -- "- declined: release -> live " "$IDLE/suggestions.md" 2>/dev/null; then
       sign="$(release_sign)"
