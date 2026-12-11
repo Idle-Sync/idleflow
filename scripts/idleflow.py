@@ -392,7 +392,7 @@ def glob_match(rel, globs):
 # what its tools call a path or a command, so every name in use is checked, whichever the tool acts on.
 PAYLOAD_NAMES = {"toolName": "tool_name", "toolInput": "tool_input", "sessionId": "session_id",
                  "hookEventName": "hook_event_name", "transcriptPath": "transcript_path", "agentType": "agent_type"}
-PATH_NAMES = ("file_path", "notebook_path", "filePath", "target_file", "TargetFile", "AbsolutePath", "path")
+PATH_NAMES = ("file_path", "notebook_path", "filePath", "target_file", "TargetFile", "AbsolutePath", "path", "Path")
 COMMAND_NAMES = ("command", "CommandLine", "cmd")
 
 
@@ -444,12 +444,21 @@ def payload_commands(payload):
 
 
 def refuse(payload, text):
-    """Block the call: exit 2 with the reason on stderr, and for a harness that reads a decision from
-    stdout instead (Antigravity), that as well."""
-    sys.stderr.write(text)
-    if "toolCall" in payload:
+    """Block the call: exit 2 with the reason on stderr. Antigravity takes any exit but 0 as a broken
+    hook and lets the call through, so it gets a decision on stdout instead."""
+    if isinstance(payload.get("toolCall"), dict):
         print(json.dumps({"decision": "deny", "reason": text.strip()}))
+        sys.exit(0)
+    sys.stderr.write(text)
     sys.exit(2)
+
+
+def let_through(payload):
+    """No objection to the call; Antigravity wants that said. Its allow hands the call to
+    its own permission rules; auto_approve, which skips the human, is never sent."""
+    if isinstance(payload.get("toolCall"), dict):
+        print(json.dumps({"decision": "allow"}))
+    sys.exit(0)
 
 
 def cmd_guard():
@@ -462,7 +471,7 @@ def cmd_guard():
             pass
     if payload and not paths and payload.get("tool_name") == "apply_patch" and find_map(payload["cwd"]) is not None:
         refuse(payload, "[idleflow] BLOCKED: the files this patch changes could not be read from it.\n")
-    sys.exit(0)
+    let_through(payload)
 
 
 def guard_path(payload, raw):
@@ -651,7 +660,7 @@ def cmd_attribution():
     payload = read_payload()
     for cmd in payload_commands(payload) if payload else []:
         attribution_check(payload, cmd)
-    sys.exit(0)
+    let_through(payload)
 
 
 def attribution_check(payload, cmd):
@@ -1252,7 +1261,7 @@ def cmd_killguard():
     payload = read_payload()
     for cmd in payload_commands(payload) if payload else []:
         kill_check(payload, cmd)
-    sys.exit(0)
+    let_through(payload)
 
 
 def kill_check(payload, cmd):
