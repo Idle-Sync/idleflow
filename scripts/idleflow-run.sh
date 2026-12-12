@@ -6552,7 +6552,8 @@ Task: $tid")
       case "$line" in
         "fail structure-"*)
           kv="${line#fail }"; key="${kv%%:*}"
-          grep -qF -- "- declined: $key -> " "$IDLE/suggestions.md" 2>/dev/null \
+          # under solo and oneoff others own the repo, so its folders are not this human's to move
+          purpose_local || grep -qF -- "- declined: $key -> " "$IDLE/suggestions.md" 2>/dev/null \
             || check_line suggest "$key" "${kv#*: }" "/idleflow:doctor, which offers to fix it in a run";;
         "ok structure: "*) check_line ok structure "${line#ok structure: }";;
       esac

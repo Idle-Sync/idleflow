@@ -3442,7 +3442,7 @@ check "each of Antigravity's agents names one of its models and its tools" '[ "$
 pg="$(cd "$scratch/pk-antigravity" && "$cxpy" -c 'import json; [print(h["command"]) for g in json.load(open("hooks.json"))["idleflow"]["PreToolUse"] for h in g["hooks"]]' | tr -d '\r' | while IFS= read -r c; do printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":"/"}' | bash -c "$c"; echo "$?"; done | tr -d '\r' | tr '\n' ' ')"
 check "Antigravity's hooks file starts each guard, and a call nothing refuses is answered" '[ "$pg" = "{\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 {\"decision\": \"allow\"} 0 " ]'
 
-echo "--- the structure score: circles, coupling, change locality, file size, naming"
+echo "--- the structure score: circles, coupling, boundaries, change locality, file size, topology, naming"
 st="$(mktemp -d)"; git -C "$st" init -q
 sts() { ( cd "$st" && git add -A && bash "$RUN" structure 2>&1 ); }
 mkdir -p "$st/src/billing" "$st/src/users" "$st/src/shared" "$st/tests"
@@ -3483,6 +3483,8 @@ sto="$(sts)"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor suggests a fix for each failing part of the structure, as no failure of the setup" 'echo "$sto" | has "^fail structure-file-size" && echo "$stt" | has "^suggest structure-file-size: .*utils.py: 900.* | fix: " && ! echo "$stt" | has "^fail structure"'
 mkdir -p "$st/.idleflow"; echo "- declined: structure-file-size -> fix (doctor, today)" > "$st/.idleflow/suggestions.md"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor keeps a declined part of the structure quiet" '! echo "$stt" | has "structure-file-size"'
+echo solo > "$st/.idleflow/purpose"; rm "$st/.idleflow/suggestions.md"; stt="$(cd "$st" && bash "$RUN" doctor 2>/dev/null; true)"
+check "doctor offers no new folders in a repo others own" 'echo "$(sts)" | has "^fail structure-file-size" && ! echo "$stt" | has "structure-file-size"'
 # 36 files whose one small circle runs through a workspace package and an index file
 st="$(mktemp -d)"; git -C "$st" init -q
 for m in one two three four; do mkdir -p "$st/packages/$m/src"; echo "{\"name\": \"@o/$m\"}" > "$st/packages/$m/package.json"; done
@@ -3492,6 +3494,15 @@ echo "export const a = 1" > "$st/packages/one/src/a/z.ts"; echo "export const a 
 printf "import { t } from '@o/three/t1'\nimport { b } from '../b'\n" > "$st/packages/one/src/a/index.ts"
 printf "import { a } from '../a'\n" > "$st/packages/one/src/b/index.ts"
 sto="$(sts)"; check "structure follows a workspace package and an index file, and a circle alone keeps a repo from healthy" 'echo "$sto" | has -F "warn structure-cycles: 7.6 of 10: 2 modules import each other in a circle (packages/one/src/a, packages/one/src/b), 12% of the files" && echo "$sto" | has -F "ok structure-coupling: 10.0 of 10: a file depends on 3% of the others" && echo "$sto" | has "^warn structure: watch (9[.].*; a circle between modules keeps it from healthy)$"'
+check "structure holds no boundaries against a repo whose conventions name none" 'echo "$sto" | has "^skip structure-boundaries: not measured: the conventions name no" && echo "$sto" | has "^ok structure-topology: 10.0 of 10"'
+git -C "$st" remote add origin git@example.com:Own/main.git; mkdir -p "$st/.idleflow" "$st/apps/web" "$st/apps/api"; echo '{}' | tee "$st/apps/web/package.json" > "$st/apps/api/package.json"
+printf 'topology: single\r\ngrouping: feature\r\nshared_dir: ./packages/one/src/b/\r\n' > "$st/.idleflow/conventions.md"
+printf '[submodule "x"]\n\tpath = vendored/x\n\turl = https://example.com/other/x.git\n' > "$st/.gitmodules"; stt="$(sts)"
+printf '[submodule "y"]\n\tpath = parts/y\n\turl = https://me@example.com/own/y.git\n' >> "$st/.gitmodules"
+echo "import '../../../three/src/t1'" > "$st/packages/two/src/c/c1.ts"; sto="$(sts)"
+check "structure sees shared code that imports a feature" 'echo "$sto" | has -E "structure-boundaries: [0-9.]+ of 10: 1 import from packages/one/src/b into a feature \(packages/one/src/b/index.ts -> packages/one/src/a/index.ts\)$"'
+check "structure sees parts the conventions leave out, and passes over a submodule that is not the project's own" 'echo "$stt" | has -xF "fail structure-topology: 4.0 of 10: the conventions say topology: single, but 2 parts deploy from here (apps/api, apps/web)"'
+check "structure sees the project's own submodule, and an import by path into another package" 'echo "$sto" | has -F "1 submodule of the project'"'"'s own code (parts/y); " && echo "$sto" | has -F "1 import by path from one package into another (packages/two/src/c/c1.ts -> packages/three/src/t1.ts)"'
 for n in $(seq 1 9); do echo "import './t$((n + 1))'" > "$st/packages/three/src/t$n.ts"; echo "import './f$((n + 1))'" > "$st/packages/four/src/f$n.ts"; echo "import './c$((n + 1))'" > "$st/packages/two/src/c/c$n.ts"; done
 echo "import '@o/two/c/c1'" > "$st/packages/three/src/t10.ts"; echo "import '@o/three/t1'" > "$st/packages/four/src/f10.ts"
 sto="$(sts)"; check "structure's coupling falls as more of the code can be reached" 'echo "$sto" | has -E "^(warn|fail) structure-coupling: [0-7][.][0-9] of 10"'
@@ -3554,6 +3565,18 @@ except (OSError, NotImplementedError):
 else:
     same("a link", S.read(at, "link.js"), None)
 same("a long file", S.read(at, "package.json") is not None and S.score_size({"a.py": "x\n" * 500})[0], 10.0)
+same("who owns a submodule", {S.owner(u) for u in ("git@h.com:O/a.git", "https://t:k@h.com/o/b", "ssh://git@h.com/o/c.git/")}, {"h.com/o"})
+for path, name, what, want in [("demo/a.ts", "../p/x/src/i", "a package inside no other", {("demo/a.ts", "p/x/src/i.ts")}),
+                               ("p/x/demo/a.ts", "../src/i", "a demo inside the package it shows", set()),
+                               ("a.ts", "./p/x/src/i", "the package at the top", set())]:
+    crossed, files = set(), {path: "", "p/x/src/i.ts": ""}
+    list(S.js_imports(path, "import '%s'" % name, files, files, {"top": "", "x": "p/x", "demo": "demo", "in": "p/x/demo"}, set(), crossed))
+    same(what, crossed, want)
+flow = {"f/a/m.ts": set(), "f/s/m.ts": {"f/a/m.ts", "env.ts"}, "env.ts": set(), "packages/s/i.ts": {"packages/db/i.ts"}, "packages/db/i.ts": set()}
+where = {p: p if p == "env.ts" else os.path.dirname(p) for p in flow}
+same("shared code that imports a feature, and an entry file", "(f/s/m.ts -> f/a/m.ts)" in S.score_boundaries(flow, where, {"grouping": "feature", "shared_dir": "`f/s`"})[1], True)
+same("one shared package that imports another", S.score_boundaries(flow, where, {"grouping": "feature", "shared_dir": "packages/s"})[0], 10.0)
+same("folders by layer", S.score_boundaries(flow, where, {"grouping": "layer", "shared_dir": "f/s"})[0], None)
 same("a path too deep, or left out", [S.counted("a/" * 200 + "x.py"), S.counted("vendor/x.py"), S.counted("src/x.py")], [False, False, True])
 same("a name that is no name", "\n" in S.clean("a\nok structure: healthy"), False)
 PYEOF
