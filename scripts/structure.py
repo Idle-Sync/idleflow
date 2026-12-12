@@ -11,7 +11,8 @@ agent works in it.
 
 A module is a folder of code: the first folder below the repo, or below a folder that only groups others
 (src, apps, packages, or one that holds such a folder). Tests, examples, generated and vendored code are left out. Imports are read for
-Python, JavaScript and TypeScript; an import that cannot be followed is counted, never guessed.
+Python, JavaScript and TypeScript; an import that cannot be followed is counted, never guessed. Boundaries
+and topology are held against the "Structure" lines of .idleflow/conventions.md.
 """
 import ast
 import json
@@ -33,7 +34,10 @@ LEFT_OUT = TESTS | {"node_modules", "vendor", "third_party", "dist", "build", "o
                     "examples", "example", "docs", "__pycache__"}
 TEST_FILE = re.compile(r"(^test_|^conftest\.py$|[._-](test|tests|spec|stories)\.[a-z]+$)")
 GENERATED = re.compile(r"(\.min\.js|\.d\.ts|_pb2(_grpc)?\.py|\.(g|gen|generated)\.[a-z]+)$")
+MANIFEST = {"package.json", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "pubspec.yaml", "build.gradle", "build.gradle.kts", "pom.xml"}
 GENERIC = {"util", "utils", "helper", "helpers", "misc", "common", "stuff"}
+# folders of code that features and shared code alike stand on
+SUPPORT = GENERIC | {"config", "configs", "constants", "core", "database", "db", "env", "i18n", "lib", "types"}
 
 UI = (".vue", ".svelte", ".astro")   # they import code, in a form that is not read
 # what an import may name that is not code
@@ -60,8 +64,7 @@ COMMITS = 500         # of the newest history
 BIG_COMMIT = 30       # code files; a larger commit is a sweep, and says nothing about modules
 MIN_COMMITS, MIN_FILES = 50, 30
 MOST = 0.8            # of the files: a module with this many is not judged against the rest
-WEIGHTS = {"cycles": 10, "coupling": 10, "locality": 7.5, "file-size": 5, "naming": 2.5}
-MIN_WEIGHT = 17.5     # measured, before a band is given
+WEIGHTS = {"cycles": 10, "coupling": 10, "boundaries": 7.5, "locality": 7.5, "file-size": 5, "topology": 5, "naming": 2.5}
 
 
 def git(root, *args):
@@ -228,7 +231,17 @@ def js_file(base, files):
     return next((t for t in tries if t in files), None)
 
 
-def js_imports(path, text, files, tracked, packages, outside):
+def package_of(path, folders):
+    """The innermost of these package folders that holds the path, or None."""
+    parts = path.split("/")[:-1]
+    return next((at for at in ("/".join(parts[:n]) for n in range(len(parts), -1, -1)) if at in folders), None)
+
+
+def js_imports(path, text, files, tracked, packages, outside, folders, crossed):
+    """crossed takes each (file, file) where a relative path leads out of one of these package folders into
+    another beside it."""
+    here = package_of(path, folders)
+
     def find(base):
         """(the file, whether the repo holds one there, be it one the score leaves out)"""
         base = posixpath.normpath(base)
@@ -241,6 +254,11 @@ def js_imports(path, text, files, tracked, packages, outside):
             continue
         if name.startswith("."):
             found, there = find(posixpath.join(posixpath.dirname(path), name))
+            if found:
+                to = package_of(found, folders)
+                # a package inside another (a demo in a library's folder) reaches its own project
+                if here and to and not (here + "/").startswith(to + "/") and not (to + "/").startswith(here + "/"):
+                    crossed.add((path, found))
             if found or not there:
                 yield found
         elif name.startswith(("@/", "~/")):
@@ -262,9 +280,10 @@ def js_imports(path, text, files, tracked, packages, outside):
 
 
 def js_packages(root, tracked):
-    """({name: folder} of each package.json the repo holds, the packages they say come from outside)."""
-    named, outside = {}, set()
-    for path in tracked:
+    """({name: folder} of each package.json the repo holds, the packages they say come from outside, the
+    folders that are packages of their own)."""
+    named, outside, folders, whole = {}, set(), set(), False
+    for path in sorted(tracked):
         if posixpath.basename(path) != "package.json" or path.count("/") >= MAX_DEEP:
             continue
         try:
@@ -275,10 +294,13 @@ def js_packages(root, tracked):
             continue
         if isinstance(package.get("name"), str) and package["name"]:
             named[package["name"]] = posixpath.dirname(path)
+            folders.add(posixpath.dirname(path))
+            # published as one: a package.json below it only names an entry of it
+            whole = whole or path == "package.json" and not any(map(package.get, ("private", "workspaces"))) and "pnpm-workspace.yaml" not in tracked
         for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
             if isinstance(package.get(key), dict):
                 outside.update(package[key])
-    return named, outside
+    return named, outside, set() if whole else folders
 
 
 class Python:
@@ -356,16 +378,16 @@ class Python:
         return out
 
 
-def import_graph(root, files, tracked):
-    """({file whose imports could be read: the files it imports}, how many of the repo's own could not be followed)."""
+def import_graph(files, tracked, packages, outside, folders):
+    """({file whose imports could be read: the files it imports}, how many of the repo's own could not be
+    followed, the imports by path from one package into another)."""
     graph = {p: set() for p in files if p.endswith(GRAPH)}
-    python, (packages, outside) = Python(graph), js_packages(root, tracked)
-    lost = 0
+    python, crossed, lost = Python(graph), set(), 0
     for path in list(graph):
         if path.endswith(".py"):
             found = python.imports(path, files[path])
         else:
-            found = js_imports(path, files[path], graph, tracked, packages, outside)
+            found = js_imports(path, files[path], graph, tracked, packages, outside, folders, crossed)
         if found is None:
             del graph[path]
             continue
@@ -374,7 +396,7 @@ def import_graph(root, files, tracked):
                 lost += 1
             elif target != path:
                 graph[path].add(target)
-    return {p: {t for t in ts if t in graph} for p, ts in graph.items()}, lost
+    return {p: {t for t in ts if t in graph} for p, ts in graph.items()}, lost, crossed
 
 
 def cycles(graph):
@@ -452,6 +474,93 @@ def score_coupling(graph):
     return scale(cost, 0.10, 0.40), "a file depends on %d%% of the others on average, directly or through them" % round(cost * 100)
 
 
+def settings(root):
+    """What the Structure section of the repo's conventions says, without the lines still unset."""
+    text = read(root, ".idleflow/conventions.md") or ""
+    said = {k: re.search(r"^%s:(.*)" % k, text, re.M) for k in ("topology", "grouping", "shared_dir")}
+    return {k: m.group(1).strip() for k, m in said.items() if m and m.group(1).strip() not in ("", "unset")}
+
+
+def score_boundaries(graph, module, said):
+    """Shared code that imports a feature, the one direction the conventions forbid."""
+    shared = posixpath.normpath(said.get("shared_dir", "none").strip("`").replace("\\", "/")).strip("/")
+    if said.get("grouping") != "feature" or shared in ("none", "."):
+        return None, "the conventions name no folder of shared code beside features"
+    if not any(p.startswith(shared + "/") for p in graph):
+        return None, "no file whose imports can be read is in %s, the shared_dir of the conventions" % clean(shared)
+
+    def feature(path):
+        own, other = shared.split("/"), path.split("/")[:-1]
+        same = len(posixpath.commonprefix([own, other]))
+        # its own module (an entry point), or in a folder that holds the shared one: no folder of a feature
+        if module[path] == path or same == len(other) or SUPPORT & {n.lower() for n in other[same:]}:
+            return False
+        # in packages/ or libs/, what lies beside a package of shared code is another one
+        return not {"packages", "libs"} & set(own[:same]) or "src" in own[:same]
+
+    edges = [(p, t) for p in graph for t in graph[p]]
+    wrong = sorted((p, t) for p, t in edges if p.startswith(shared + "/") and not t.startswith(shared + "/") and feature(t))
+    if not wrong:
+        return 10.0, "nothing in %s imports a feature" % clean(shared)
+    return scale(len(wrong) / len(edges), 0, 0.05), "%s from %s into a feature (%s)" % (
+        plural(len(wrong), "import"), clean(shared), some("%s -> %s" % e for e in wrong))
+
+
+def owner(url):
+    """The host and account a git address names, whichever way it is written; "" when it names no account."""
+    url = re.sub(r"^[a-z+]+://", "", url.strip().lower())
+    at = posixpath.dirname(re.sub(r"^[^/@]*@", "", url).replace(":", "/", 1).rstrip("/"))
+    return at if "/" in at else ""
+
+
+def own_submodules(root, tracked):
+    """The submodules of the same account as the repo itself; None when that cannot be told."""
+    links = read(root, ".gitmodules")
+    if links is None:
+        return None
+    origin, found = owner(git(root, "config", "--get", "remote.origin.url") or ""), []
+    for section in re.split(r"^[ \t]*\[", links, flags=re.M)[1:]:
+        at, url = (re.search(r"^[ \t]*%s[ \t]*=(.*)" % k, section, re.M) for k in ("path", "url"))
+        if not at or not url or at.group(1).strip() not in tracked:
+            continue
+        url = url.group(1).strip()
+        if url.startswith(("./", "../")):  # from the address of the repo itself
+            url = posixpath.normpath(posixpath.join(origin, "repo", url))
+        if not origin or not owner(url):
+            return None
+        if owner(url) == origin:
+            found.append(at.group(1).strip())
+    return found
+
+
+def score_topology(root, graph, unread, crossed, folders, tracked, said):
+    """Whether the repository holds its parts the way the conventions say, and the parts share code as packages."""
+    # on a split, a submodule is one way to hold the project's other parts
+    links = ".gitmodules" in tracked and said.get("topology") != "split"
+    found = own_submodules(root, tracked) if links else []
+    parts = {p.split("/")[1] for p in tracked if p.startswith("apps/") and p.count("/") == 2 and posixpath.basename(p) in MANIFEST}
+    parts = sorted("apps/" + p for p in parts if not LEFT_OUT & set(re.split("[-_]", p.lower())))  # a part's tests deploy nowhere
+    score, what = 10.0, []
+    if found:
+        score = 4.0
+        what.append("%s of the project's own code (%s)" % (plural(len(found), "submodule"), some(found)))
+    if said.get("topology") == "single" and len(parts) > 1:
+        score = 4.0
+        what.append("the conventions say topology: single, but %s deploy from here (%s)" % (plural(len(parts), "part"), some(parts)))
+    if crossed and not unread:
+        score = min(score, scale(len(crossed) / max(1, sum(map(len, graph.values()))), 0, 0.05))
+        what.append("%s by path from one package into another (%s)" % (plural(len(crossed), "import"), some("%s -> %s" % e for e in sorted(crossed))))
+    if what:
+        return score, "; ".join(what)
+    if found is None:
+        return None, "whose code the submodules hold cannot be told"
+    if len(folders) < 2 and not links and "topology" not in said:
+        return None, "the repo holds no two packages, and the conventions set no topology"
+    if unread:
+        return unread
+    return 10.0, "no package reaches into another by path, and no submodule holds the project's own code"
+
+
 def score_locality(root, module):
     folders = {p: m for p, m in module.items() if m != p}
     if not folders or one_module(folders):
@@ -518,7 +627,9 @@ def main(argv):
         print("skip structure: %s of code, too few to judge" % plural(len(files), "file"))
         return 0
     module = module_map(files)
-    graph, lost = import_graph(root, files, tracked)
+    packages, outside, folders = js_packages(root, tracked)
+    graph, lost, crossed = import_graph(files, tracked, packages, outside, folders)
+    said = settings(root)
     covered = len(graph) / len(files)
     links = sum(map(len, graph.values())) + lost
     if covered < 0.5:
@@ -534,8 +645,10 @@ def main(argv):
     found = {
         "cycles": unread or score_cycles(graph, module),
         "coupling": unread or score_coupling(graph),
+        "boundaries": unread or score_boundaries(graph, module, said),
         "locality": score_locality(root, module),
         "file-size": score_size(files),
+        "topology": score_topology(root, graph, unread, crossed, folders, tracked, said),
         "naming": score_naming(files),
     }
     weight = total = 0.0
@@ -546,7 +659,7 @@ def main(argv):
         weight += WEIGHTS[name]
         total += WEIGHTS[name] * score
         print("%s structure-%s: %.1f of 10: %s" % ("ok" if score >= 8 else "warn" if score >= 5 else "fail", name, score, detail))
-    if weight < MIN_WEIGHT:
+    if found["cycles"][0] is None and found["coupling"][0] is None:
         print("skip structure: too little could be measured to judge it")
         return 0
     mean = total / weight
@@ -554,6 +667,8 @@ def main(argv):
     why = ""
     if band == "healthy" and found["cycles"][0] not in (None, 10.0):
         band, why = "watch", "; a circle between modules keeps it from healthy"
+    elif band == "healthy" and found["boundaries"][0] not in (None, 10.0):
+        band, why = "watch", "; shared code that imports a feature keeps it from healthy"
     print("%s structure: %s (%.1f of 10 over %s%s)" % (
         {"healthy": "ok", "watch": "warn", "act": "fail"}[band], band, mean, plural(len(files), "file"), why))
     return 0
