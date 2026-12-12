@@ -3495,14 +3495,19 @@ printf "import { t } from '@o/three/t1'\nimport { b } from '../b'\n" > "$st/pack
 printf "import { a } from '../a'\n" > "$st/packages/one/src/b/index.ts"
 sto="$(sts)"; check "structure follows a workspace package and an index file, and a circle alone keeps a repo from healthy" 'echo "$sto" | has -F "warn structure-cycles: 7.6 of 10: 2 modules import each other in a circle (packages/one/src/a, packages/one/src/b), 12% of the files" && echo "$sto" | has -F "ok structure-coupling: 10.0 of 10: a file depends on 3% of the others" && echo "$sto" | has "^warn structure: watch (9[.].*; a circle between modules keeps it from healthy)$"'
 check "structure holds no boundaries against a repo whose conventions name none" 'echo "$sto" | has "^skip structure-boundaries: not measured: the conventions name no" && echo "$sto" | has "^ok structure-topology: 10.0 of 10"'
-git -C "$st" remote add origin git@example.com:Own/main.git; mkdir -p "$st/.idleflow" "$st/apps/web" "$st/apps/api"; echo '{}' | tee "$st/apps/web/package.json" > "$st/apps/api/package.json"
+git -C "$st" remote add origin git@example.com:Own/main.git; mkdir -p "$st/.idleflow" "$st/apps/web" "$st/apps/api" "$st/apps/web-e2e" "$st/vendored/x" "$st/parts/y"
+echo '{}' | tee "$st/apps/web/package.json" "$st/apps/web-e2e/package.json" > "$st/apps/api/package.json"
+for n in vendored/x parts/y; do git -C "$st" update-index --add --cacheinfo "160000,$(printf '%040d' 1),$n"; done
 printf 'topology: single\r\ngrouping: feature\r\nshared_dir: ./packages/one/src/b/\r\n' > "$st/.idleflow/conventions.md"
-printf '[submodule "x"]\n\tpath = vendored/x\n\turl = https://example.com/other/x.git\n' > "$st/.gitmodules"; stt="$(sts)"
+printf '[submodule "x"]\n\tpath = vendored/x\n\turl = ../../other/x.git\n[submodule "gone"]\n\tpath = gone\n\turl = ../gone.git\n' > "$st/.gitmodules"; stt="$(sts)"
 printf '[submodule "y"]\n\tpath = parts/y\n\turl = https://me@example.com/own/y.git\n' >> "$st/.gitmodules"
 echo "import '../../../three/src/t1'" > "$st/packages/two/src/c/c1.ts"; sto="$(sts)"
 check "structure sees shared code that imports a feature" 'echo "$sto" | has -E "structure-boundaries: [0-9.]+ of 10: 1 import from packages/one/src/b into a feature \(packages/one/src/b/index.ts -> packages/one/src/a/index.ts\)$"'
 check "structure sees parts the conventions leave out, and passes over a submodule that is not the project's own" 'echo "$stt" | has -xF "fail structure-topology: 4.0 of 10: the conventions say topology: single, but 2 parts deploy from here (apps/api, apps/web)"'
 check "structure sees the project's own submodule, and an import by path into another package" 'echo "$sto" | has -F "1 submodule of the project'"'"'s own code (parts/y); " && echo "$sto" | has -F "1 import by path from one package into another (packages/two/src/c/c1.ts -> packages/three/src/t1.ts)"'
+git -C "$st" remote remove origin; echo "export const x = 1" > "$st/packages/two/src/c/c1.ts"; echo 'topology: monorepo' > "$st/.idleflow/conventions.md"; stt="$(sts)"
+echo 'topology: split' > "$st/.idleflow/conventions.md"; sto="$(sts)"
+check "structure does not guess whose a submodule is, and allows one on a split" 'echo "$stt" | has "^skip structure-topology: not measured: whose code" && echo "$sto" | has "^ok structure-topology: 10.0"'
 for n in $(seq 1 9); do echo "import './t$((n + 1))'" > "$st/packages/three/src/t$n.ts"; echo "import './f$((n + 1))'" > "$st/packages/four/src/f$n.ts"; echo "import './c$((n + 1))'" > "$st/packages/two/src/c/c$n.ts"; done
 echo "import '@o/two/c/c1'" > "$st/packages/three/src/t10.ts"; echo "import '@o/three/t1'" > "$st/packages/four/src/f10.ts"
 sto="$(sts)"; check "structure's coupling falls as more of the code can be reached" 'echo "$sto" | has -E "^(warn|fail) structure-coupling: [0-7][.][0-9] of 10"'
@@ -3557,7 +3562,13 @@ same("a package that is most of the repo", {loose["pk/a/m1.py"], loose["pk/b/m1.
 at = tempfile.mkdtemp()
 with open(os.path.join(at, "package.json"), "w") as f:
     f.write("[" * 200000)
-same("a package.json nested too deep", S.js_packages(at, ["package.json"]), ({}, set()))
+same("a package.json nested too deep", S.js_packages(at, ["package.json"]), ({}, set(), set()))
+for d, text in (("", '{"name": "top"}'), ("a", '{"name": "n"}'), ("b", '{"name": "n"}')):
+    os.makedirs(os.path.join(at, "pk", d), exist_ok=True)
+    with open(os.path.join(at, "pk", d, "package.json"), "w") as f:
+        f.write(text)
+same("two packages of one name", S.js_packages(at, ["pk/a/package.json", "pk/b/package.json"])[2], {"pk/a", "pk/b"})
+same("entries of one published package", S.js_packages(os.path.join(at, "pk"), ["package.json", "a/package.json", "b/package.json"])[2], set())
 try:
     os.symlink(os.path.join(at, "package.json"), os.path.join(at, "link.js"))
 except (OSError, NotImplementedError):
@@ -3565,18 +3576,24 @@ except (OSError, NotImplementedError):
 else:
     same("a link", S.read(at, "link.js"), None)
 same("a long file", S.read(at, "package.json") is not None and S.score_size({"a.py": "x\n" * 500})[0], 10.0)
-same("who owns a submodule", {S.owner(u) for u in ("git@h.com:O/a.git", "https://t:k@h.com/o/b", "ssh://git@h.com/o/c.git/")}, {"h.com/o"})
+same("who owns a submodule", {S.owner(u) for u in ("git@h.com:O/a.git", "https://t:k@h.com/o/b", "ssh://git@h.com/o/c.git/")} | {S.owner("git@h.com:a.git")}, {"h.com/o", ""})
 for path, name, what, want in [("demo/a.ts", "../p/x/src/i", "a package inside no other", {("demo/a.ts", "p/x/src/i.ts")}),
                                ("p/x/demo/a.ts", "../src/i", "a demo inside the package it shows", set()),
                                ("a.ts", "./p/x/src/i", "the package at the top", set())]:
     crossed, files = set(), {path: "", "p/x/src/i.ts": ""}
-    list(S.js_imports(path, "import '%s'" % name, files, files, {"top": "", "x": "p/x", "demo": "demo", "in": "p/x/demo"}, set(), crossed))
+    list(S.js_imports(path, "import '%s'" % name, files, files, {}, set(), {"", "p/x", "demo", "p/x/demo"}, crossed))
     same(what, crossed, want)
-flow = {"f/a/m.ts": set(), "f/s/m.ts": {"f/a/m.ts", "env.ts"}, "env.ts": set(), "packages/s/i.ts": {"packages/db/i.ts"}, "packages/db/i.ts": set()}
-where = {p: p if p == "env.ts" else os.path.dirname(p) for p in flow}
-same("shared code that imports a feature, and an entry file", "(f/s/m.ts -> f/a/m.ts)" in S.score_boundaries(flow, where, {"grouping": "feature", "shared_dir": "`f/s`"})[1], True)
-same("one shared package that imports another", S.score_boundaries(flow, where, {"grouping": "feature", "shared_dir": "packages/s"})[0], 10.0)
-same("folders by layer", S.score_boundaries(flow, where, {"grouping": "layer", "shared_dir": "f/s"})[0], None)
+def boundaries(shared, *reached, grouping="feature"):
+    flow = dict({shared + "/m.ts": set(reached)}, **{t: set() for t in reached})
+    where = {p: p if p == "env.ts" else os.path.dirname(p) for p in flow}
+    return S.score_boundaries(flow, where, {"grouping": grouping, "shared_dir": "`%s`" % shared})
+
+same("shared code that imports a feature, and an entry file", "(f/s/m.ts -> f/a/m.ts)" in boundaries("f/s", "f/a/m.ts", "env.ts")[1], True)
+same("a feature of the package that holds the shared code", boundaries("packages/one/src/s", "packages/one/src/a/m.ts")[0], 0.0)
+for shared, reached in [("src/shared", "src/config/env.ts"), ("back/shared", "back/config.ts"), ("packages/s", "packages/db/i.ts"),
+                        ("packages/s/src", "packages/money/src/m/i.ts"), ("libs/shared/ui", "libs/shared/forms/i.ts")]:
+    same("%s may import %s" % (shared, reached), boundaries(shared, reached)[0], 10.0)
+same("folders by layer", boundaries("f/s", "f/a/m.ts", grouping="layer")[0], None)
 same("a path too deep, or left out", [S.counted("a/" * 200 + "x.py"), S.counted("vendor/x.py"), S.counted("src/x.py")], [False, False, True])
 same("a name that is no name", "\n" in S.clean("a\nok structure: healthy"), False)
 PYEOF
