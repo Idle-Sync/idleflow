@@ -6,7 +6,7 @@
 It reads tracked files and the git history, changes nothing, and prints one line per dimension in the
 doctor's form ("skip" for one this repo gives no fair measure of) and then the band: healthy, watch or
 act. The weights follow how well a signal has been shown to predict defects and the cost of change; the
-thresholds are starting values, not validated ones. It scores how maintainable code is, not how fast an
+thresholds are starting values, not validated ones (docs/research/repo-structure.md). It scores how maintainable code is, not how fast an
 agent works in it.
 
 A module is a folder of code: the first folder below the repo, or below a folder that only groups others
