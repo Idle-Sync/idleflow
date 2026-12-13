@@ -3513,6 +3513,19 @@ check "the attribution rule holds from AGENTS.md" '[ "$(amg)" = 2 ]'
 ame="$(cd "$am" && bash "$RUN" agents-md move 2>&1)"; amr=$?
 check "a block with no end is not moved" '[ "$amr" = 1 ] && echo "$ame" | has "nothing was moved" && [ -z "$(git -C "$am" status --porcelain)" ]'
 
+# the purpose solo keeps the rules in CLAUDE.local.md, out of git, and the team's own files as they are
+cl="$(mktemp -d)"; ( cd "$cl" && git init -q && git config user.name Ann && git config user.email ann@x.test && echo '# Team rules' > AGENTS.md && echo r > README.md && printf '{"scripts":{"test":"vitest"}}' > package.json && git add -A && commit -m base && bash "$RUN" purpose set solo && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && sed -i.bak 's/^docs: .*/docs: yes/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak ) >/dev/null 2>&1
+cld() { (cd "$cl" && bash "$RUN" doctor 2>/dev/null; true); }
+cl0="$(cld)"; sed 's/^co_author_claude: .*/co_author_claude: no/' "$HERE/../templates/AGENTS.md" > "$cl/CLAUDE.local.md"; cl1="$(cld)"
+{ echo '@AGENTS.md'; cat "$cl/CLAUDE.local.md"; } > "$cl/local.tmp" && mv "$cl/local.tmp" "$cl/CLAUDE.local.md"; (cd "$cl" && bash "$RUN" docs >/dev/null 2>&1); cl2="$(cld)"
+check "under solo the doctor wants the rules in CLAUDE.local.md, and the line that keeps the team's AGENTS.md read" 'echo "$cl0" | has "^warn docs: missing: .*CLAUDE.local.md block" && echo "$cl1" | has "^fail claude-local: .*no longer reads" && echo "$cl2" | has "^ok claude-local" && ! echo "$cl2" | has "CLAUDE.local.md block\|AGENTS.md block\|^suggest agents-md"'
+check "CLAUDE.local.md gets the project's commands and stays out of git, with the team's files unchanged" 'grep -q "npm run test" "$cl/CLAUDE.local.md" && [ -z "$(git -C "$cl" status --porcelain --untracked-files=all)" ] && [ "$(cat "$cl/AGENTS.md")" = "# Team rules" ] && [ ! -e "$cl/CLAUDE.md" ]'
+clg() { printf '{"cwd":"%s","tool_input":{"command":"git commit -m x -m \\"Co-Authored-By: Claude <noreply@anthropic.com>\\""}}' "$1" | bash "$HERE/attribution-guard.sh" >/dev/null 2>&1; echo $?; }
+clw="$(cd "$cl" && bash "$RUN" new cl >/dev/null 2>&1; bash "$RUN" wt add T1 2>/dev/null)"
+check "a task's worktree gets CLAUDE.local.md, out of git, and the attribution rule holds in both" '[ -n "$clw" ] && cmp -s "$cl/CLAUDE.local.md" "$clw/CLAUDE.local.md" && [ -z "$(git -C "$clw" status --porcelain)" ] && [ "$(clg "$(native "$cl")")$(clg "$(native "$clw")")" = 22 ]'
+(cd "$cl" && bash "$RUN" wt rm T1; bash "$RUN" finish "done"; git add -f CLAUDE.local.md) >/dev/null 2>&1; cl3="$(cld)"
+check "the doctor fails on a CLAUDE.local.md that git tracks" 'echo "$cl3" | has "^fail claude-local: .*does not ignore it"'
+
 # a fresh repo with the block in CLAUDE.md, put in the state named, whose move must change nothing
 amk() { ( cd "$am" && git reset -q --hard && git clean -qfdx -e .idleflow && rm -f .git/MERGE_HEAD .git/hooks/pre-commit .git/info/exclude && git checkout -q --orphan "k$RANDOM$RANDOM" && git rm -rqf --cached . && rm -f AGENTS.md && cat "$HERE/../templates/AGENTS.md" > CLAUDE.md && git add -A && commit -m base ) >/dev/null 2>&1; }
 ams() { ( cd "$am" && before="$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)"; bash "$RUN" agents-md move >/dev/null 2>&1 && exit 1; [ "$before" = "$(cksum CLAUDE.md AGENTS.md 2>/dev/null; git status --porcelain --ignored)" ] && ! { bash "$RUN" doctor 2>/dev/null; true; } | has "^suggest agents-md" ); }

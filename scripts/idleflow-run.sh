@@ -544,10 +544,11 @@ docs_wanted() {
   if [ "$(conventions_value release)" = live ]; then wanted help "release: live in .idleflow/conventions.md"; fi
 }
 # The file at the repo root that holds idleflow's block of rules: AGENTS.md, or CLAUDE.md in a repo set up
-# before the rules moved there; empty when neither does.
+# before the rules moved there, or CLAUDE.local.md, which is this person's own and stays out of git (purpose
+# solo); empty when none does.
 rules_block_file() {
   local f
-  for f in AGENTS.md CLAUDE.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
+  for f in AGENTS.md CLAUDE.md CLAUDE.local.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
 }
 has_rules_block() { [ -f "$REPO/$1" ] && awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { f = 1 } END { exit !f }' "$REPO/$1"; }
 # Why `agents-md move` cannot move the block out of CLAUDE.md now; nothing when it can. Both files must be
@@ -1062,7 +1063,7 @@ generated_doc_files() {
   v="$(conventions_value generated_docs)"
   case "$v" in
     none) return 0;;
-    ""|unset) { "${G[@]}" grep -l -e '<!-- idleflow:generated ' -- '*.md' 2>/dev/null || true; printf '%s\n' "$(index_rel)" "$(progress_rel)" AGENTS.md CLAUDE.md; };;
+    ""|unset) { "${G[@]}" grep -l -e '<!-- idleflow:generated ' -- '*.md' 2>/dev/null || true; printf '%s\n' "$(index_rel)" "$(progress_rel)" AGENTS.md CLAUDE.md CLAUDE.local.md; };;
     *) read -ra list <<< "$v"
        for f in "${list[@]}"; do
          # its block may have moved from there since
@@ -3163,6 +3164,8 @@ JSON
         # under a local purpose the conventions are never committed, so a worktree made from a commit has
         # none; agents read them there, so the task gets a copy, kept out of git by the shared exclude file
         if purpose_local && [ -f "$CONVENTIONS" ]; then mkdir -p "$p/.idleflow" && cp "$CONVENTIONS" "$p/.idleflow/conventions.md"; fi
+        # the rules this person keeps out of git are in no worktree either
+        if purpose_local && [ -f "$REPO/CLAUDE.local.md" ] && [ ! -e "$p/CLAUDE.local.md" ] && "${G[@]}" check-ignore -q -- CLAUDE.local.md; then cp "$REPO/CLAUDE.local.md" "$p/CLAUDE.local.md"; fi
         # the task's own base: groups merged earlier move the branch, so gate/review must diff from here, not from the run start
         bsha="$("${G[@]}" rev-parse "$base")"
         idleflow_rt setmany "$ACTIVE/run.json" "tasks.$tid.base_sha" "\"$bsha\"" "tasks.$tid.worktree" "$(json_str "$(native_path "$p")")"
@@ -6581,7 +6584,7 @@ Task: $tid"
       gone=()
       for f in "$(prd_rel)" "$(progress_rel)" "$(index_rel)" "$(vocabulary_rel)"; do [ -f "$REPO/$f" ] || gone+=("$f"); done
       case "$(rules_block_file)" in
-        "") gone+=("AGENTS.md block");;
+        "") if purpose_local; then gone+=("CLAUDE.local.md block"); else gone+=("AGENTS.md block"); fi;;
         # Claude Code reads AGENTS.md only through the import
         AGENTS.md) [ "$REPO/AGENTS.md" -ef "$REPO/CLAUDE.md" ] || tr -d '\r' 2>/dev/null < "$REPO/CLAUDE.md" | grep -E '^@(\./)?AGENTS\.md$' >/dev/null || gone+=("the line @AGENTS.md in CLAUDE.md");;
       esac
@@ -6594,6 +6597,15 @@ Task: $tid"
     elif [ "$(conventions_value layout)" = old ] && [ -n "$(layout_pending all)" ]; then check_line suggest docs-place "kept in the old places (layout: old); idleflow's docs can still move to $DOCS_DIR/ and its records to .idleflow/" "idleflow-run.sh layout move"
     elif [ "$(conventions_value layout)" = old ]; then check_line ok docs-place "kept in the old places (layout: old)"
     else check_line ok docs-place "docs in $DOCS_DIR/, records in .idleflow/"; fi
+
+    # CLAUDE.local.md: out of git, and it must not hide the team's AGENTS.md, which Claude Code stops
+    # reading by itself once a CLAUDE.md or a CLAUDE.local.md is there
+    if has_rules_block CLAUDE.local.md; then
+      if ! "${G[@]}" check-ignore -q -- CLAUDE.local.md; then check_line fail claude-local "CLAUDE.local.md holds idleflow's rules and git does not ignore it" "idleflow-run.sh ignore /CLAUDE.local.md, and git rm --cached CLAUDE.local.md if it is tracked"
+      elif [ -f "$REPO/AGENTS.md" ] && [ ! -f "$REPO/CLAUDE.md" ] && [ ! -f "$REPO/.claude/CLAUDE.md" ] && ! tr -d '\r' < "$REPO/CLAUDE.local.md" | grep -E '^@(\./)?AGENTS\.md$' >/dev/null; then
+        check_line fail claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's AGENTS.md" "add the line @AGENTS.md at the top of CLAUDE.local.md"
+      else check_line ok claude-local "CLAUDE.local.md holds idleflow's rules, out of git"; fi
+    fi
 
     # every CLAUDE.md holds rules and commands only (procedures/claude-md.md): what a script can tell
     # is checked here; procedures, rules for one area and rules that need a hook take judgement
@@ -6608,7 +6620,7 @@ Task: $tid"
       if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then
         cm_warn=1; check_line warn claude-md "the idleflow block in $cm holds procedures, in an older shape" "/idleflow:doctor replace the block in $cm"
       fi
-    done <<< "$({ "${G[@]}" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md' 2>/dev/null; printf '%s\n' CLAUDE.md AGENTS.md; } | awk '!seen[$0]++')"
+    done <<< "$({ "${G[@]}" ls-files -- CLAUDE.md '*/CLAUDE.md' AGENTS.md '*/AGENTS.md' 2>/dev/null; printf '%s\n' CLAUDE.md AGENTS.md CLAUDE.local.md; } | awk '!seen[$0]++')"
     # the rules every harness reads sit in AGENTS.md; a block from before that can move there
     if has_rules_block AGENTS.md && has_rules_block CLAUDE.md && ! [ "$REPO/AGENTS.md" -ef "$REPO/CLAUDE.md" ]; then
       cm_warn=1; check_line warn claude-md "AGENTS.md and CLAUDE.md both hold idleflow's block of rules, which can come to differ" "keep the one in AGENTS.md, with the line @AGENTS.md in CLAUDE.md"
@@ -6762,6 +6774,7 @@ Task: $tid"
         mkdir -p "$IDLE"; x="$(exclude_file)"
         if [ "$p" = solo ] || [ "$p" = oneoff ]; then
           add_ignore "$x" "/.idleflow/"
+          add_ignore "$x" "/CLAUDE.local.md" >/dev/null
           echo "$p" > "$IDLE/purpose"
           echo "purpose: $p; .idleflow/ stays out of git (in $(native_path "$x"))"
         else
