@@ -3522,6 +3522,14 @@ cl0="$(cld)"; { echo 'my own line'; clb; } > "$clt"; cl1="$(cld)"; { echo 'See @
 check "under solo the doctor wants the rules in CLAUDE.local.md even without project docs, and the import that keeps the team's AGENTS.md read" 'echo "$cl0" | has "^warn claude-local: .*has no block" && echo "$cl1" | has "^fail claude-local: .*no longer reads this repo.s AGENTS.md | fix: .*@AGENTS.md$" && echo "$cl2" | has "^ok claude-local" && ! echo "$cl2" | has "^suggest agents-md"'
 (cd "$cl" && mkdir -p .claude && git mv AGENTS.md .claude/AGENTS.md) ; cl3="$(cld)"; echo mine > "$cl/.claude/CLAUDE.md"; cl4="$(cld)"; rm "$cl/.claude/CLAUDE.md"; git -C "$cl" mv .claude/AGENTS.md AGENTS.md
 check "the doctor sees a hidden .claude/AGENTS.md, and none behind a .claude/CLAUDE.md" 'echo "$cl3" | has "^fail claude-local: .*@.claude/AGENTS.md$" && echo "$cl4" | has "^ok claude-local"'
+mkdir -p "$cl/pk/a" "$cl/pk/b" "$scratch/clh"; echo a > "$cl/pk/a/AGENTS.md"; echo b > "$cl/pk/b/AGENTS.md"; echo b > "$cl/pk/b/CLAUDE.md"; git -C "$cl" add pk
+cls() { # cls [<plugin id> <value>]: what the doctor says with that setting of the human's, or with none
+  [ -z "${1:-}" ] || printf '{"pluginConfigs":{"%s":{"options":{"instructionFiles":"%s"}}}}' "$1" "$2" > "$scratch/clh/settings.json"
+  (export CLAUDE_CONFIG_DIR="$scratch/clh"; cld) | grep -c '^warn claude-local: .*in subfolders: pk/a/AGENTS.md | fix: .*claude-md-and-agents-md'
+}
+clb="$(cls; cls cc-plugin-agents-md@builtin claude-md-or-agents-md; cls cc-plugin-agents-md@builtin claude-md-and-agents-md; cls agents-md@builtin claude-md-and-agents-md; rm "$scratch/clh/settings.json"; echo x > "$cl/CLAUDE.md"; cls; rm "$cl/CLAUDE.md")"
+git -C "$cl" reset -q; rm -r "$cl/pk"
+check "the doctor names the AGENTS.md files in subfolders that CLAUDE.local.md switches off, unless the human's own setting or a CLAUDE.md decides" '[ "$(echo "$clb" | paste -sd, -)" = 1,1,0,0,0 ]'
 check "CLAUDE.local.md gets the project's commands and stays out of git" 'grep -q "npm run test" "$clt" && [ -z "$(git -C "$cl" status --porcelain --untracked-files=all)" ] && [ ! -e "$cl/CLAUDE.md" ]'
 (cd "$cl" && git mv TEAM.md AGENTS.md -f && commit -m "the team's block"; bash "$RUN" docs) >/dev/null 2>&1
 sed -i.bak 's/^docs: .*/docs: yes/' "$cl/.idleflow/conventions.md"; cl9="$(cld)"; mv "$cl/.idleflow/conventions.md.bak" "$cl/.idleflow/conventions.md"

@@ -552,11 +552,29 @@ rules_block_file() {
   if purpose_local && has_rules_block CLAUDE.local.md; then echo CLAUDE.local.md; fi
 }
 is_tracked() { "${G[@]}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
-# The team's AGENTS.md files that Claude Code stops reading by itself because a CLAUDE.local.md is there:
-# with no CLAUDE.md beside it, each one it does not import.
+# Whether a CLAUDE.local.md at the root keeps Claude Code from reading the team's AGENTS.md files: not when
+# a CLAUDE.md there already does, nor when the human chose in their own settings which files are read
+# (Project instructions in /config; read here, never written).
+agents_md_off() {
+  local s="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}/settings.json" id
+  if [ -f "$REPO/CLAUDE.md" ] || [ -f "$REPO/.claude/CLAUDE.md" ]; then return 1; fi
+  [ -f "$s" ] || return 0
+  for id in cc-plugin-agents-md@builtin agents-md@builtin; do
+    case "$(idleflow_rt get "$s" "pluginConfigs.$id.options.instructionFiles" 2>/dev/null || true)" in ""|null|claude-md-or-agents-md) ;; *) return 1;; esac
+  done
+}
+# The ones in subfolders, which it would read with the code there; a folder with a CLAUDE.md reads that
+agents_md_below() {
+  local f
+  agents_md_off || return 0
+  "${G[@]}" ls-files -- '*/AGENTS.md' 2>/dev/null | while IFS= read -r f; do
+    [ "$f" = .claude/AGENTS.md ] || [ -f "$REPO/${f%AGENTS.md}CLAUDE.md" ] || echo "$f"
+  done
+}
+# The ones at the root that CLAUDE.local.md does not import
 agents_md_hidden() {
   local f
-  if [ -f "$REPO/CLAUDE.md" ] || [ -f "$REPO/.claude/CLAUDE.md" ]; then return 0; fi
+  agents_md_off || return 0
   for f in AGENTS.md .claude/AGENTS.md; do
     [ ! -f "$REPO/$f" ] || tr -d '\r' < "$REPO/CLAUDE.local.md" | grep -E "(^|[[:space:]])@(\./)?${f//./\\.}([[:space:].,;:)]|\$)" >/dev/null || echo "$f"
   done
@@ -6624,6 +6642,8 @@ Task: $tid"
       elif ! "${G[@]}" check-ignore -q -- CLAUDE.local.md; then check_line fail claude-local "CLAUDE.local.md holds idleflow's rules and git does not ignore it" "idleflow-run.sh ignore /CLAUDE.local.md"
       elif hidden="$(agents_md_hidden)"; [ -n "$hidden" ]; then
         check_line fail claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's $(paste -sd' ' - <<< "$hidden")" "add at the top of CLAUDE.local.md, above idleflow's block: $(sed 's/^/@/' <<< "$hidden" | paste -sd' ' -)"
+      elif hidden="$(agents_md_below)"; [ -n "$hidden" ]; then
+        check_line warn claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's AGENTS.md files in subfolders: $(sed -n 1,5p <<< "$hidden" | paste -sd' ' -)$([ "$(wc -l <<< "$hidden")" -le 5 ] || echo " and more")" "set Project instructions to claude-md-and-agents-md in /config, a setting of your own that idleflow never writes"
       else check_line ok claude-local "CLAUDE.local.md holds idleflow's rules, out of git"; fi
     elif [ "$(purpose_value)" = solo ] && [ -z "$(rules_block_file)" ]; then
       if is_tracked CLAUDE.local.md; then check_line ok claude-local "the team's git has a CLAUDE.local.md, so idleflow keeps no rules of its own here"
