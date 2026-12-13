@@ -317,6 +317,19 @@ fi
 printf '3\t1\t\0old/x.py\0new/x.py\0' > "$scratch/ns-rename"
 check "the gate reads a rename record as the new path" 'idleflow_rt gate 10 5 "$scratch/ns-rename" "$scratch/ns-rename" | has -F "\"files\":1," && idleflow_rt gate 10 5 "$scratch/ns-rename" "$scratch/ns-rename" | has -F "[[\"new/x.py\",4]]"'
 ( cd "$wt" && git reset -q --hard "$before_odd" )
+# a test from before the task is the task's only when a glob names its full path, in the hook, the
+# reviewers' list and the merge; a test the task adds, a shared file and code stay as they were
+( cd "$wt" && mkdir -p tests/unit src/app && echo 1 > tests/unit/test_pay.py && echo 1 > src/app/cart.test.ts && echo 1 > src/app/PayTest.java && echo 1 > src/app/latest.java && git add tests src/app && commit -m "tests from before" )
+bash "$RUN" set tasks.T1.base_sha "\"$(git -C "$wt" rev-parse HEAD)\"" >/dev/null
+check "the guard keeps a test from before the task from one that owns it only through a wildcard" '[ "$(for f in tests/unit/test_pay.py src/app/cart.test.ts src/app/PayTest.java; do guard_rc "$wtn/$f" "$wtn"; done | paste -sd, -)" = 2,2,2 ]'
+check "the guard leaves a new test, code and a name that only looks like a test to the task" '[ "$(for f in tests/unit/test_new.py src/app/latest.java src/a.txt; do guard_rc "$wtn/$f" "$wtn"; done | paste -sd, -)" = 0,0,0 ]'
+( cd "$wt" && echo 2 > tests/unit/test_pay.py && git rm -q src/app/cart.test.ts && echo 2 > tests/unit/test_new.py && echo 2 > src/app/latest.java && git add tests src/app && commit -m "T1: loosens tests" )
+check "unowned names an older test changed or deleted through a shell" '[ "$(bash "$RUN" unowned T1 | paste -sd, -)" = "src/app/cart.test.ts,tests/unit/test_pay.py" ]'
+bash "$RUN" own T1 '["src/**","tests/**","tests/unit/test_pay.py","src/app/cart.test.ts"]'
+check "an older test the task's globs name in full is the task's to change" '[ "$(guard_rc "$wtn/tests/unit/test_pay.py" "$wtn")" = 0 ] && [ -z "$(bash "$RUN" unowned T1)" ]'
+bash "$RUN" own T1 '["src/**","tests/**"]'; bash "$RUN" set tasks.T1.base_sha '"0123456789abcdef0123456789abcdef01234567"' >/dev/null
+check "with a base git cannot read, the guard allows and unowned fails" '[ "$(guard_rc "$wtn/tests/unit/test_pay.py" "$wtn")" = 0 ] && ! idleflow_rt unowned .idleflow/runs/active/ownership.json T1 "$wtn" 0123456789abcdef0123456789abcdef01234567 </dev/null 2>/dev/null'
+bash "$RUN" set tasks.T1.base_sha "\"$nfb\"" >/dev/null; git -C "$wt" reset -q --hard "$before_odd"
 check "unowned fails on an unknown task"        '! bash "$RUN" unowned T9 >/dev/null 2>&1'
 bash "$RUN" own T1 '["src/**","tests/**"]'
 check "allows outside any repo"           '[ "$(guard_rc "/nowhere/x.txt" "/nowhere")" = "0" ]'
@@ -1500,12 +1513,16 @@ printf '%s\n' '## Tasks' '### T1: one' 'group: 1' 'owns:' '  - src/a/**   # its 
   '  - A1: `src/a/x.py` prints ok → verify: pytest tests/test_z.py::test_ok' '  - A2: .gitignore ignores build/, as https://example.com/a/b.html says; Order.currency stays' \
   '### T2: two' 'owns:' '  - .claude/**' '  - docs/**' 'acceptance:' '  - A1: `docs/guide.md` explains it' '```' '### T3: in a fence' 'owns:' '  - zzz' 'entry_points:' '  - q/r.py: f' '```' > .idleflow/runs/active/plan.md
 bash "$RUN" plan-check > "$scratch/pc.txt" 2>&1; rc=$?
-check "plan-check names each file a task names but does not own" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 does not own src/b/y.py, which its entry point names; add it to T1.s owns: (or to shared_files when every task adds lines to it)" "$scratch/pc.txt" && grep -q "^plan-check: T1 does not own .gitignore, which its acceptance A2 names" "$scratch/pc.txt" && [ "$(grep -c "does not own" "$scratch/pc.txt")" = 2 ]'
+check "plan-check names each file a task names but does not own" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 does not own src/b/y.py, which its entry point names; add its full path to T1.s owns: (or to shared_files when every task adds lines to it)" "$scratch/pc.txt" && grep -q "^plan-check: T1 does not own .gitignore, which its acceptance A2 names" "$scratch/pc.txt" && [ "$(grep -c "does not own" "$scratch/pc.txt")" = 2 ]'
 check "plan-check names every protected file a wide glob owns" 'for p in .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do grep -qx "plan-check: T2 owns the protected $p; protected files belong to no task" "$scratch/pc.txt" || exit 1; done && [ "$(grep -c "protected" "$scratch/pc.txt")" = 4 ] && ! grep -q "T3\|zzz" "$scratch/pc.txt"'
 vrel="$(bash "$RUN" path --relative vocabulary)"; printf '%s\n' '## Tasks' '### T1: one' 'owns:' "  - $vrel" 'acceptance:' '  - A1: it reads well → verify: true' > .idleflow/runs/active/plan.md
 check "plan-check treats the vocabulary file as protected" '! bash "$RUN" plan-check > "$scratch/pcv.txt" 2>&1 && grep -qx "plan-check: T1 owns the protected $vrel; protected files belong to no task" "$scratch/pcv.txt"'
 printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' '  - .gitignore' 'entry_points:' '  - src/a/x.py: run' 'acceptance:' '  - A1: `src/a/x.py` and .gitignore → verify: true' > .idleflow/runs/active/plan.md
 check "plan-check passes a plan whose tasks own what they name" '[ "$(bash "$RUN" plan-check)" = "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file" ]'
+mkdir -p checks/tests && echo 1 > checks/tests/test_old.py && git add -N checks/tests/test_old.py
+pct() { printf '%s\n' '## Tasks' '### T1: one' "owns: [$1]" 'entry_points: [checks/tests/test_old.py]' 'acceptance:' '  - A1: it holds → verify: true' > .idleflow/runs/active/plan.md; bash "$RUN" plan-check 2>&1; true; }
+check "plan-check wants an older test the plan names owned by its full path" 'pct "checks/**" | has "^plan-check: T1 does not own checks/tests/test_old.py, which its entry point names; add its full path" && pct "checks/**, checks/tests/test_old.py" | has "^plan-check: every file each task names"'
+git rm -q --cached checks/tests/test_old.py; rm -f checks/tests/test_old.py; rmdir checks/tests checks
 trk="$(git ls-files | head -1)"
 printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' "  - $trk" 'new_files:' '  - src/a/new.py — parses the feed — searched: src/ → nothing parses a feed' '  - src/a/bare.py' '  - src/b/other.py — writes the log — searched: src/ → no logger' "  - $trk — a second copy — searched: here → nothing" '  - src/a/nojob.py — — searched: src/ → none' '  - src/a/noarrow.py — reads it — searched: src/' '  - src/a/my file.py — names the spaced file — searched: src/ → no such file' '  - .\src\a\win.py — a Windows path — searched: src/ → none' 'acceptance:' '  - A1: it parses → verify: true' > .idleflow/runs/active/plan.md
 bash "$RUN" plan-check > "$scratch/pcn.txt" 2>&1; rc=$?

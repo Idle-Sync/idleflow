@@ -40,7 +40,8 @@
 #   idleflow-run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
 #   idleflow-run.sh unowned <task-id>              -> paths the task's commits change (base..HEAD, what merges) that its globs,
-#                                            .idleflow-run/** and shared_files do not cover; matched as the guard matches
+#                                            .idleflow-run/** and shared_files do not cover, and the tests from before the
+#                                            task that only a wildcard covers; matched as the guard matches
 #   idleflow-run.sh new-files <task-id>            -> each file the task's commits add: "<path> — listed — <its new_files: line>"
 #                                            or "<path> — unlisted", for the conformance review
 #   idleflow-run.sh component-add <task-id> <name> -> adds one library component in the task's worktree through the approved
@@ -3194,7 +3195,7 @@ JSON
     if [ ! -d "$p" ] || [ -z "$base" ] || [ "$base" = null ]; then echo "task $tid has no worktree or base sha (idleflow-run.sh wt add $tid first)" >&2; exit 1; fi
     # only the task's commits merge, so only they are checked; --no-renames: a rename changes the
     # old path too, and the task must own both
-    git -C "$p" diff -z --no-renames --name-only "$base" HEAD | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid"
+    git -C "$p" diff -z --no-renames --name-only "$base" HEAD | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$p")" "$base"
     ;;
   new-files)
     # Each file the task's commits add, as "<path> — listed — <what its new_files: line gives>" or
@@ -3751,10 +3752,11 @@ JSON
              # a criterion may name a file git ignores (a build output) without owning it: no task changes it
              "${G[@]}" check-ignore -q --no-index -- "$path" 2>/dev/null && ! grep -qxF -- "$path" "$tracked" && continue;;
         esac
-        out="$(printf '%s\0' "$path" | idleflow_rt outside "$globs")" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems"; exit 2; }
+        there=(); if [ -z "$tmerged" ] && grep -qxF -- "$path" "$tracked"; then there=(there); fi  # a merged task made its tests
+        out="$(printf '%s\0' "$path" | idleflow_rt outside "$globs" ${there[@]+"${there[@]}"})" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems"; exit 2; }
         [ "$where" = cause ] && where="cause: source"
         [ "$where" = new_files ] && where="new_files:"
-        [ -z "$out" ] || echo "plan-check: $tid does not own $path, which its $where names; add it to $tid's owns: (or to shared_files when every task adds lines to it)" >> "$problems"
+        [ -z "$out" ] || echo "plan-check: $tid does not own $path, which its $where names; add its full path to $tid's owns: (or to shared_files when every task adds lines to it)" >> "$problems"
       done <<< "$named"
       # A file git ignores (.gitignore, .git/info/exclude) is in no worktree and in no merge, so a task
       # cannot change it: its entry points and owns: are checked, a glob by its fixed folder. An
@@ -4151,7 +4153,7 @@ JSON
     # what a task changed through Bash is not seen by the ownership hook: the merge checks every path of
     # the commit it merges, worktree or not, and refuses when it cannot check
     obase="$(task_base "$tid")" || { echo "refusing to merge $tid: it has no base to check its files against" >&2; exit 4; }
-    un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid")" \
+    un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$REPO")" "$obase")" \
       || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
     [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos
