@@ -3691,6 +3691,9 @@ def python(files, path):
     return known.imports(path, files[path])
 
 pk = {"pk/__init__.py": "", "pk/logging.py": "", "pk/core.py": "import logging", "tools/a.py": "import logging"}
+same("coupling's ends by size", [tuple(round(e, 2) for e in S.coupling_ends(n)) for n in (30, 100, 316, 1000, 9000)],
+     [(0.2, 0.5), (0.2, 0.5), (0.15, 0.45), (0.1, 0.4), (0.1, 0.4)])
+same("locality weighs more than cycles", S.WEIGHTS["locality"] > S.WEIGHTS["cycles"], True)
 same("the standard library", python(pk, "tools/a.py") + python(pk, "pk/core.py") + python({"logging.py": "", "a/b.py": "import logging"}, "a/b.py"), [])
 two = {"%s/app/%s" % (d, f): "from app.b import x" for d in ("s/one", "s/two") for f in ("__init__.py", "a.py", "b.py")}
 same("two packages of one name", python(two, "s/one/app/a.py"), ["s/one/app/b.py"])

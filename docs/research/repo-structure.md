@@ -5,7 +5,7 @@ Researched 2026-12-13. It covers the rules in `procedures/structure.md`, the "St
 ## Summary
 
 - **Best supported:** keeping a change inside one module, and keeping the reach of dependencies short. Both have independent measurements on several projects. Neither has a validated threshold.
-- **Supported, but weaker than the weight suggests:** module cycles. Files in package cycles do have more bugs, but the widest study read here found package cycles the least harmful of the six structure problems it compared.
+- **Supported, but more weakly:** module cycles, which is why they weigh less than locality. Files in package cycles do have more bugs, but the widest study read here found package cycles the least harmful of the six structure problems it compared.
 - **Not measured:** feature against layer folders, imports out of shared code, where account code goes, and "no folder before it has a file". These rest on practitioners and vendors.
 - **Mixed:** one repository against several. Sources agree on what to ask; the measurements point both ways.
 - **idleflow's own starting values:** every weight, scale end, cap and band in `scripts/structure.py`. No source validates any of them. Two match a tool's default (30 files in a commit, 20 entries in a folder).
@@ -95,23 +95,23 @@ Each dimension gives 0 to 10 on a straight line between two ends. The weighted m
 
 | Dimension | Weight | Full marks → zero | Evidence that the signal matters | Evidence for these numbers |
 |---|---|---|---|---|
-| Cycles | 10 | 0% → 50% of files in cyclic modules | Independent; small effect at package level | None for the scale. A vendor sets 0% as the limit |
-| Coupling | 10 | 10% → 40% of files reached | Independent, 41 projects | None. The median project would score 7.3 |
+| Cycles | 7.5 | 0% → 50% of files in cyclic modules | Independent; small effect at package level | None for the scale. A vendor sets 0% as the limit |
+| Coupling | 10 | 20% → 50% of files reached up to 100 files, falling to 10% → 40% at 1,000 | Independent, 41 projects | That larger projects score lower: measured. The ends: none |
 | Boundaries | 7.5 | 0% → 5% of imports | Opinion and one company's account | None |
-| Locality | 7.5 | 80% → 20% of commits in one module | Independent, 6 projects, direct | None |
+| Locality | 10 | 80% → 20% of commits in one module | Independent, 6 projects, direct | None |
 | File size | 5 | 0% → 50% of lines in files over 500 | Independent that size matters; evidence against a threshold | None. Lint defaults differ |
 | Topology | 5 | 0% → 5% of imports, or a fixed 4 | Vendor guidance | None |
 | Naming | 2.5 | 2% → 40% | Independent but narrow | 20 matches a tool that calls it arbitrary |
 
-### Cycles (10)
+### Cycles (7.5)
 
 Measures the share of files in modules that import each other in a circle. Any circle keeps the band from healthy.
 
 - **For.** In four systems, components that moved between dependency cycles were more likely to be defect-prone than those that moved outside them (https://doi.org/10.1109/csmr-wcre.2014.6747180, abstract). In a study of two, components related to cycles held most of the critical defects (https://www.sintef.no/en/publications/publication/1065078/, abstract). Classes near cycles can also change more often, and a cycle's place in the package tree does not tell harmful from harmless (https://hal.science/hal-01203525, abstract). All independent, but about classes and components, not top-level folders.
-- **Against the weight.** Mo and others studied 19 projects. Files in package cycles had more bugs on average than other files in every project, by 40% to 487%. But of the six patterns compared, "Package Cycle has the smallest impact"; an unstable interface and a file with both high fan-in and high fan-out had the largest (https://www.cs.drexel.edu/~yc349/papers/2019/tse2019.pdf, author's copy). Independent, and the closest to what idleflow measures.
+- **Against a higher weight.** Mo and others studied 19 projects. Files in package cycles had more bugs on average than other files in every project, by 40% to 487%. But of the six patterns compared, "Package Cycle has the smallest impact"; an unstable interface and a file with both high fan-in and high fan-out had the largest (https://www.cs.drexel.edu/~yc349/papers/2019/tse2019.pdf, author's copy). Independent, and the closest to what idleflow measures.
 - **The cap.** Structure101 fixes its limit for package-level tangles at 0%, "always considered undesirable" (https://www.sonarsource.com/structure101/docs/java/studio/content/xs/excess-complexity). Vendor guidance.
 
-**Reading:** cycles are worth reporting, but the 19-project study does not support giving them the top weight.
+**Reading:** cycles are worth reporting, but the 19-project study does not support giving them the top weight. They had it until 2026-12-13.
 
 ### Coupling (10)
 
@@ -120,10 +120,10 @@ Measures the average share of files that a file depends on, directly or through 
 - Mozilla's redesign cut its propagation cost from 17.35% to 2.78% (https://www.hbs.edu/ris/Publication%20Files/05-016.pdf, working paper). Independent. It shows that a redesign can move the number, not that the number predicts defects.
 - The link to upkeep comes from the Decoupling Level paper. Over 41 projects, propagation cost correlated with six measures of maintenance difficulty at r = 0.53 to 0.68. The paper's own metric, Decoupling Level, did better, at −0.61 to −0.77 (https://www.cs.drexel.edu/~yc349/papers/2016/icse2016-DL.pdf, author's copy). Independent of any vendor, though the authors propose the better metric. **idleflow computes the weaker of the two.**
 - The same paper warns that propagation cost falls as the number of files grows and can swing between releases known to be stable. 70% of open-source projects with over 1,000 files were below 20%, against about 48% of smaller ones.
-- Across its 129 projects the median was 18%, and the 20th and 80th percentiles were 8% and 34%. On idleflow's scale those score 7.3, 10 and 2.0. So a typical project gets `warn`, and a small one is judged more harshly than a large one with equal design. The match is loose: the paper counts all static dependencies, idleflow only imports.
+- Across its 129 projects the median was 18%, and the 20th and 80th percentiles were 8% and 34%. With the ends for 100 files those score 10, 10 and 5.3; with the ends for 1,000 files, 7.3, 10 and 2.0. The match is loose: the paper counts all static dependencies, idleflow only imports.
 - At one firm, files in the cyclic core had 3.4 times the expected bug fixes of files at the edge, across eight releases of one C++ product (Sturtevant's MIT thesis, https://dsmsuite.github.io/external/CostOfComplexityReport.pdf, a public mirror). Independent, one product. The core is itself a large cycle, so this supports Cycles too.
 
-**Reading:** the weight is defensible. The ends are the weak part: a scale that depends on the number of files would fit the evidence better.
+**Reading:** the weight is defensible. The ends follow the number of files because the paper found that the number does; their values, and the 100 and 1,000 files between which they move, are idleflow's own.
 
 ### Boundaries (7.5)
 
@@ -133,7 +133,7 @@ Support is the import rule in section 1. No study was found that ties this kind 
 
 **Reading:** it checks a rule the project chose, so it is fair to score, but defect evidence does not support 7.5. The 5% end and the cap are idleflow's own.
 
-### Locality (7.5)
+### Locality (10)
 
 Measures, over the newest 500 commits, the share of commits changing 2 to 30 code files that stayed in one module.
 
@@ -142,7 +142,7 @@ Measures, over the newest 500 commits, the share of commits changing 2 to 30 cod
 - Hassan found that the entropy of changes predicted faults better than earlier changes did in all six systems tested. Against earlier faults, the better of his two models was significantly ahead in four of the six (https://sailresearch.github.io/sail-website/data/pdfs/ICSE2009_PredictingFaultsUsingTheComplexityOfCodeChanges.pdf). Independent, but his entropy is the scatter of all changes in a period, not whether one commit crosses a module.
 - Code Maat also leaves change sets of more than 30 out of its coupling analysis by default (https://github.com/adamtornhill/code-maat).
 
-**Reading:** this has the most direct evidence of the seven, and arguably deserves more weight than Cycles. The 80% and 20% ends, the 500 commits and the minimum of 50 are idleflow's own.
+**Reading:** this has the most direct evidence of the seven, so it weighs more than Cycles. The 80% and 20% ends, the 500 commits and the minimum of 50 are idleflow's own.
 
 ### File size (5)
 
@@ -184,8 +184,8 @@ The script says that it scores maintainability, not how fast an agent works. The
 
 In order of how much evidence stands behind it:
 
-1. Move weight from Cycles towards Locality, or drop the cap for a small circle.
-2. Set the ends of Coupling by the number of files, or compute Decoupling Level instead.
+1. Drop the cap for a small circle.
+2. Compute Decoupling Level for Coupling instead of propagation cost.
 3. Measure Locality one folder deeper when a top-level module is large.
 4. Describe Boundaries and Topology as checks of the project's own rules, not as predictors of defects.
 
