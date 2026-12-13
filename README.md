@@ -347,7 +347,7 @@ procedures/talking.md           how every command talks to the human: plain lang
 procedures/learning.md          the learning modes: teach (a learning note per run) and shadow (the human writes the code)
 procedures/repo-setup.md        setup steps R1–R6 shared by feature and init (mode, docs, stack, libraries, tooling, snapshot)
 procedures/system-track.md      the project docs (architecture, design, decisions) and the system track's: written with the human, the licence, CI pieces, docs as a product, agent experience
-procedures/structure.md         how a project's parts and folders are laid out: the questions, when each answer fits, the rules
+procedures/structure.md         how a project's parts and folders are laid out: the questions, when each answer fits, the rules; the cited research is docs/research/repo-structure.md
 procedures/conventions-guide.md what each section and setting of .idleflow/conventions.md means, read only when a setting's options are needed
 commands/fix.md                 same, bug-biased
 commands/init.md                first session for an empty folder: brainstorm, market research, rules, PRD, first commit
