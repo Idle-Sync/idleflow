@@ -754,21 +754,21 @@ for _ in {1..200}; do grep -q up "$d-tmp/listen.out" 2>/dev/null && break; kill 
 printf '%s\tr1\tT9\n' "$o" > "$utmp/ports/5402"; printf '%s\tr1\tT9\tport_api\n' "$o" > "$utmp/ports/5403"
 bash "$RUN" wt add TC >/dev/null 2>&1; bash "$RUN" wt add TD >/dev/null 2>&1
 # the exact ports below hold only if the listener held 4403 until both claims were made
-listened="$(cat "$d-tmp/listen.out")"; kill -0 "$lpid" 2>/dev/null || listened="$listened, gone before the claims ended"
+listened="$(cat "$d-tmp/listen.out")"; held=yes; kill -0 "$lpid" 2>/dev/null || held="no: it ended before the claims did"
 kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null; rmdir "$utmp/ports/4405.lock"
 claims() { (cd "$utmp/ports" && for f in 44*; do [ ! -f "$f" ] || echo "$f $(cut -f2,3 "$f")"; done); }
 claimed="$(claims)"
-check "the test's own listener holds its port while the claims are made" '[ "$listened" = up ]'
+check "the test's own listener holds its port while the claims are made" 'echo "$listened" | has "^up" && [ "$held" = yes ]'
 check "a port another live run claims, something listens on, or another run is deciding about is skipped" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TC.port)" = 4404 ] && [ "$(bash "$RUN" get tasks.TD.port)" = 4406 ]'
 check "a stale claim is taken over, with this run as its owner" '[ "$(cut -f2,3 "$utmp/ports/4404")" = "$(bash "$RUN" get id)	TC" ] && [ ! -e "$utmp/ports/4403" ] && [ ! -e "$utmp/ports/4405" ]'
 check "the claim of a live run elsewhere stays its own" '[ "$(cut -f2,3 "$utmp/ports/4402")" = "r1	T9" ]'
 check "a claim names the port it holds, and only that field of its task decides whether it is live" '[ "$(cut -f4 "$utmp/ports/5400")" = port_api ] && [ "$(bash "$RUN" get tasks.TC.port_api)" = 5402 ] && [ "$(bash "$RUN" get tasks.TD.port_api)" = 5404 ] && [ "$(cut -f2,3,4 "$utmp/ports/5403")" = "r1	T9	port_api" ]'
 # a lock whose holder has died is taken over; 4403 is free again now its listener has gone
 sh -c 'exit 0' & dead=$!; wait "$dead"; mkdir -p "$utmp/ports/4403.lock"; echo "$dead" > "$utmp/ports/4403.lock/pid"
-bash "$RUN" wt add TE >/dev/null 2>&1
-check "a port lock whose holder has died is taken over and given back" '[ "$(bash "$RUN" get tasks.TE.port)" = 4403 ] && [ ! -e "$utmp/ports/4403.lock" ]'
-mkdir "$utmp/ports/4405.lock"; bash "$RUN" wt add TF >/dev/null 2>&1; rmdir "$utmp/ports/4405.lock"
-check "a port lock that names no holder yet is still skipped" '[ "$(bash "$RUN" get tasks.TF.port)" = 4407 ]'
+bash "$RUN" wt add TE >/dev/null 2>&1; claimed="$(claims)"
+check "a port lock whose holder has died is taken over and given back" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TE.port)" = 4403 ] && [ ! -e "$utmp/ports/4403.lock" ]'
+mkdir "$utmp/ports/4405.lock"; bash "$RUN" wt add TF >/dev/null 2>&1; rmdir "$utmp/ports/4405.lock"; claimed="$(claims)"
+check "a port lock that names no holder yet is still skipped" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TF.port)" = 4407 ]'
 # a dead holder's lock that another run is already taking over is left to it
 mkdir -p "$utmp/ports/4405.lock" "$utmp/ports/4405.lock.takeover"; echo "$dead" > "$utmp/ports/4405.lock/pid"
 bash "$RUN" wt add TG >/dev/null 2>&1; claimed="$(claims)"
