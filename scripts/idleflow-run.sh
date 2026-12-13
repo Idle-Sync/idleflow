@@ -132,8 +132,8 @@
 #                                            would start by hand when the push starts none
 #   idleflow-run.sh ci push <job> <commit>         -> evidence only a CI job can give, once the human approved the push: pushes the
 #                                            commit ci plan showed (the run's merged state, or a task's commit) to the run's
-#                                            own branch idleflow/<run id>/ci, never another; again on the same commit, it is
-#                                            another try (exit 2 past CI_EVIDENCE_TRIES)
+#                                            own branch, the one ci plan names, never another; again on the same commit, it
+#                                            is another try (exit 2 past CI_EVIDENCE_TRIES)
 #   idleflow-run.sh ci wait <job>                  -> that job's result on the pushed commit, read with gh: writes ci/<job>.md (its
 #                                            conclusion and the last 200 lines of its log, kept per commit as
 #                                            ci/<job>-<commit>.md) and prints the per-commit path; exits 75 while the job
@@ -2902,8 +2902,13 @@ ci_dispatch() { # ci_dispatch <branch> <sha> <job>
   done <<< "$(ci_dispatch_files "$2" "$3")"
   [ "$n" -gt 0 ] || echo "[idleflow] ci: no run on $1 yet, and no workflow with the job can be started by hand" >&2
 }
+# The branch a run pushes for CI, worked out from its id and never read from run.json, which can be
+# rewritten: it is forced and deleted on the remote. Incognito, it names neither idleflow nor the run.
+ci_branch() { # ci_branch <run id>
+  if purpose_local; then echo "ci-check-$(printf '%s' "$1" | git hash-object --stdin | cut -c1-16)"; else echo "idleflow/$1/ci"; fi
+}
 ci_clean() { # ci_clean <run id>: deletes the run's CI branch once it pushed one; a failure is reported, never fatal
-  local remote branch="idleflow/$1/ci"
+  local remote branch; branch="$(ci_branch "$1")"
   [ "$(ci_get ci_pushed)" = true ] || return 0
   remote="$(ci_remote)" || return 0
   if ci_push_git "$remote" --delete "refs/heads/$branch" 2>/dev/null; then
@@ -4506,7 +4511,7 @@ Task: $tid"
       # what the human is asked about: the branch, and the workflows a start by hand would run
       sha="$("${G[@]}" rev-parse -q --verify "${3:-HEAD}^{commit}")" || { echo "ci plan: ${3:-the run} has no commit to push" >&2; exit 1; }
       ci_commit_ok "$sha" "$id" || { echo "ci plan: ${sha:0:12} is neither on the run's branch nor on one of its task branches" >&2; exit 1; }
-      echo "branch: idleflow/$id/ci"
+      echo "branch: $(ci_branch "$id")"
       echo "commit: $sha"
       # a task's commit is pushed before it merges, and what CI runs on that push comes from its own
       # tree: the workflows, and the local actions kept under .github/ (uses: ./.github/actions/...)
@@ -4519,7 +4524,7 @@ Task: $tid"
     fi
     command -v gh >/dev/null 2>&1 || { echo "ci: gh (the GitHub CLI) is not installed, so no CI job can be read here" >&2; exit 1; }
     slug="$(ci_slug "$job")"; [ -n "$slug" ] || { echo "ci: '$job' is not a job name" >&2; exit 1; }
-    key="ci.$slug"; branch="idleflow/$id/ci"; tries_max="${CI_EVIDENCE_TRIES:-2}"
+    key="ci.$slug"; branch="$(ci_branch "$id")"; tries_max="${CI_EVIDENCE_TRIES:-2}"
     mkdir -p "$ACTIVE/ci"
     if [ "$sub" = push ]; then
       remote="$(ci_remote)" || exit 1
@@ -4529,6 +4534,11 @@ Task: $tid"
       sha="$("${G[@]}" rev-parse -q --verify "$3^{commit}" || true)"
       if [ "$sha" != "$3" ]; then echo "ci push: '$3' is not the full commit ci plan showed; run ci plan again and ask again" >&2; exit 1; fi
       ci_commit_ok "$sha" "$id" || { echo "ci push: ${sha:0:12} is neither on the run's branch nor on one of its task branches" >&2; exit 1; }
+      # a name that does not say whose it is could be someone's: before this run's first push it must be free
+      if purpose_local && [ "$(ci_get ci_pushed)" != true ]; then
+        held="$(ci_remote_git ls-remote "$remote" "refs/heads/$branch")" || { echo "ci push: could not read $branch on $remote" >&2; exit 1; }
+        [ -z "$held" ] || { echo "ci push: $remote already has a branch $branch that this run did not push; nothing was pushed" >&2; exit 1; }
+      fi
       tries=1; skip=""
       if [ "$(ci_get "$key.sha")" = "$sha" ]; then
         tries=$(( $(ci_get "$key.tries") + 1 ))

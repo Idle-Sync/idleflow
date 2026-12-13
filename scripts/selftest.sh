@@ -1147,6 +1147,18 @@ cijob2="selftest windows python"; cikey2="ci.selftest-windows-python-$(printf '%
 check "a job whose name reads the same without punctuation keeps its own tries" 'gh_run ci push "$cijob2" "$(git rev-parse HEAD)" >/dev/null 2>&1 && [ "$cikey2" != "$cikey" ] && [ "$(bash "$RUN" get "$cikey2.tries")" = 1 ] && [ "$(bash "$RUN" get "$cikey.tries")" = 2 ]'
 check "ci push sends a task's commit that has not merged, exactly as ci plan showed it" 'gh_run ci push "$cijob2" "$tsha" >/dev/null 2>&1 && [ "$(git --git-dir="$scratch/ci-remote.git" rev-parse "refs/heads/idleflow/$cirid/ci")" = "$tsha" ] && [ "$(bash "$RUN" get "$cikey2.sha")" = "$tsha" ]'
 git update-ref -d "refs/heads/idleflow/$cirid/T9"
+# incognito, the branch on the remote names neither idleflow nor the run, and takes no branch already there
+mv .idleflow/purpose "$scratch/purpose.bak" 2>/dev/null; echo solo > .idleflow/purpose; cp -R .idleflow/runs "$scratch/ci-runs"
+cihead="$(git rev-parse HEAD)"; cib="$(gh_run ci plan "$cijob2" | sed -n 's/^branch: //p')"
+bash "$RUN" set ci_pushed null >/dev/null; bash "$RUN" set "$cikey2" null >/dev/null
+git push -q origin "HEAD~1:refs/heads/$cib"; gh_run ci push "$cijob2" "$cihead" > /dev/null 2> "$scratch/ci-inc.err"; cirefused=$?
+cikept="$(git --git-dir="$scratch/ci-remote.git" rev-parse "refs/heads/$cib")"; git push -q origin --delete "$cib"
+gh_run ci push "$cijob2" "$cihead" > /dev/null 2>> "$scratch/ci-inc.err"; cisent=$?
+cirefs="$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(objectname) %(refname)")"
+bash "$RUN" finish "done" >/dev/null 2>> "$scratch/ci-inc.err"; cierr="$(cat "$scratch/ci-inc.err")"
+ciafter="$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(refname)")"
+check "in incognito mode ci push uses a branch that names neither idleflow nor the run, refuses one already there, and finish deletes it" '[ "$cirefused" = 1 ] && echo "$cierr" | has "already has a branch" && [ "$cikept" = "$(git rev-parse HEAD~1)" ] && [ "$cisent" = 0 ] && [[ "$cib" =~ ^ci-check-[0-9a-f]{16}$ ]] && echo "$cirefs" | has -x "$cihead refs/heads/$cib" && ! echo "$ciafter" | has "ci-check-"'
+rm -r .idleflow/runs && mv "$scratch/ci-runs" .idleflow/runs; rm -f .idleflow/purpose; [ ! -f "$scratch/purpose.bak" ] || mv "$scratch/purpose.bak" .idleflow/purpose
 git push -q origin HEAD:refs/heads/main; bash "$RUN" set ci_branch '"main"'; bash "$RUN" set ci_remote '"elsewhere"'
 bash "$RUN" finish "done" >/dev/null 2> "$scratch/ci.err"
 check "finish deletes the run's CI branch, the one it works out itself, and nothing run.json names" '[ "$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(refname)")" = refs/heads/main ] && has -F "deleted idleflow/$cirid/ci" "$scratch/ci.err"'
