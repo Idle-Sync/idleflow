@@ -16,6 +16,7 @@ and topology are held against the "Structure" lines of .idleflow/conventions.md.
 """
 import ast
 import json
+import math
 import os
 import posixpath
 import re
@@ -64,7 +65,7 @@ COMMITS = 500         # of the newest history
 BIG_COMMIT = 30       # code files; a larger commit is a sweep, and says nothing about modules
 MIN_COMMITS, MIN_FILES = 50, 30
 MOST = 0.8            # of the files: a module with this many is not judged against the rest
-WEIGHTS = {"cycles": 10, "coupling": 10, "boundaries": 7.5, "locality": 7.5, "file-size": 5, "topology": 5, "naming": 2.5}
+WEIGHTS = {"cycles": 7.5, "coupling": 10, "boundaries": 7.5, "locality": 10, "file-size": 5, "topology": 5, "naming": 2.5}
 
 
 def git(root, *args):
@@ -456,6 +457,13 @@ def score_cycles(graph, module):
         plural(sum(map(len, found)), "module"), "; ".join(some(g, 4) for g in found[:3]), round(share * 100))
 
 
+def coupling_ends(files):
+    """The shares that score 10 and 0. The share falls as projects grow, so the ends do too: 20% and 50%
+    up to 100 files, then evenly, on a log scale, to 10% and 40% at 1,000."""
+    good = 0.10 * (4 - math.log10(min(1000, max(100, files))))
+    return good, good + 0.30
+
+
 def score_coupling(graph):
     if len(graph) < MIN_FILES:
         return None, "fewer than %d files whose imports can be read" % MIN_FILES
@@ -471,7 +479,7 @@ def score_coupling(graph):
                     todo.append(to)
         reached += len(seen)
     cost = reached / (len(starts) * len(nodes))
-    return scale(cost, 0.10, 0.40), "a file depends on %d%% of the others on average, directly or through them" % round(cost * 100)
+    return scale(cost, *coupling_ends(len(nodes))), "a file depends on %d%% of the others on average, directly or through them" % round(cost * 100)
 
 
 def settings(root):
