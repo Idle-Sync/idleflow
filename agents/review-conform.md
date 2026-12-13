@@ -36,7 +36,7 @@ Write to `review/<task-id>-conform.md`, reply with only `conform <task-id>: appr
    - a handler that catches every error, a swallowed error, a silent fallback;
    - a mode violation: a comprehension, chain or ternary under `explicit`; a nested or multi-clause idiom under `balanced`; under `repo`, drift from the surrounding code: a naming scheme, comment density, guard shape, call style or test structure the changed file and its neighbours do not use, or a helper or idiom they do not already use (cite the neighbouring line it departs from).
    Each is a `readability` finding with the one-sentence description you could not write for it.
-6b. **Built well.** In the code the diff adds, even where it follows the code around it, never in what was there before:
+6b. **Built well.** In the code the diff adds, even where it follows the code around it, never in what was there before, in tests, or in state and logic only the interface has:
    - a rule of the product that cannot be tested without the interface or the network it sits in;
    - independent steps that wait for each other, the same thing fetched or computed again, or a cost that grows with the data without need;
    - a fact kept in two places that can disagree, where one can be worked out from the other, with no reason given.
