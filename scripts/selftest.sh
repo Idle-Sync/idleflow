@@ -3513,18 +3513,31 @@ check "the attribution rule holds from AGENTS.md" '[ "$(amg)" = 2 ]'
 ame="$(cd "$am" && bash "$RUN" agents-md move 2>&1)"; amr=$?
 check "a block with no end is not moved" '[ "$amr" = 1 ] && echo "$ame" | has "nothing was moved" && [ -z "$(git -C "$am" status --porcelain)" ]'
 
-# the purpose solo keeps the rules in CLAUDE.local.md, out of git, and the team's own files as they are
-cl="$(mktemp -d)"; ( cd "$cl" && git init -q && git config user.name Ann && git config user.email ann@x.test && echo '# Team rules' > AGENTS.md && echo r > README.md && printf '{"scripts":{"test":"vitest"}}' > package.json && git add -A && commit -m base && bash "$RUN" purpose set solo && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && sed -i.bak 's/^docs: .*/docs: yes/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak ) >/dev/null 2>&1
-cld() { (cd "$cl" && bash "$RUN" doctor 2>/dev/null; true); }
-cl0="$(cld)"; sed 's/^co_author_claude: .*/co_author_claude: no/' "$HERE/../templates/AGENTS.md" > "$cl/CLAUDE.local.md"; cl1="$(cld)"
-{ echo '@AGENTS.md'; cat "$cl/CLAUDE.local.md"; } > "$cl/local.tmp" && mv "$cl/local.tmp" "$cl/CLAUDE.local.md"; (cd "$cl" && bash "$RUN" docs >/dev/null 2>&1); cl2="$(cld)"
-check "under solo the doctor wants the rules in CLAUDE.local.md, and the line that keeps the team's AGENTS.md read" 'echo "$cl0" | has "^warn docs: missing: .*CLAUDE.local.md block" && echo "$cl1" | has "^fail claude-local: .*no longer reads" && echo "$cl2" | has "^ok claude-local" && ! echo "$cl2" | has "CLAUDE.local.md block\|AGENTS.md block\|^suggest agents-md"'
-check "CLAUDE.local.md gets the project's commands and stays out of git, with the team's files unchanged" 'grep -q "npm run test" "$cl/CLAUDE.local.md" && [ -z "$(git -C "$cl" status --porcelain --untracked-files=all)" ] && [ "$(cat "$cl/AGENTS.md")" = "# Team rules" ] && [ ! -e "$cl/CLAUDE.md" ]'
+# the purpose solo keeps the rules in CLAUDE.local.md, out of git, whatever docs: says, and the team's own files as they are
+cl="$(mktemp -d)"; clt="$cl/CLAUDE.local.md"
+( cd "$cl" && git init -q && git config user.name Ann && git config user.email ann@x.test && { echo '# Team rules'; cat "$HERE/../templates/AGENTS.md"; } > TEAM.md && echo '# Team rules' > AGENTS.md && echo r > README.md && printf '{"scripts":{"test":"vitest"}}' > package.json && git add -A && commit -m base && bash "$RUN" purpose set solo && cp "$HERE/../templates/conventions.md" .idleflow/conventions.md && sed -i.bak 's/^docs: .*/docs: no/' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak ) >/dev/null 2>&1
+cld() { (cd "$cl" && bash "$RUN" doctor 2>/dev/null; true) | grep 'claude-local\|claude-md\|^[a-z]* docs: \|agents-md'; }
+clb() { sed 's/^co_author_claude: .*/co_author_claude: no/' "$HERE/../templates/AGENTS.md"; }
+cl0="$(cld)"; { echo 'my own line'; clb; } > "$clt"; cl1="$(cld)"; { echo 'See @AGENTS.md for the rules.'; clb; } > "$clt"; (cd "$cl" && bash "$RUN" docs >/dev/null 2>&1); cl2="$(cld)"
+check "under solo the doctor wants the rules in CLAUDE.local.md even without project docs, and the import that keeps the team's AGENTS.md read" 'echo "$cl0" | has "^warn claude-local: .*has no block" && echo "$cl1" | has "^fail claude-local: .*no longer reads this repo.s AGENTS.md | fix: .*@AGENTS.md$" && echo "$cl2" | has "^ok claude-local" && ! echo "$cl2" | has "^suggest agents-md"'
+(cd "$cl" && mkdir -p .claude && git mv AGENTS.md .claude/AGENTS.md) ; cl3="$(cld)"; echo mine > "$cl/.claude/CLAUDE.md"; cl4="$(cld)"; rm "$cl/.claude/CLAUDE.md"; git -C "$cl" mv .claude/AGENTS.md AGENTS.md
+check "the doctor sees a hidden .claude/AGENTS.md, and none behind a .claude/CLAUDE.md" 'echo "$cl3" | has "^fail claude-local: .*@.claude/AGENTS.md$" && echo "$cl4" | has "^ok claude-local"'
+check "CLAUDE.local.md gets the project's commands and stays out of git" 'grep -q "npm run test" "$clt" && [ -z "$(git -C "$cl" status --porcelain --untracked-files=all)" ] && [ ! -e "$cl/CLAUDE.md" ]'
+(cd "$cl" && git mv TEAM.md AGENTS.md -f && commit -m "the team's block"; bash "$RUN" docs) >/dev/null 2>&1
+sed -i.bak 's/^docs: .*/docs: yes/' "$cl/.idleflow/conventions.md"; cl9="$(cld)"; mv "$cl/.idleflow/conventions.md.bak" "$cl/.idleflow/conventions.md"
+check "under solo docs leaves a generated block the team tracks as it is, and the doctor asks for no line in the team's CLAUDE.md" '! echo "$cl9" | has "the line @AGENTS.md" && [ -z "$(git -C "$cl" status --porcelain)" ] && ! grep -q "npm run test" "$cl/AGENTS.md"'
 clg() { printf '{"cwd":"%s","tool_input":{"command":"git commit -m x -m \\"Co-Authored-By: Claude <noreply@anthropic.com>\\""}}' "$1" | bash "$HERE/attribution-guard.sh" >/dev/null 2>&1; echo $?; }
-clw="$(cd "$cl" && bash "$RUN" new cl >/dev/null 2>&1; bash "$RUN" wt add T1 2>/dev/null)"
-check "a task's worktree gets CLAUDE.local.md, out of git, and the attribution rule holds in both" '[ -n "$clw" ] && cmp -s "$cl/CLAUDE.local.md" "$clw/CLAUDE.local.md" && [ -z "$(git -C "$clw" status --porcelain)" ] && [ "$(clg "$(native "$cl")")$(clg "$(native "$clw")")" = 22 ]'
-(cd "$cl" && bash "$RUN" wt rm T1; bash "$RUN" finish "done"; git add -f CLAUDE.local.md) >/dev/null 2>&1; cl3="$(cld)"
-check "the doctor fails on a CLAUDE.local.md that git tracks" 'echo "$cl3" | has "^fail claude-local: .*does not ignore it"'
+clx="$cl/.git/info/exclude"; grep -v 'CLAUDE.local' "$clx" > "$clx.t"; mv "$clx.t" "$clx"; echo CLAUDE.local.md > "$cl/.gitignore"
+clw="$(cd "$cl" && bash "$RUN" new cl >/dev/null 2>&1; bash "$RUN" wt add T1 2>/dev/null)"; rm "$cl/.gitignore"
+check "a task's worktree gets CLAUDE.local.md, out of git there too, and the attribution rule holds in both" '[ -n "$clw" ] && cmp -s "$clt" "$clw/CLAUDE.local.md" && [ -z "$(git -C "$clw" status --porcelain)" ] && [ "$(clg "$(native "$cl")")$(clg "$(native "$clw")")" = 22 ]'
+(cd "$clw" && echo w > w.txt && git add w.txt && git commit -q -m w); git -C "$cl" merge -q --no-edit "$(git -C "$clw" rev-parse HEAD)" >/dev/null 2>&1; (cd "$cl" && bash "$RUN" finish "done") >/dev/null 2>&1
+echo edited >> "$clw/CLAUDE.local.md"; cla1="$(cd "$cl" && bash "$RUN" wt audit)"; cp "$clt" "$clw/CLAUDE.local.md"; cla2="$(cd "$cl" && bash "$RUN" wt audit)"
+check "the copy of CLAUDE.local.md keeps no merged worktree, an edited one does" 'echo "$cla1" | has "^ignored " && echo "$cla2" | has "^merged "'
+(cd "$cl" && bash "$RUN" wt clean) >/dev/null 2>&1
+(cd "$cl" && bash "$RUN" purpose set team) >/dev/null 2>&1; cl5="$(cld)"; echo 'NEVER touch prod' > "$clt"; cl6="$(cld)"
+check "under another purpose a block left in CLAUDE.local.md is reported, and a person's own file is not looked at" 'echo "$cl5" | has "^warn claude-local: .*only this machine has" && ! echo "$cl6" | has "CLAUDE.local.md"'
+(cd "$cl" && git rm -q -f AGENTS.md && clb > "$clt"; bash "$RUN" purpose set solo; git add -f CLAUDE.local.md && commit -m "local tracked") >/dev/null 2>&1; cl7="$(cld)"; echo own > "$clt"; cl8="$(cld)"
+check "a CLAUDE.local.md the team tracks gets no block of idleflow's" 'echo "$cl7" | has "^fail claude-local: .*git tracks it" && echo "$cl8" | has "^ok claude-local: the team.s git has"'
 
 # a fresh repo with the block in CLAUDE.md, put in the state named, whose move must change nothing
 amk() { ( cd "$am" && git reset -q --hard && git clean -qfdx -e .idleflow && rm -f .git/MERGE_HEAD .git/hooks/pre-commit .git/info/exclude && git checkout -q --orphan "k$RANDOM$RANDOM" && git rm -rqf --cached . && rm -f AGENTS.md && cat "$HERE/../templates/AGENTS.md" > CLAUDE.md && git add -A && commit -m base ) >/dev/null 2>&1; }

@@ -17,7 +17,7 @@ Blocks between `<!-- idleflow:generated NAME -->` and `<!-- idleflow:end -->` ar
 
 - **Only what is on disk now.** Read each file with Read before you judge it; any other copy in your context may be older. A claim you cannot point to in what Read returned is not a claim.
 - **One sentence per change, with Edit.** Each fix is an Edit whose `old_string` is the stale sentence exactly as Read returned it. Never change a doc or any other tracked file through Bash (no redirect, no command that writes a file). The one write Bash may make is the single-line append to the run's `gaps.md` that "Plugin gaps" below asks for.
-- **`AGENTS.md` and `CLAUDE.md` belong to humans.** In them fix only a path, command or number the code contradicts, inside the sentence that states it. Never remove or reword a heading, a section, a rule, the markers, or the `co_author_claude:` and `releases:` lines; a rule that looks wrong goes in your reply as `unchecked:`, not into an edit.
+- **`AGENTS.md` and `CLAUDE.md` belong to humans.** In them fix only a path, command or number the code contradicts, inside the sentence that states it. Never remove or reword a heading, a section, a rule, the markers, or the `co_author_claude:` and `releases:` lines; a rule that looks wrong goes in your reply as `unchecked:`, not into an edit. Under a purpose `solo` or `oneoff` (`bash <idleflow-run.sh> purpose`) change neither: report it the same way.
 
 ## Order of work
 

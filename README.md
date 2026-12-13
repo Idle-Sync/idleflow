@@ -455,7 +455,7 @@ idleflow-docs/research/edge-cases.md     the product's researched edge cases, ea
 .idleflow/refine.md                  ignored; the edge-case topic queue and the current topic of /idleflow:refine
 idleflow-docs/sessions/s_<time>-<author>.md   one note per run or session, named so teammates never collide
 idleflow-docs/learning.md            the learning notes, under learning: teach
-README.md  AGENTS.md  CLAUDE.md      the only files idleflow writes at the repo root; AGENTS.md holds the idleflow block
+README.md  AGENTS.md  CLAUDE.md      the only files idleflow writes at the repo root; AGENTS.md holds the idleflow block (purpose solo: only CLAUDE.local.md, out of git)
 .idleflow/runs/active/               the run in progress (a plain directory; renamed to <id>/ on finish)
 .idleflow/runs/active/gaps.md        plugin_gap lines agents append; asked about before every finish
 .idleflow/runs/<id>/                 ignored (.git/info/exclude or .gitignore, asked once); issue, context, plan, debate/, tasks/, review/, run.json
