@@ -72,7 +72,7 @@ idleflow only records the place. Angular puts unit tests beside the code (https:
 
 ### Accounts: `auth/`, `users/`, `onboarding/`
 
-- GitLab's enforced list of modules has separate entries for `Authn`, `Authz`, `Onboarding` and `Users`, the last described as "user lifecycle and profile settings" (https://gitlab.com/gitlab-org/gitlab/-/raw/master/config/bounded_contexts.yml). The closest match found.
+- GitLab's enforced list of modules has separate entries for `Authn`, `Authz`, `Onboarding` and `Users`, the last described as "user lifecycle and profile settings" (https://gitlab.com/gitlab-org/gitlab/-/raw/master/config/bounded_contexts.yml). The closest match found. <!-- vocab: allow -->
 - Feature-Sliced Design groups login and registration together on the frontend (https://feature-sliced.design/docs/guides/examples/auth).
 
 Both are examples, not measurements, and they differ on where registration goes. Neither says when one folder is enough: "one table with a password, one folder" is idleflow's own line.
