@@ -247,7 +247,7 @@ without.
 - `commit_format`: `conventional` (Conventional Commits subjects of at most 72 characters, merges
   `chore: merge <task title>`) or `plain` (plain-sentence subjects, no prefix, merges `Merge
   <task title>`). Either way the subject says what changed and reads on its own in `git log`; run and
-  task ids go in the body (`Run:`, `Task:`), never the subject. `unset`, and the retired `idleflow`
+  task ids go in the body (`Run:`, `Task:`), never the subject, and nowhere under a purpose `solo` or `oneoff`. `unset`, and the retired `idleflow`
   (task commits `T1: ...`), follow the style the repo's history uses, else `conventional`
   (`idleflow-run.sh commit-style` prints the one in force); setup asks.
 - `rereview`: who looks again after a fix round that changed code. `touched` re-runs the reviewers

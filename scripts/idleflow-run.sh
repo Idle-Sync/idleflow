@@ -688,7 +688,7 @@ care_conventions() { # the conventions' care:: the default when empty or unset, 
 #   <run id> <care> <status> <promote> <files its merges changed, space-separated>
 # A run that recorded no care (one from before care was recorded, or one that builds nothing) has `-`.
 # The log is read in one pass. The files come from the merge commits that name the run (a `Run:`
-# trailer, or its branch or id in the subject), read in one git log, and for a light run from its
+# trailer, an incognito merge's note, or its branch or id in the subject), read in one git log, and for a light run from its
 # branch when that branch is merged here, fast-forward or not.
 care_rows() {
   local log="$RUNS/log.jsonl" ml tab rid rcare rstatus rpromote rbase rbranch rfiles more
@@ -696,7 +696,7 @@ care_rows() {
   tab="$(printf '\t')"
   ml="$(mktemp "${TMPDIR:-/tmp}/idleflow-merges.XXXXXX")"
   { "${G[@]}" log --merges -m --first-parent --name-only \
-      --format='%x01%H%x09%(trailers:key=Run,valueonly,separator=)%x09%s' 2>/dev/null || true; } > "$ml"
+      --notes=idleflow --format='%x01%H%x09%(trailers:key=Run,valueonly,separator=)%x09%s%x09%N' 2>/dev/null || true; } > "$ml"
   awk -v ml="$ml" '
     function val(line, key) {
       if (match(line, "\"" key "\":\"[^\"]*\"")) return substr(line, RSTART + length(key) + 4, RLENGTH - length(key) - 5)
@@ -706,7 +706,8 @@ care_rows() {
     BEGIN {
       while ((getline x < ml) > 0) {
         if (substr(x, 1, 1) == "\001") {
-          split(substr(x, 2), h, "\t"); cur = h[2]; subj = h[3]
+          nh = split(substr(x, 2), h, "\t"); cur = h[2]; subj = h[3]
+          if (cur == "") cur = h[nh]  # the note of an incognito merge
           if (cur == "") {
             if (match(subj, /idleflow\/[^\/]+\//)) cur = substr(subj, RSTART + 9, RLENGTH - 10)
             else if (match(subj, /\([^()]*\)$/)) cur = substr(subj, RSTART + 1, RLENGTH - 2)
@@ -825,7 +826,8 @@ save_unfinished() {
     *) subject="chore: save the unfinished work the run stopped with";;
   esac
   # --no-verify: the work is unfinished, so the repo's hooks may well refuse it; the gate runs later
-  git -C "$p" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" -m "Task: $tid" >/dev/null || unsaved "$tid" "$p"
+  commit_ids "Task: $tid"
+  git -C "$p" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" ${ids[@]+"${ids[@]}"} >/dev/null || unsaved "$tid" "$p"
   echo "[idleflow] resume: saved $tid's uncommitted work as $(git -C "$p" rev-parse --short HEAD) on its branch" >&2
 }
 # Where a stopped task goes on from, printed: `merge` (approved at the commit its branch is still at,
@@ -1145,9 +1147,9 @@ gen_dependencies() {
 }
 gen_runs() { # the last ten idleflow runs merged here, newest first: merge commits with a Run trailer,
   # plus older merges whose subject held the run id
-  { "${G[@]}" log --merges --date=short --format='%ad%x09%an%x09%s%x09%(trailers:key=Run,valueonly,separator=)' || true; } |
-    awk -F'\t' '$4 != "" || $3 ~ /^idleflow: merge / || $3 ~ /^chore\(idleflow\): merge task /' |
-    awk -F'\t' '{ id = $4; if (id == "" && match($3, /\(([^)]+)\)$/)) id = substr($3, RSTART + 1, RLENGTH - 2)
+  { "${G[@]}" log --merges --date=short --notes=idleflow --format='%ad%x09%an%x09%s%x09%(trailers:key=Run,valueonly,separator=)%x09%N' || true; } |
+    awk -F'\t' '$4 != "" || $NF != "" && NF > 4 || $3 ~ /^idleflow: merge / || $3 ~ /^chore\(idleflow\): merge task /' |
+    awk -F'\t' '{ id = $4; if (id == "") id = $NF; if (id == "" && match($3, /\(([^)]+)\)$/)) id = substr($3, RSTART + 1, RLENGTH - 2)
                   if (id == "") next; if (!(id in n)) { order[++k] = id; when[id] = $1; who[id] = $2 } n[id]++ }
                 END { for (i = 1; i <= k && i <= 10; i++) { id = order[i]; print "- " when[id] " " who[id] ": run `" id "`, " n[id] " task(s) merged" } }'
 }
@@ -2115,7 +2117,8 @@ bring_split() { # bring_split <task-id> <split task-id> <worktree> <run id>
     body="$(for spec in ${skipped[@]+"${skipped[@]}"}; do printf -- '- %s\n' "${spec#:(literal)}"; done)"
     [ -z "$body" ] || body="Left out, as they no longer apply to this base; build them from the plan:"$'\n'"$body"
     # --no-verify: the repo's hooks would run in a worktree nothing is installed in yet
-    if git -C "$wt" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" -m "$2's finished work on the files $1 owns." ${body:+-m "$body"} -m "Task: $1" >> "$log" 2>&1; then
+    commit_ids "$2's finished work on the files $1 owns."; from_line=(${ids[@]+"${ids[@]}"}); commit_ids "Task: $1"
+    if git -C "$wt" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q --no-verify -m "$subject" ${from_line[@]+"${from_line[@]}"} ${body:+-m "$body"} ${ids[@]+"${ids[@]}"} >> "$log" 2>&1; then
       sha="\"$(git -C "$wt" rev-parse HEAD)\""
     else
       bring_reset
@@ -2448,6 +2451,22 @@ history_task_line() { # history_task_line <task id> (right after its merge commi
 # reaches the repo; unset until a first run or /idleflow:setup decides.
 purpose_value() { local v=""; [ -f "$IDLE/purpose" ] && v="$(head -1 "$IDLE/purpose" | tr -d '\r' | sed 's/ *$//')"; case "$v" in solo|team|own|oneoff) echo "$v";; *) echo unset;; esac; }
 purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1;; esac; }
+# Incognito mode, what a local purpose means for the history: no commit names idleflow, a run or a
+# task. The ids `merge` writes as trailers go in a git note instead (refs/notes/idleflow), which stays
+# in this clone unless the human pushes it, and a missing git identity is never filled in with idleflow's.
+if purpose_local; then IDENTITY=(); fi
+commit_ids() { # commit_ids <trailer lines>: sets ids, the arguments that add them to a commit, none when incognito
+  ids=(); purpose_local || ids=(-m "$1")
+}
+# The commits no remote has that name idleflow, a run or a task, as "<sha> (<where>)", the newest 500 read
+incognito_leaks() {
+  { "${G[@]}" log -n 500 --no-notes --format='%x01%h%x09%an %ae %cn %ce%n%B' HEAD --not --remotes 2>/dev/null |
+      awk 'substr($0, 1, 1) == "\001" { sha = substr($0, 2); sub(/\t.*/, "", sha) }
+           tolower($0) ~ /idleflow/ || /^Run: [0-9]+-[0-9]+-/ || /^Task: T[0-9]+\r?$/ { if (!seen[sha]++) print sha " (its message or author)" }'
+    "${G[@]}" log -n 500 --no-notes -i -G idleflow --format='%h (a file it changes)' HEAD --not --remotes 2>/dev/null
+    "${G[@]}" log -n 500 --no-notes --format='%h (a file it changes)' HEAD --not --remotes -- ':(icase)*idleflow*' 2>/dev/null
+  } | awk 'NF && !seen[$0]++' || true
+}
 # The ignore rule that keeps the conventions out of every commit, as `<file>:<line>:<pattern>`, when
 # the purpose commits them: then no repo command, gate or setting reaches a worktree. snapshot skips
 # an ignored .idleflow whole, tracked or not; inside it, only an untracked file can be ignored. A rule
@@ -4162,8 +4181,9 @@ JSON
       plain) subject="$(idleflow_rt clip 72 "Merge $title")";;
       *) subject="$(idleflow_rt clip 72 "chore: merge $title")";;
     esac
-    merge_msg=(-m "$subject" -m "Run: $id
-Task: $tid")
+    commit_ids "Run: $id
+Task: $tid"
+    merge_msg=(-m "$subject" ${ids[@]+"${ids[@]}"})
     # What merges is the task's commits, the ones the gate measured and the reviewers approved.
     # Anything uncommitted in the worktree (a setup script's output, a cache) stays there.
     if [ -d "$p" ]; then
@@ -4174,6 +4194,10 @@ Task: $tid")
     if "${G[@]}" ${IDENTITY[@]+"${IDENTITY[@]}"} merge --no-ff --no-log -q "${merge_msg[@]}" "$br"; then
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_merge" "$(date +%s)"
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.merge_sha" "\"$("${G[@]}" rev-parse HEAD)\""
+      if purpose_local; then
+        "${G[@]}" notes --ref=idleflow add -f -m "$id" HEAD 2>/dev/null ||
+          echo "merge $tid: merged, but its run could not be noted on the commit, so the lists of past runs leave it out" >&2
+      fi
       # the work history keeps the task after its worktree, branch and run folder are gone
       { history_put "$id" "- run:" "$(history_run_line "$ACTIVE/run.json" "")" && history_put "$id" "- $tid:" "$(history_task_line "$tid")"; } ||
         echo "merge $tid: merged, but its line in the work history could not be written" >&2
@@ -4343,8 +4367,11 @@ Task: $tid")
         if "${G[@]}" show-ref -q --verify "refs/heads/$br"; then
           held=""; "${G[@]}" merge-base --is-ancestor "$br" HEAD && held=1
         else
-          # the branch is gone, so the merge commit is looked for by the trailers `merge` writes
-          held="$("${G[@]}" log -1 --format=%H --all-match --grep="^Run: $rid\$" --grep="^Task: $tid\$" HEAD 2>/dev/null || true)"
+          # the branch is gone, so the merge commit is looked for by the sha `merge` recorded, or after a
+          # rebase by the trailers it writes
+          held=""; t_sha="$(idleflow_rt get "$src/run.json" "tasks.$tid.merge_sha" 2>/dev/null || true)"
+          case "$t_sha" in ""|null) ;; *) if "${G[@]}" merge-base --is-ancestor "$t_sha" HEAD 2>/dev/null; then held=1; fi;; esac
+          [ -n "$held" ] || held="$("${G[@]}" log -1 --format=%H --all-match --grep="^Run: $rid\$" --grep="^Task: $tid\$" HEAD 2>/dev/null || true)"
         fi
         [ -n "$held" ] || { echo "resume: $tid merged in run $rid, but $rbase no longer holds that merge" >&2; exit 1; }
         continue;; esac
@@ -6304,6 +6331,13 @@ Task: $tid")
       elif ! "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then check_line warn shared "$f is not committed yet" "idleflow-run.sh snapshot"
       else check_line ok shared "$f is committed"; fi
     done
+
+    if purpose_local; then
+      leaks="$(incognito_leaks)"
+      if [ -n "$leaks" ]; then
+        check_line fail incognito "commits not pushed yet name idleflow, a run or a task: $(printf '%s\n' "$leaks" | head -8 | paste -sd, - | sed 's/,/, /g')$([ "$(printf '%s\n' "$leaks" | wc -l)" -le 8 ] || echo ", and more")" "rewrite them before you push (git rebase -i), or push them as they are if the repo may name it"
+      else check_line ok incognito "no commit waiting to be pushed names idleflow, a run or a task"; fi
+    fi
 
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .idleflow/runs/x; then check_line warn ignore ".idleflow/runs/ is not ignored" "idleflow-run.sh ignore .idleflow/runs/"; else check_line ok ignore ".idleflow/runs/ stays out of git"; fi
     if [ -d "$RUNS" ] && ! "${G[@]}" check-ignore -q --no-index -- .playwright-mcp/x; then check_line warn shots "a browser tool's screenshot folder .playwright-mcp/ is not ignored" "idleflow-run.sh new adds it, or add .playwright-mcp/ to .git/info/exclude"; else check_line ok shots "browser screenshots stay out of git"; fi

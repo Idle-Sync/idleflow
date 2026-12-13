@@ -3239,6 +3239,36 @@ check "under a local purpose a task worktree gets the conventions, kept out of g
 (cd "$pu" && bash "$RUN" wt rm T1 >/dev/null 2>&1; bash "$RUN" finish "done" >/dev/null 2>&1)
 printf 'history_in: repo\n' >> "$pu/.idleflow/conventions.md"; puh="$(cd "$pu" && bash "$RUN" new solo-hist >/dev/null 2>&1; bash "$RUN" finish "done" 2>&1)"
 check "under a local purpose the work history stays on this machine, whatever history_in says" '! echo "$puh" | has "history_in is repo" && [ -z "$(git -C "$pu" ls-files .idleflow)" ]'
+# incognito: what reaches the history names no tool, run or task, and idleflow still finds its own merges
+(cd "$pu" && git remote add origin "$pu.git" && git init -q --bare "$pu.git" && commit -qam "the edit" && git push -q origin HEAD && git config user.name Ann && git config user.email ann@x.test)
+pui="$(cd "$pu" && bash "$RUN" new incog >/dev/null 2>&1; bash "$RUN" get id)"
+printf '%s\n' '## Tasks' '### T1: greet by name' '### T2: greet twice' > "$pu/.idleflow/runs/active/plan.md"
+for t in T1 T2; do
+  puw="$(cd "$pu" && bash "$RUN" wt add $t HEAD 2>/dev/null)"; (cd "$puw" && echo "$t" > "$t.txt" && git add "$t.txt" && git commit -q -m "Greet")
+  (cd "$pu" && pass_task $t >/dev/null; bash "$RUN" merge $t >/dev/null 2>&1; bash "$RUN" wt rm $t >/dev/null 2>&1)
+done
+pul="$(git -C "$pu" log --no-notes --format='%an %ae %cn %ce%n%B' HEAD --not --remotes)"; pud="$(cd "$pu" && bash "$RUN" doctor 2>/dev/null; true)"
+check "an incognito merge names no tool, run or task, and the doctor says nothing leaks" '[ "$(git -C "$pu" log --merges --format=%s HEAD --not --remotes | wc -l | tr -d " ")" = 2 ] && ! echo "$pul" | has -i "idleflow\|^Run:\|^Task:" && echo "$pud" | has "^ok incognito"'
+check "an incognito run's merges are still counted to it, from a note only this clone has" '[ "$(cd "$pu" && git log --merges --no-notes --notes=idleflow --format=%N HEAD --not --remotes | grep -c "^$pui$")" = 2 ] && [ -z "$(git -C "$pu.git" for-each-ref refs/notes)" ]'
+pub="$(git -C "$pu" for-each-ref --format="%(refname:short)" "refs/heads/idleflow/$pui")"; (cd "$pu" && bash "$RUN" finish needs-human >/dev/null 2>&1)
+check "care-record gives an incognito run the files its merges changed" '(cd "$pu" && bash "$RUN" care-record) | has "^$pui .* T1.txt T2.txt$\|^$pui .* T2.txt T1.txt$"'
+for b in $pub; do git -C "$pu" branch -q -D "$b"; done
+puz="$(cd "$pu" && bash "$RUN" resume "$pui" 2>&1)"; puzrc=$?
+check "resume finds an incognito merge whose branch is gone" '[ "$puzrc" = 0 ] && ! echo "$puz" | has "no longer holds"'
+(cd "$pu" && bash "$RUN" finish "done" >/dev/null 2>&1)
+pu_leak() { # what the doctor says with one more commit on top, which is then taken back
+  (cd "$pu" && echo "$2" >> "$3" && git add -f "$3" && git commit -q "${@:4}" -m "$1"; bash "$RUN" doctor 2>/dev/null | grep " incognito: "; git reset -q --hard HEAD~1)
+}
+check "the doctor fails on an unpushed commit that names idleflow in its message, its author, its files or a file's name, or a task" 'pu_leak "Use IdleFlow" x a.txt | has "^fail incognito: .*its message" && pu_leak "Plain" x a.txt --author "idleflow <i@x.test>" | has "^fail incognito" && pu_leak "Plain" "made with idleflow" a.txt | has "^fail incognito: .*a file it changes" && pu_leak "Plain" x idleflow-notes.txt | has "^fail incognito" && pu_leak "Plain
+
+Task: T3" x a.txt | has "^fail incognito" && pu_leak "Plain
+
+Task: ABC-12" x a.txt | has "^ok incognito"'
+git -C "$pu" config --unset user.name; git -C "$pu" config --unset user.email
+puw="$(cd "$pu" && bash "$RUN" new noid >/dev/null 2>&1; bash "$RUN" wt add T1 HEAD 2>/dev/null)"; (cd "$puw" && echo n > n.txt && git add n.txt && commit -m "N")
+pun="$(cd "$pu" && pass_task T1 >/dev/null; bash "$RUN" merge T1 2>&1)"; punrc=$?
+check "an incognito merge with no git identity stops instead of signing as idleflow" '[ "$punrc" = 4 ] && [ -z "$(git -C "$pu" log --format="%ae%ce" HEAD | grep idleflow)" ]'
+(cd "$pu" && git merge --abort 2>/dev/null; bash "$RUN" wt rm T1 >/dev/null 2>&1; bash "$RUN" finish "done" >/dev/null 2>&1)
 put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"

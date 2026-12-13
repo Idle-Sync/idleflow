@@ -24,7 +24,7 @@ Committed files are the team's shared record; `.idleflow/runs/` holds only this 
 - **Scope growth**, unless `scope_warning:` in `.idleflow/conventions.md` is `off`. For each `### M<n>:` milestone, `bash "$RUN" scope milestone "M<n>:" --show` (it only reads; one that is not frozen yet has no growth to show). The last runs' growth after their plans were agreed: `bash "$RUN" scope history 5`.
 - **Landed work, the whole team's.**
   - `git log --since="<days> days ago" --format='%h|%an|%ad|%s' --date=short` on the current branch;
-  - idleflow's merge commits (each run and who merged it): `git log --merges --since="<days> days ago" --format='%h|%an|%ad|%s|%(trailers:key=Run,valueonly,separator=)' --date=short`, keeping those with a `Run` value, plus older ones whose subject is `idleflow: merge <task> (<run id>)`;
+  - idleflow's merge commits (each run and who merged it): `git log --merges --notes=idleflow --since="<days> days ago" --format='%h|%an|%ad|%s|%(trailers:key=Run,valueonly,separator=)%N' --date=short`, keeping those with a run id last, plus older ones whose subject is `idleflow: merge <task> (<run id>)`;
   - the newest entries of `progress.md`.
 - **In progress.** `.idleflow/runs/active/run.json` in this clone (id, `by`, status, tasks not yet approved). Teammates' active runs are not visible here; say so once when the log shows more than one author.
 - **Next.** The "Next" list of the newest note in the sessions folder by name, and the latest "next" bullet in `progress.md`.
