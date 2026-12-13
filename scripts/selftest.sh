@@ -1147,6 +1147,18 @@ cijob2="selftest windows python"; cikey2="ci.selftest-windows-python-$(printf '%
 check "a job whose name reads the same without punctuation keeps its own tries" 'gh_run ci push "$cijob2" "$(git rev-parse HEAD)" >/dev/null 2>&1 && [ "$cikey2" != "$cikey" ] && [ "$(bash "$RUN" get "$cikey2.tries")" = 1 ] && [ "$(bash "$RUN" get "$cikey.tries")" = 2 ]'
 check "ci push sends a task's commit that has not merged, exactly as ci plan showed it" 'gh_run ci push "$cijob2" "$tsha" >/dev/null 2>&1 && [ "$(git --git-dir="$scratch/ci-remote.git" rev-parse "refs/heads/idleflow/$cirid/ci")" = "$tsha" ] && [ "$(bash "$RUN" get "$cikey2.sha")" = "$tsha" ]'
 git update-ref -d "refs/heads/idleflow/$cirid/T9"
+# incognito, the branch on the remote names neither idleflow nor the run, and takes no branch already there
+mv .idleflow/purpose "$scratch/purpose.bak" 2>/dev/null; echo solo > .idleflow/purpose; cp -R .idleflow/runs "$scratch/ci-runs"
+cihead="$(git rev-parse HEAD)"; cib="$(gh_run ci plan "$cijob2" | sed -n 's/^branch: //p')"
+bash "$RUN" set ci_pushed null >/dev/null; bash "$RUN" set "$cikey2" null >/dev/null
+git push -q origin "HEAD~1:refs/heads/$cib"; gh_run ci push "$cijob2" "$cihead" > /dev/null 2> "$scratch/ci-inc.err"; cirefused=$?
+cikept="$(git --git-dir="$scratch/ci-remote.git" rev-parse "refs/heads/$cib")"; git push -q origin --delete "$cib"
+gh_run ci push "$cijob2" "$cihead" > /dev/null 2>> "$scratch/ci-inc.err"; cisent=$?
+cirefs="$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(objectname) %(refname)")"
+bash "$RUN" finish "done" >/dev/null 2>> "$scratch/ci-inc.err"; cierr="$(cat "$scratch/ci-inc.err")"
+ciafter="$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(refname)")"
+check "in incognito mode ci push uses a branch that names neither idleflow nor the run, refuses one already there, and finish deletes it" '[ "$cirefused" = 1 ] && echo "$cierr" | has "already has a branch" && [ "$cikept" = "$(git rev-parse HEAD~1)" ] && [ "$cisent" = 0 ] && [[ "$cib" =~ ^ci-check-[0-9a-f]{16}$ ]] && echo "$cirefs" | has -x "$cihead refs/heads/$cib" && ! echo "$ciafter" | has "ci-check-"'
+rm -r .idleflow/runs && mv "$scratch/ci-runs" .idleflow/runs; rm -f .idleflow/purpose; [ ! -f "$scratch/purpose.bak" ] || mv "$scratch/purpose.bak" .idleflow/purpose
 git push -q origin HEAD:refs/heads/main; bash "$RUN" set ci_branch '"main"'; bash "$RUN" set ci_remote '"elsewhere"'
 bash "$RUN" finish "done" >/dev/null 2> "$scratch/ci.err"
 check "finish deletes the run's CI branch, the one it works out itself, and nothing run.json names" '[ "$(git --git-dir="$scratch/ci-remote.git" for-each-ref --format="%(refname)")" = refs/heads/main ] && has -F "deleted idleflow/$cirid/ci" "$scratch/ci.err"'
@@ -2301,6 +2313,9 @@ check "the commands block reads committed files only, never an uncommitted edit"
 ( cd "$f" && git checkout -qb c && echo d > src/d.ts && git add -A && git commit -qm "d" && git checkout -q - && git merge -q --no-ff -m "Merge the d file" -m "Run: run-plain
 Task: T3" c && bash "$RUN" docs >/dev/null )
 check "runs are read from the Run trailer, whatever the subject" 'grep -q "run \`run-plain\`, 1 task" "$f/index.md" && grep -q "run \`run-old\`, 1 task" "$f/index.md"'
+( cd "$f" && for n in plain run; do git checkout -qb "tab-$n" && echo "$n" > "src/tab-$n.ts" && git add -A && git commit -qm "$n" && git checkout -q -; done
+  git merge -q --no-ff -m "Merge part$(printf '\t')other part" tab-plain; git merge -q --no-ff -m "Merge one$(printf '\t')two" -m "Run: run-tab" tab-run; git notes add -m "my own note" HEAD~1; bash "$RUN" docs ) >/dev/null 2> "$scratch/runs.err"
+check "a tab in a merge's subject is no run id and hides none, a note of the human's is none either, and no notes raise no warning" 'grep -q "run \`run-tab\`, 1 task" "$f/index.md" && ! grep -q "other part\|my own note" "$f/index.md" && ! grep -qi "notes ref" "$scratch/runs.err"'
 ( cd "$f" && git add -A && git commit -qm "docs" && echo d > NOTES.md && git add -A && git commit -qm "d" )
 doc="$(cd "$f" && bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor warns about a stale block"    'echo "$doc" | has "^warn generated: out of date: index.md"'
@@ -3272,11 +3287,65 @@ pusn="$(cd "$pu" && bash "$RUN" snapshot 2>&1)"; pusnrc=$?
 check "under solo the conventions this person keeps off git give the repo commands, still approved one by one" 'echo "$pug" | has "echo solo-gate" && [ "$puarc" = 0 ]'
 check "under a local purpose snapshot commits nothing, whatever else is changed in the checkout" '[ "$pusnrc" = 0 ] && echo "$pusn" | has -x "snapshot: purpose solo, nothing of idleflow'"'"'s is committed" && [ "$(git -C "$pu" rev-list --count HEAD)" = "$puc" ] && [ -n "$(git -C "$pu" status --porcelain -- README.md)" ]'
 check "under a local purpose snapshot still hands the run its repo commands" '[ -z "$pugb" ] && [ "$(cd "$pu" && bash "$RUN" get gate)" = "echo solo-gate" ]'
+git -C "$pu" config user.name Ann; git -C "$pu" config user.email ann@x.test
 puw="$(cd "$pu" && bash "$RUN" wt add T1 2>/dev/null)"
 check "under a local purpose a task worktree gets the conventions, kept out of git" '[ -n "$puw" ] && cmp -s "$pu/.idleflow/conventions.md" "$puw/.idleflow/conventions.md" && [ -z "$(git -C "$puw" status --porcelain)" ]'
 (cd "$pu" && bash "$RUN" wt rm T1 >/dev/null 2>&1; bash "$RUN" finish "done" >/dev/null 2>&1)
 printf 'history_in: repo\n' >> "$pu/.idleflow/conventions.md"; puh="$(cd "$pu" && bash "$RUN" new solo-hist >/dev/null 2>&1; bash "$RUN" finish "done" 2>&1)"
 check "under a local purpose the work history stays on this machine, whatever history_in says" '! echo "$puh" | has "history_in is repo" && [ -z "$(git -C "$pu" ls-files .idleflow)" ]'
+# incognito: what reaches the history names no tool, run or task, and idleflow still finds its own merges
+(cd "$pu" && git remote add origin "$pu.git" && git init -q --bare "$pu.git" && commit -qam "the edit" && git push -q origin HEAD)
+pui="$(cd "$pu" && bash "$RUN" new incog >/dev/null 2>&1; bash "$RUN" get id)"
+printf '%s\n' '## Tasks' '### T1: greet by name' '### T2: greet twice' > "$pu/.idleflow/runs/active/plan.md"
+for t in T1 T2; do
+  puw="$(cd "$pu" && bash "$RUN" wt add $t HEAD 2>/dev/null)"; (cd "$puw" && echo "$t" > "$t.txt" && git add "$t.txt" && git commit -q -m "Greet")
+  (cd "$pu" && pass_task $t >/dev/null; bash "$RUN" merge $t >/dev/null 2>&1; bash "$RUN" wt rm $t >/dev/null 2>&1)
+done
+pul="$(git -C "$pu" log --no-notes --format='%an %ae %cn %ce%n%B' HEAD --not --remotes)"; pud="$(cd "$pu" && bash "$RUN" doctor 2>/dev/null; true)"
+check "an incognito merge names no tool, run or task, and the doctor says nothing leaks" '[ "$(git -C "$pu" log --merges --format=%s HEAD --not --remotes | wc -l | tr -d " ")" = 2 ] && ! echo "$pul" | has -i "idleflow\|^Run:\|^Task:" && echo "$pud" | has "^ok incognito"'
+check "an incognito run's merges are still counted to it, from a note only this clone has" '[ "$(cd "$pu" && git log --merges --no-notes --notes=idleflow --format=%N HEAD --not --remotes | grep -c "^$pui$")" = 2 ] && [ -z "$(git -C "$pu.git" for-each-ref refs/notes)" ]'
+pub="$(git -C "$pu" for-each-ref --format="%(refname:short)" "refs/heads/idleflow/$pui")"; (cd "$pu" && bash "$RUN" finish needs-human >/dev/null 2>&1)
+check "care-record gives an incognito run the files its merges changed" '(cd "$pu" && bash "$RUN" care-record) | has "^$pui .* T1.txt T2.txt$\|^$pui .* T2.txt T1.txt$"'
+for b in $pub; do git -C "$pu" branch -q -D "$b"; done
+puz="$(cd "$pu" && bash "$RUN" resume "$pui" 2>&1)"; puzrc=$?
+check "resume finds an incognito merge whose branch is gone" '[ "$puzrc" = 0 ] && ! echo "$puz" | has "no longer holds"'
+(cd "$pu" && bash "$RUN" finish "done" >/dev/null 2>&1)
+pu_leak() { # what the doctor says with one more commit on top, which is then taken back
+  (cd "$pu" && echo "$2" >> "$3" && git add -f "$3" && git commit -q "${@:4}" -m "$1"; bash "$RUN" doctor 2>/dev/null | grep " incognito: "; git reset -q --hard HEAD~1)
+}
+check "the doctor fails on an unpushed commit that names a run or a task in prose, and on no ticket number of the repo" 'pu_leak "docs: note for run 20261213-101010-greet" x a.txt | has "^fail incognito" && pu_leak "T1: greet" x a.txt | has "^fail incognito" && pu_leak "chore: merge task T1" x a.txt | has "^fail incognito" && pu_leak "T1234: greet" x a.txt | has "^ok incognito" && pu_leak "Plain
+
+Run: 2026-12-13-nightly" x a.txt | has "^ok incognito"'
+(cd "$pu" && git checkout -q -b side && echo s > s.txt && git add s.txt && git commit -q -m "Use idleflow" && git checkout -q -)
+check "the doctor names the branch of a leak that is not checked out" '(cd "$pu" && bash "$RUN" doctor 2>/dev/null; true) | has "^fail incognito: .* on side (its message"'
+git -C "$pu" branch -q -D side
+puh0="$(git -C "$pu" rev-parse HEAD)"; (cd "$pu" && mkdir -p .claude docs && echo old > .claude/lessons.md && echo p > docs/progress.md && git add -f .claude docs && git commit -q -m "older files")
+puh1="$(git -C "$pu" rev-parse HEAD)"; mkdir -p "$pu/.idleflow"; rm -f "$pu/.idleflow/lessons.md"
+pum="$(cd "$pu" && bash "$RUN" migrate 2>&1; bash "$RUN" migrate 2>&1; bash "$RUN" layout move 2>&1)"
+check "an incognito repo's older files stay where git tracks them, and no move commits" '[ "$(git -C "$pu" rev-parse HEAD)" = "$puh1" ] && [ -z "$(git -C "$pu" status --porcelain)" ] && [ "$(cat "$pu/.idleflow/lessons.md")" = old ] && echo "$pum" | has "nothing was moved"'
+git -C "$pu" reset -q --hard "$puh0"; rm -f "$pu/.idleflow/lessons.md"
+check "the doctor fails on an unpushed commit that names idleflow in its message, its author, its files or a file's name, or a task" 'pu_leak "Use IdleFlow" x a.txt | has "^fail incognito: .*its message" && pu_leak "Plain" x a.txt --author "idleflow <i@x.test>" | has "^fail incognito" && pu_leak "Plain" "made with idleflow" a.txt | has "^fail incognito: .*a file it changes" && pu_leak "Plain" x idleflow-notes.txt | has "^fail incognito" && pu_leak "Plain
+
+Task: T3" x a.txt | has "^fail incognito" && pu_leak "Plain
+
+Task: ABC-12" x a.txt | has "^ok incognito"'
+(
+  cd "$pu" || exit; lmain="$(git symbolic-ref --short HEAD)"
+  bash "$RUN" new light; bash "$RUN" get id > "$scratch/light.id"; bash "$RUN" modes --care blitz; bash "$RUN" blitz
+  echo l > light.txt; git add light.txt; git commit -q -m "Light"; git branch -m fix-light; bash "$RUN" set blitz_branch '"fix-light"'
+  bash "$RUN" finish "done"; git checkout -q "$lmain"; git merge -q --no-ff -m "Merge the light change" fix-light; git branch -q -d fix-light
+) > "$scratch/light.out" 2>&1
+lcare="$(cat "$scratch/light.out"; cd "$pu" && bash "$RUN" care-record)"
+check "care-record keeps a light run's files once its branch is merged and deleted" 'echo "$lcare" | has "^$(cat "$scratch/light.id") .* light.txt$"'
+git -C "$pu" config --unset user.name; git -C "$pu" config --unset user.email
+pun0="$(cd "$pu" && bash "$RUN" new noid >/dev/null 2>&1; bash "$RUN" wt add T1 HEAD 2>&1)"; pun0rc=$?; punid="$(cd "$pu" && bash "$RUN" get id)"
+printf '%s\n' '## Tasks' '### T1: n' > "$pu/.idleflow/runs/active/plan.md"; (cd "$pu" && bash "$RUN" finish needs-human >/dev/null 2>&1)
+pun1="$(cd "$pu" && bash "$RUN" resume "$punid" 2>&1)"; pun1rc=$?; (cd "$pu" && bash "$RUN" new noid2 >/dev/null 2>&1)
+check "with no git identity an incognito run starts no task and resumes nothing, and git says why" '[ "$pun0rc$pun1rc" = 11 ] && echo "$pun0" | has "tell me who you are" && echo "$pun1" | has "nothing was changed" && [ ! -d "${pu}__wt/T1" ]'
+puw="$(cd "$pu" && GIT_AUTHOR_EMAIL=a@x.test GIT_COMMITTER_EMAIL=a@x.test GIT_AUTHOR_NAME=A GIT_COMMITTER_NAME=A bash "$RUN" wt add T1 HEAD 2>/dev/null)"; (cd "$puw" && echo n > n.txt && git add n.txt && commit -m "N")
+pun="$(cd "$pu" && pass_task T1 >/dev/null; bash "$RUN" merge T1 2>&1)"; punrc=$?
+check "an incognito merge with no git identity stops instead of signing as idleflow" '[ "$punrc" = 4 ] && [ -z "$(git -C "$pu" log --format="%ae%ce" HEAD | grep idleflow)" ]'
+(cd "$pu" && git merge --abort 2>/dev/null; bash "$RUN" wt rm T1 >/dev/null 2>&1; bash "$RUN" finish "done" >/dev/null 2>&1)
 put="$(cd "$pu" && bash "$RUN" purpose set team 2>&1)"
 check "moving to a shared purpose takes the exclude line out and lists what git would now see of .idleflow/" '! grep -qxF "/.idleflow/" "$pux" && echo "$put" | has -x "purpose: team" && echo "$put" | has -x "would be committed: .idleflow/purpose" && echo "$put" | has -x "would be committed: .idleflow/conventions.md" && [ "$(cd "$pu" && bash "$RUN" purpose)" = team ]'
 (cd "$pu" && bash "$RUN" purpose set bogus >/dev/null 2>&1); purc=$?; printf 'weird\n' > "$pu/.idleflow/purpose"

@@ -17,7 +17,7 @@ idleflow builds as usual; the human keeps what the run taught.
 
 No code longer than one line, no secrets, no internal ids alone.
 
-**The learning log.** Append the note to the file `bash "$RUN" path learning` prints (`learning_log:` under "Records"; `learning.md` in `idleflow-docs/` when unset), creating it with a `# Learning log` heading if missing, under `## <date> — <the issue's title> (run <id>)`. Commit that file alone on the run's branch: `docs: learning note for run <id>`, in the run's commit style. The vocabulary check after the retro covers it (`commands/feature.md` **Vocabulary**). The final message shows the note and the log's path.
+**The learning log.** Append the note to the file `bash "$RUN" path learning` prints (`learning_log:` under "Records"; `learning.md` in `idleflow-docs/` when unset), creating it with a `# Learning log` heading if missing, under `## <date> — <the issue's title> (run <id>)`. Commit that file alone on the run's branch: `docs: learning note on <the issue's title>`, in the run's commit style. The vocabulary check after the retro covers it (`commands/feature.md` **Vocabulary**). The final message shows the note and the log's path.
 
 ## Shadow
 
