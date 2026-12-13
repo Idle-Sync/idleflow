@@ -6641,7 +6641,7 @@ Task: $tid"
       elif is_tracked CLAUDE.local.md; then check_line fail claude-local "CLAUDE.local.md holds idleflow's rules, and git tracks it" "take idleflow's block out of it; git rm --cached only if no commit of the team's has the file"
       elif ! "${G[@]}" check-ignore -q -- CLAUDE.local.md; then check_line fail claude-local "CLAUDE.local.md holds idleflow's rules and git does not ignore it" "idleflow-run.sh ignore /CLAUDE.local.md"
       elif hidden="$(agents_md_hidden)"; [ -n "$hidden" ]; then
-        check_line fail claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's $(paste -sd' ' - <<< "$hidden")" "add at the top of CLAUDE.local.md, above idleflow's block: $(sed 's/^/@/' <<< "$hidden" | paste -sd' ' -)"
+        check_line fail claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's $(paste -sd' ' - <<< "$hidden")" "add at the top of CLAUDE.local.md, above idleflow's block: @${hidden//$'\n'/ @}"
       elif hidden="$(agents_md_below)"; [ -n "$hidden" ]; then
         check_line warn claude-local "with CLAUDE.local.md there and no CLAUDE.md, Claude Code no longer reads this repo's AGENTS.md files in subfolders: $(sed -n 1,5p <<< "$hidden" | paste -sd' ' -)$([ "$(wc -l <<< "$hidden")" -le 5 ] || echo " and more")" "set Project instructions to claude-md-and-agents-md in /config, a setting of your own that idleflow never writes"
       else check_line ok claude-local "CLAUDE.local.md holds idleflow's rules, out of git"; fi
