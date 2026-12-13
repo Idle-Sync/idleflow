@@ -9,4 +9,4 @@
 
 **Scope freeze**, once the answer is to build (**Build it**, or `auto`): `bash "$RUN" scope freeze` records the plan's tasks, estimated lines and minutes as the agreed scope (nothing under `scope_warning: off`; a second call changes nothing). Every later change to the plan is counted against it (**Scope change**, step 3).
 
-When `git status --porcelain -- "$(bash "$RUN" path prd)"` (and `DESIGN_SYSTEM` when step 2c ran) shows a change, run `bash "$RUN" snapshot` first, before any worktree exists. Then tell the human: `Plan locked: <N> tasks in <G> groups, est <L> lines. Building.` With more than one group, one line per group.
+Copy a `shared_dir:` or `tests_in:` line of the plan's "Stack & style constraints" to the same line under "Structure" in `.idleflow/conventions.md` when that one is `unset`. When `git status --porcelain -- .idleflow/conventions.md "$(bash "$RUN" path prd)"` (and `DESIGN_SYSTEM` when step 2c ran) shows a change, run `bash "$RUN" snapshot` first, before any worktree exists. Then tell the human: `Plan locked: <N> tasks in <G> groups, est <L> lines. Building.` With more than one group, one line per group.

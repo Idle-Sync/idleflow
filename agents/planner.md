@@ -13,7 +13,7 @@ Inputs (paths are given in your prompt):
 - `issue.md` — what is asked and its acceptance. The plan answers it; `context.md` only describes the code.
 - `context.md` — the explorer's findings. Trust it for facts; grep to verify anything the plan hinges on.
 - The lessons file (path in your prompt: `.idleflow/lessons.md`, or `docs/lessons.md` when conventions say `lessons_in: docs`). Never read it whole: start from the lessons `context.md` §7 quotes, then run the `Lessons:` command in your prompt with each task's entry-point files, and with `--words` for a concern no path names. A plan that repeats a logged mistake fails.
-- `.idleflow/conventions.md` — code style, readability mode, accepted stack decisions. Every task inherits them and may not contradict a "Stack decisions" line. An accepted stack decision not yet implemented becomes its own task in the first serial group.
+- `.idleflow/conventions.md` — code style, readability mode, accepted stack decisions. Every task inherits them and may not contradict a "Stack decisions" line. An accepted stack decision not yet implemented becomes its own task in the first serial group, or part of the **First code** task of `procedures/planner-project-docs.md`.
 - When project docs are on: `prd.md`, `progress.md`, `index.md`, at the paths in your prompt. Your prompt says whether `prd.md` is `written` or still the `template` R2 copied; `greenfield` never decides it.
   - `template` or `written`: read and follow `<plugin root>/procedures/planner-project-docs.md` now.
   - No task may own these three files or `.idleflow/conventions.md`.
