@@ -1605,7 +1605,11 @@ pcs() { printf '%s\n' '## Tasks' '### T21: wide' 'from: T20' 'owns: [older/**]' 
 check "plan-check wants an older test a split task changed owned by its full path, and one it made by any glob" 'pcs | has "^plan-check: T20 changed older/tests/o.py, which none of its sub-tasks (T21) owns" && pcs "### T22: named" "from: T20" "owns: [older/tests/o.py]" | has "^plan-check: every file each task names"'
 bash "$RUN" own T21 '["older/**"]'; bash "$RUN" own T22 '["older/tests/o.py"]'
 w21="$(bash "$RUN" wt add T21 HEAD 2>/dev/null)"; w22="$(bash "$RUN" wt add T22 HEAD 2>/dev/null)"
-check "a sub-task starts with nothing its own ownership check refuses" '[ "$(cat "$w21/older/tests/o.py" "$w21/older/tests/n.py" | paste -sd, -)" = o0,n1 ] && [ "$(cat "$w22/older/tests/o.py")" = o1 ] && [ ! -e "$w22/older/tests/n.py" ] && [ -z "$(bash "$RUN" unowned T21)$(bash "$RUN" unowned T22)" ]'
+# as committed, since a checkout may turn line ends into CRLF
+sub_has() { git -C "$1" show "HEAD:older/tests/$2" 2>/dev/null || echo none; }
+wide="$(sub_has "$w21" o.py),$(sub_has "$w21" n.py)"; named="$(sub_has "$w22" o.py),$(sub_has "$w22" n.py)"
+un21="$(bash "$RUN" unowned T21 2>&1)"; un22="$(bash "$RUN" unowned T22 2>&1)"
+check "a sub-task starts with nothing its own ownership check refuses" '[ "$wide" = o0,n1 ] && [ "$named" = o1,none ] && [ -z "$un21" ] && [ -z "$un22" ]'
 for t in T21 T22; do bash "$RUN" wt rm "$t"; done
 # a file that became a folder, beside a file that changed on the base: the per-file path brings the
 # file's removal and the folder's file each as one entry, and leaves out only the changed file
