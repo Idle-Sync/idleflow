@@ -40,7 +40,8 @@
 #   idleflow-run.sh skip <key>                     -> this run goes without a repo command (gate, gate_quick, worktree_setup, preview, services,
 #                                            services_start)
 #   idleflow-run.sh unowned <task-id>              -> paths the task's commits change (base..HEAD, what merges) that its globs,
-#                                            .idleflow-run/** and shared_files do not cover; matched as the guard matches
+#                                            .idleflow-run/** and shared_files do not cover, and the tests from before the
+#                                            task that only a wildcard covers; matched as the guard matches
 #   idleflow-run.sh new-files <task-id>            -> each file the task's commits add: "<path> — listed — <its new_files: line>"
 #                                            or "<path> — unlisted", for the conformance review
 #   idleflow-run.sh component-add <task-id> <name> -> adds one library component in the task's worktree through the approved
@@ -2068,7 +2069,7 @@ bring_split() { # bring_split <task-id> <split task-id> <worktree> <run id>
   bring_reset() { { git -C "$wt" reset -q --hard && git -C "$wt" clean -fdq -e /.idleflow-run; } >> "$log" 2>&1 || true; }
   # the changed files the matcher does not print as outside the sub-task's globs; shared_files are
   # left out, since every sibling would bring the same lines (plan-check gives each to one sub-task)
-  if out="$(split_files "$2" "$4" | idleflow_rt outside "$owns")"; then
+  if out="$(split_files "$2" "$4" | idleflow_rt outside "$owns" "$(native_path "$REPO")" "$fbase")"; then
     while IFS= read -r -d '' f; do
       [ -n "$f" ] || continue
       grep -qxF -- "$f" <<< "$out" || { specs+=(":(literal)$f"); n=$((n + 1)); }
@@ -3213,7 +3214,7 @@ JSON
     if [ ! -d "$p" ] || [ -z "$base" ] || [ "$base" = null ]; then echo "task $tid has no worktree or base sha (idleflow-run.sh wt add $tid first)" >&2; exit 1; fi
     # only the task's commits merge, so only they are checked; --no-renames: a rename changes the
     # old path too, and the task must own both
-    git -C "$p" diff -z --no-renames --name-only "$base" HEAD | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid"
+    git -C "$p" diff -z --no-renames --name-only "$base" HEAD | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$p")" "$base"
     ;;
   new-files)
     # Each file the task's commits add, as "<path> — listed — <what its new_files: line gives>" or
@@ -3708,6 +3709,7 @@ JSON
     # the guard folds case on Windows and macOS, whose file systems ignore it
     fold() { if command -v cygpath >/dev/null 2>&1 || [ "$(uname -s)" = Darwin ]; then tr '[:upper:]' '[:lower:]'; else cat; fi; }
     as_json() { awk 'NF' | while IFS= read -r g; do json_str "$g"; echo; done | paste -sd, -; }
+    shared_json="[$(printf '%s\n' "$shared" | as_json)]"
     for tid in $(printf '%s\n' "$facts" | cut -f1 | awk 'NF && !seen[$0]++'); do
       owned="$(printf '%s\n' "$facts" | awk -F'\t' -v t="$tid" '$1 == t && $2 == "own" { print $3 }')"
       globs="[$( { printf '%s\n' "$owned"; printf '%s\n' "$shared"; } | as_json)]"
@@ -3770,10 +3772,11 @@ JSON
              # a criterion may name a file git ignores (a build output) without owning it: no task changes it
              "${G[@]}" check-ignore -q --no-index -- "$path" 2>/dev/null && ! grep -qxF -- "$path" "$tracked" && continue;;
         esac
-        out="$(printf '%s\0' "$path" | idleflow_rt outside "$globs")" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems"; exit 2; }
+        from_base=(); [ -n "$tmerged" ] || from_base=("$(native_path "$REPO")" HEAD "$shared_json")  # a merged task made its tests
+        out="$(printf '%s\0' "$path" | idleflow_rt outside "$globs" ${from_base[@]+"${from_base[@]}"})" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems"; exit 2; }
         [ "$where" = cause ] && where="cause: source"
         [ "$where" = new_files ] && where="new_files:"
-        [ -z "$out" ] || echo "plan-check: $tid does not own $path, which its $where names; add it to $tid's owns: (or to shared_files when every task adds lines to it)" >> "$problems"
+        [ -z "$out" ] || echo "plan-check: $tid does not own $path, which its $where names; add its full path to $tid's owns: (or to shared_files when every task adds lines to it)" >> "$problems"
       done <<< "$named"
       # A file git ignores (.gitignore, .git/info/exclude) is in no worktree and in no merge, so a task
       # cannot change it: its entry points and owns: are checked, a glob by its fixed folder. An
@@ -3832,11 +3835,11 @@ JSON
       split_files "$from" "$(active_id)" | tr '\0' '\n' > "$changed"
       for sub in $(printf '%s\n' "$facts" | awk -F'\t' -v f="$from" '$2 == "from" && $3 == f { print $1 }'); do
         g="[$(printf '%s\n' "$facts" | awk -F'\t' -v t="$sub" '$1 == t && $2 == "own" { print $3 }' | as_json)]"
-        split_files "$from" "$(active_id)" | idleflow_rt outside "$g" > "$outside" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems" "$changed" "$owners" "$outside"; exit 2; }
+        split_files "$from" "$(active_id)" | idleflow_rt outside "$g" "$(native_path "$REPO")" "$fbase" > "$outside" || { echo "plan-check: the glob matcher failed" >&2; rm -f "$tracked" "$problems" "$changed" "$owners" "$outside"; exit 2; }
         awk -v s="$sub" 'FILENAME == ARGV[1] { x[$0] = 1; next } $0 != "" && !($0 in x) { print $0 "\t" s }' "$outside" "$changed" >> "$owners"
       done
       none="$(awk -F'\t' 'FILENAME == ARGV[1] { o[$1] = 1; next } $0 != "" && !($0 in o)' "$owners" "$changed" | paste -sd' ' -)"
-      [ -z "$none" ] || echo "plan-check: $from changed $none, which none of its sub-tasks ($subs) owns; give each file to one sub-task's owns:, or that finished work is lost" >> "$problems"
+      [ -z "$none" ] || echo "plan-check: $from changed $none, which none of its sub-tasks ($subs) owns; give each file to one sub-task's owns:, a test from before $from by its full path, or that finished work is lost" >> "$problems"
       awk -F'\t' -v f="$from" '{ n[$1]++; o[$1] = o[$1] (n[$1] > 1 ? " and " : "") $2 }
         END { for (p in n) if (n[p] > 1) print "plan-check: " p ", which " f " changed, is owned by " o[p] "; give it to one of them, or both bring the same lines" }' "$owners" | LC_ALL=C sort >> "$problems"
       rm -f "$changed" "$owners" "$outside"
@@ -4170,7 +4173,7 @@ JSON
     # what a task changed through Bash is not seen by the ownership hook: the merge checks every path of
     # the commit it merges, worktree or not, and refuses when it cannot check
     obase="$(task_base "$tid")" || { echo "refusing to merge $tid: it has no base to check its files against" >&2; exit 4; }
-    un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid")" \
+    un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$REPO")" "$obase")" \
       || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
     [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
     # The subject follows the repo's style and says what merged, in at most 72 characters (repos

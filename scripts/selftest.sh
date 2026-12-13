@@ -317,6 +317,19 @@ fi
 printf '3\t1\t\0old/x.py\0new/x.py\0' > "$scratch/ns-rename"
 check "the gate reads a rename record as the new path" 'idleflow_rt gate 10 5 "$scratch/ns-rename" "$scratch/ns-rename" | has -F "\"files\":1," && idleflow_rt gate 10 5 "$scratch/ns-rename" "$scratch/ns-rename" | has -F "[[\"new/x.py\",4]]"'
 ( cd "$wt" && git reset -q --hard "$before_odd" )
+# a test from before the task is the task's only when a glob names its full path, in the hook, the
+# reviewers' list and the merge; a test the task adds, a shared file and code stay as they were
+( cd "$wt" && mkdir -p tests/unit src/app && echo 1 > tests/unit/test_pay.py && echo 1 > src/app/cart.test.ts && echo 1 > src/app/PayTest.java && echo 1 > src/app/latest.java && mkdir -p src/Tests && for f in tests.py test.ts foo-spec.js ABTest.java openapi.spec.yaml test_plan.md Contest.java; do echo 1 > "src/app/$f"; done && echo 1 > src/Tests/Pay.swift && git add tests src && commit -m "tests from before" )
+bash "$RUN" set tasks.T1.base_sha "\"$(git -C "$wt" rev-parse HEAD)\"" >/dev/null
+check "the guard keeps a test from before the task from one that owns it only through a wildcard" '[ "$(for f in tests/unit/test_pay.py src/app/cart.test.ts src/app/PayTest.java src/app/tests.py src/app/test.ts src/app/foo-spec.js src/app/ABTest.java src/Tests/Pay.swift; do guard_rc "$wtn/$f" "$wtn"; done | paste -sd, -)" = 2,2,2,2,2,2,2,2 ]'
+check "the guard leaves a new test, code and a name that only looks like a test to the task" '[ "$(for f in tests/unit/test_new.py src/app/latest.java src/a.txt src/app/openapi.spec.yaml src/app/test_plan.md src/app/Contest.java; do guard_rc "$wtn/$f" "$wtn"; done | paste -sd, -)" = 0,0,0,0,0,0 ]'
+( cd "$wt" && echo 2 > tests/unit/test_pay.py && git rm -q src/app/cart.test.ts && echo 2 > tests/unit/test_new.py && echo 2 > src/app/latest.java && git add tests src/app && commit -m "T1: loosens tests" )
+check "unowned names an older test changed or deleted through a shell" '[ "$(bash "$RUN" unowned T1 | paste -sd, -)" = "src/app/cart.test.ts,tests/unit/test_pay.py" ]'
+bash "$RUN" own T1 '["src/**","tests/**","tests/unit/test_pay.py","src/app/cart.test.ts"]'
+check "an older test the task's globs name in full is the task's to change" '[ "$(guard_rc "$wtn/tests/unit/test_pay.py" "$wtn")" = 0 ] && [ -z "$(bash "$RUN" unowned T1)" ]'
+bash "$RUN" own T1 '["src/**","tests/**"]'; bash "$RUN" set tasks.T1.base_sha '"0123456789abcdef0123456789abcdef01234567"' >/dev/null
+check "with a base git cannot read, the guard allows and unowned fails" '[ "$(guard_rc "$wtn/tests/unit/test_pay.py" "$wtn")" = 0 ] && ! printf "tests/unit/test_pay.py" | idleflow_rt unowned .idleflow/runs/active/ownership.json T1 "$wtn" 0123456789abcdef0123456789abcdef01234567 2>/dev/null'
+bash "$RUN" set tasks.T1.base_sha "\"$nfb\"" >/dev/null; git -C "$wt" reset -q --hard "$before_odd"
 check "unowned fails on an unknown task"        '! bash "$RUN" unowned T9 >/dev/null 2>&1'
 bash "$RUN" own T1 '["src/**","tests/**"]'
 check "allows outside any repo"           '[ "$(guard_rc "/nowhere/x.txt" "/nowhere")" = "0" ]'
@@ -745,29 +758,34 @@ o="$d-tmp/other"; mkdir -p "$o/.idleflow/runs/active" "$utmp/ports/4405.lock"
 printf '{"id":"r1","tasks":{"T9":{"port":4402}}}\n' > "$o/.idleflow/runs/active/run.json"
 printf '%s\tr1\tT9\n' "$o" > "$utmp/ports/4402"
 printf '%s\tgone\tT1\n' "$o" > "$utmp/ports/4404"
-listen_args=(node -e 'const s=require("net").createServer().listen(4403,"127.0.0.1",()=>console.log("up"));setTimeout(()=>s.close(),20000)')
-command -v node >/dev/null 2>&1 || listen_args=(python3 -c 'import socket,time;s=socket.socket();s.bind(("127.0.0.1",4403));s.listen();print("up",flush=True);time.sleep(20)')
+listen_args=(node -e 'const s=require("net").createServer().listen(4403,"127.0.0.1",()=>console.log("up"));setTimeout(()=>s.close(),180000)')
+command -v node >/dev/null 2>&1 || listen_args=(python3 -c 'import socket,time;s=socket.socket();s.bind(("127.0.0.1",4403));s.listen();print("up",flush=True);time.sleep(180)')
 "${listen_args[@]}" > "$d-tmp/listen.out" 2>&1 & lpid=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q up "$d-tmp/listen.out" 2>/dev/null && break; sleep 0.3; done
+for _ in {1..200}; do grep -q up "$d-tmp/listen.out" 2>/dev/null && break; kill -0 "$lpid" 2>/dev/null || break; sleep 0.3; done
 # an API port: 5402 holds a claim written before claims named their field (it reads as T9's app port,
 # which is 4402, so it is stale); 5403 holds T9's API claim, which T9 has not recorded yet (still live)
 printf '%s\tr1\tT9\n' "$o" > "$utmp/ports/5402"; printf '%s\tr1\tT9\tport_api\n' "$o" > "$utmp/ports/5403"
 bash "$RUN" wt add TC >/dev/null 2>&1; bash "$RUN" wt add TD >/dev/null 2>&1
+# the exact ports below hold only if the listener held 4403 until both claims were made
+listened="$(cat "$d-tmp/listen.out")"; held=yes; kill -0 "$lpid" 2>/dev/null || held="no: it ended before the claims did"
 kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null; rmdir "$utmp/ports/4405.lock"
-check "a port another live run claims, something listens on, or another run is deciding about is skipped" '[ "$(bash "$RUN" get tasks.TC.port)" = 4404 ] && [ "$(bash "$RUN" get tasks.TD.port)" = 4406 ]'
+claims() { (cd "$utmp/ports" && for f in 44*; do [ ! -f "$f" ] || echo "$f $(cut -f2,3 "$f")"; done); }
+claimed="$(claims)"
+check "the test's own listener holds its port while the claims are made" 'echo "$listened" | has "^up" && [ "$held" = yes ]'
+check "a port another live run claims, something listens on, or another run is deciding about is skipped" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TC.port)" = 4404 ] && [ "$(bash "$RUN" get tasks.TD.port)" = 4406 ]'
 check "a stale claim is taken over, with this run as its owner" '[ "$(cut -f2,3 "$utmp/ports/4404")" = "$(bash "$RUN" get id)	TC" ] && [ ! -e "$utmp/ports/4403" ] && [ ! -e "$utmp/ports/4405" ]'
 check "the claim of a live run elsewhere stays its own" '[ "$(cut -f2,3 "$utmp/ports/4402")" = "r1	T9" ]'
 check "a claim names the port it holds, and only that field of its task decides whether it is live" '[ "$(cut -f4 "$utmp/ports/5400")" = port_api ] && [ "$(bash "$RUN" get tasks.TC.port_api)" = 5402 ] && [ "$(bash "$RUN" get tasks.TD.port_api)" = 5404 ] && [ "$(cut -f2,3,4 "$utmp/ports/5403")" = "r1	T9	port_api" ]'
 # a lock whose holder has died is taken over; 4403 is free again now its listener has gone
 sh -c 'exit 0' & dead=$!; wait "$dead"; mkdir -p "$utmp/ports/4403.lock"; echo "$dead" > "$utmp/ports/4403.lock/pid"
-bash "$RUN" wt add TE >/dev/null 2>&1
-check "a port lock whose holder has died is taken over and given back" '[ "$(bash "$RUN" get tasks.TE.port)" = 4403 ] && [ ! -e "$utmp/ports/4403.lock" ]'
-mkdir "$utmp/ports/4405.lock"; bash "$RUN" wt add TF >/dev/null 2>&1; rmdir "$utmp/ports/4405.lock"
-check "a port lock that names no holder yet is still skipped" '[ "$(bash "$RUN" get tasks.TF.port)" = 4407 ]'
+bash "$RUN" wt add TE >/dev/null 2>&1; claimed="$(claims)"
+check "a port lock whose holder has died is taken over and given back" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TE.port)" = 4403 ] && [ ! -e "$utmp/ports/4403.lock" ]'
+mkdir "$utmp/ports/4405.lock"; bash "$RUN" wt add TF >/dev/null 2>&1; rmdir "$utmp/ports/4405.lock"; claimed="$(claims)"
+check "a port lock that names no holder yet is still skipped" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TF.port)" = 4407 ]'
 # a dead holder's lock that another run is already taking over is left to it
 mkdir -p "$utmp/ports/4405.lock" "$utmp/ports/4405.lock.takeover"; echo "$dead" > "$utmp/ports/4405.lock/pid"
-bash "$RUN" wt add TG >/dev/null 2>&1
-check "a dead lock another run is taking over is skipped" '[ "$(bash "$RUN" get tasks.TG.port)" = 4408 ] && [ "$(cat "$utmp/ports/4405.lock/pid")" = "$dead" ]'
+bash "$RUN" wt add TG >/dev/null 2>&1; claimed="$(claims)"
+check "a dead lock another run is taking over is skipped" '[ -n "$claimed" ] && [ "$(bash "$RUN" get tasks.TG.port)" = 4408 ] && [ "$(cat "$utmp/ports/4405.lock/pid")" = "$dead" ]'
 rm -f "$utmp/ports/4405.lock/pid"; rmdir "$utmp/ports/4405.lock" "$utmp/ports/4405.lock.takeover"
 # no_wt <task>: neither git nor the disk has a worktree for the task in the repo the section is in
 # (its own folder, never $d: from "path / migrate" on, sections run in the migrated repo)
@@ -1500,12 +1518,17 @@ printf '%s\n' '## Tasks' '### T1: one' 'group: 1' 'owns:' '  - src/a/**   # its 
   '  - A1: `src/a/x.py` prints ok → verify: pytest tests/test_z.py::test_ok' '  - A2: .gitignore ignores build/, as https://example.com/a/b.html says; Order.currency stays' \
   '### T2: two' 'owns:' '  - .claude/**' '  - docs/**' 'acceptance:' '  - A1: `docs/guide.md` explains it' '```' '### T3: in a fence' 'owns:' '  - zzz' 'entry_points:' '  - q/r.py: f' '```' > .idleflow/runs/active/plan.md
 bash "$RUN" plan-check > "$scratch/pc.txt" 2>&1; rc=$?
-check "plan-check names each file a task names but does not own" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 does not own src/b/y.py, which its entry point names; add it to T1.s owns: (or to shared_files when every task adds lines to it)" "$scratch/pc.txt" && grep -q "^plan-check: T1 does not own .gitignore, which its acceptance A2 names" "$scratch/pc.txt" && [ "$(grep -c "does not own" "$scratch/pc.txt")" = 2 ]'
+check "plan-check names each file a task names but does not own" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 does not own src/b/y.py, which its entry point names; add its full path to T1.s owns: (or to shared_files when every task adds lines to it)" "$scratch/pc.txt" && grep -q "^plan-check: T1 does not own .gitignore, which its acceptance A2 names" "$scratch/pc.txt" && [ "$(grep -c "does not own" "$scratch/pc.txt")" = 2 ]'
 check "plan-check names every protected file a wide glob owns" 'for p in .claude/settings.json .claude/settings.local.json .claude/agents/ .claude/hooks/; do grep -qx "plan-check: T2 owns the protected $p; protected files belong to no task" "$scratch/pc.txt" || exit 1; done && [ "$(grep -c "protected" "$scratch/pc.txt")" = 4 ] && ! grep -q "T3\|zzz" "$scratch/pc.txt"'
 vrel="$(bash "$RUN" path --relative vocabulary)"; printf '%s\n' '## Tasks' '### T1: one' 'owns:' "  - $vrel" 'acceptance:' '  - A1: it reads well → verify: true' > .idleflow/runs/active/plan.md
 check "plan-check treats the vocabulary file as protected" '! bash "$RUN" plan-check > "$scratch/pcv.txt" 2>&1 && grep -qx "plan-check: T1 owns the protected $vrel; protected files belong to no task" "$scratch/pcv.txt"'
 printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' '  - .gitignore' 'entry_points:' '  - src/a/x.py: run' 'acceptance:' '  - A1: `src/a/x.py` and .gitignore → verify: true' > .idleflow/runs/active/plan.md
 check "plan-check passes a plan whose tasks own what they name" '[ "$(bash "$RUN" plan-check)" = "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file" ]'
+mkdir -p checks/tests && echo 1 > checks/tests/test_old.py && git add checks && commit -m "an older test"
+pct() { printf '%s\n' '## Tasks' '### T1: one' "owns: [$1]" 'entry_points: [checks/tests/test_old.py]' 'acceptance:' '  - A1: it holds → verify: true' > .idleflow/runs/active/plan.md; bash "$RUN" plan-check 2>&1; true; }
+check "plan-check wants an older test the plan names owned by its full path" 'pct "checks/**" | has "^plan-check: T1 does not own checks/tests/test_old.py, which its entry point names; add its full path" && pct "checks/**, checks/tests/test_old.py" | has "^plan-check: every file each task names"'
+check "a shared test needs no full path" '[ -z "$(printf "checks/tests/test_old.py" | idleflow_rt outside "[]" "$(native "$PWD")" HEAD "[\"checks/*\"]")" ] && [ -n "$(printf "checks/tests/test_old.py" | idleflow_rt outside "[\"checks/*\"]" "$(native "$PWD")" HEAD)" ]'
+git rm -q -r checks && commit -m "no older test"
 trk="$(git ls-files | head -1)"
 printf '%s\n' '## Tasks' '### T1: one' 'owns:' '  - src/a/**' "  - $trk" 'new_files:' '  - src/a/new.py — parses the feed — searched: src/ → nothing parses a feed' '  - src/a/bare.py' '  - src/b/other.py — writes the log — searched: src/ → no logger' "  - $trk — a second copy — searched: here → nothing" '  - src/a/nojob.py — — searched: src/ → none' '  - src/a/noarrow.py — reads it — searched: src/' '  - src/a/my file.py — names the spaced file — searched: src/ → no such file' '  - .\src\a\win.py — a Windows path — searched: src/ → none' 'acceptance:' '  - A1: it parses → verify: true' > .idleflow/runs/active/plan.md
 bash "$RUN" plan-check > "$scratch/pcn.txt" 2>&1; rc=$?
@@ -1557,7 +1580,7 @@ echo other > src/other.txt && git add src/other.txt && commit -m "a group merged
 printf '%s\n' '## Tasks' '### T2: part a' 'from: T1' 'owns: [src/sa/**]' '### T3: part b' 'from: T1' 'owns: [src/sb/**]' \
   '### T4: from a task not split' 'from: T9' 'owns: [src/sd/**]' '### T5: part a again' 'from: T1' 'owns: [src/sa/**]' > .idleflow/runs/active/plan.md
 bash "$RUN" plan-check > "$scratch/pc-split.txt" 2>&1; rc=$?
-check "plan-check refuses a split file no sub-task owns, one two sub-tasks own, and a from: that names no split task" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 changed src/sc/c.txt, which none of its sub-tasks (T2, T3, T5) owns; give each file to one sub-task.s owns:, or that finished work is lost" "$scratch/pc-split.txt" && grep -qx "plan-check: src/sa/a.txt, which T1 changed, is owned by T2 and T5; give it to one of them, or both bring the same lines" "$scratch/pc-split.txt" && grep -qx "plan-check: T4 has from: T9; write the id of a task the diff gate split (status split), as from: T<n>, or from: none" "$scratch/pc-split.txt" && [ "$(wc -l < "$scratch/pc-split.txt")" -eq 3 ]'
+check "plan-check refuses a split file no sub-task owns, one two sub-tasks own, and a from: that names no split task" '[ "$rc" = 1 ] && grep -qx "plan-check: T1 changed src/sc/c.txt, which none of its sub-tasks (T2, T3, T5) owns; give each file to one sub-task.s owns:, a test from before T1 by its full path, or that finished work is lost" "$scratch/pc-split.txt" && grep -qx "plan-check: src/sa/a.txt, which T1 changed, is owned by T2 and T5; give it to one of them, or both bring the same lines" "$scratch/pc-split.txt" && grep -qx "plan-check: T4 has from: T9; write the id of a task the diff gate split (status split), as from: T<n>, or from: none" "$scratch/pc-split.txt" && [ "$(wc -l < "$scratch/pc-split.txt")" -eq 3 ]'
 # the form plan-check reads is the form wt add reads: backticks and a comment around the id
 printf '%s\n' '## Tasks' '### T2: part a' 'from: T1' 'owns: [src/sa/**]' '### T3: part b' 'from: `T1` # the split task' 'owns: [src/sb/**, src/sc/**]' '### T6: not owned yet' 'from: T1' 'owns: [src/se/**]' > .idleflow/runs/active/plan.md
 check "plan-check passes a split whose sub-tasks own every file it changed" '[ "$(bash "$RUN" plan-check 2>&1)" = "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file" ]'
@@ -1578,6 +1601,21 @@ check "run.json records that nothing came over, and which file was left out" '[ 
 bash "$RUN" wt rm T3; mkdir -p src/sc && echo yy > src/sc/c.txt && git add src/sc/c.txt && commit -m "c.txt made on the base"
 w3="$(bash "$RUN" wt add T3 HEAD 2> "$scratch/bring3.err")"
 check "a sub-task brings the files that still apply and names the one left out" '[ "$(cat "$w3/src/sb/b.txt")" = b1 ] && [ "$(cat "$w3/src/sc/c.txt")" = yy ] && git -C "$w3" log -1 --format=%b | has -xF -- "- src/sc/c.txt" && [ "$(git -C "$w3" rev-parse HEAD^)" = "$(git rev-parse HEAD)" ] && [ -z "$(git -C "$w3" status --porcelain --untracked-files=no)" ] && has -F "T3 starts with T1'"'"'s finished work on 1 file(s) it owns" "$scratch/bring3.err" && has -F "T1'"'"'s work on these files no longer applies to T3'"'"'s base and was left out" "$scratch/bring3.err" && has -F "\"src/sc/c.txt\"" "$scratch/bring3.err" && [ "$(bash "$RUN" get tasks.T3.brought)" = "{\"from\":\"T1\",\"commit\":\"$(git -C "$w3" rev-parse HEAD)\",\"files\":1,\"left_out\":[\"src/sc/c.txt\"]}" ]'
+# a test from before the split task goes to the sub-task that names it in full, and to no other
+mkdir -p older/tests && echo o0 > older/tests/o.py && git add older && commit -m "an older test"
+bash "$RUN" own T20 '["older/**","older/tests/o.py"]'; w20="$(bash "$RUN" wt add T20 HEAD 2>/dev/null)"
+echo o1 > "$w20/older/tests/o.py" && echo n1 > "$w20/older/tests/n.py" && git -C "$w20" add older && git -C "$w20" -c user.name=t -c user.email=t@t commit -qm "T20: both tests"
+bash "$RUN" set tasks.T20.status '"split"'; bash "$RUN" wt rm T20
+pcs() { printf '%s\n' '## Tasks' '### T21: wide' 'from: T20' 'owns: [older/**]' "$@" > .idleflow/runs/active/plan.md; bash "$RUN" plan-check 2>&1; true; }
+check "plan-check wants an older test a split task changed owned by its full path, and one it made by any glob" 'pcs | has "^plan-check: T20 changed older/tests/o.py, which none of its sub-tasks (T21) owns" && pcs "### T22: named" "from: T20" "owns: [older/tests/o.py]" | has "^plan-check: every file each task names"'
+bash "$RUN" own T21 '["older/**"]'; bash "$RUN" own T22 '["older/tests/o.py"]'
+w21="$(bash "$RUN" wt add T21 HEAD 2>/dev/null)"; w22="$(bash "$RUN" wt add T22 HEAD 2>/dev/null)"
+# as committed, since a checkout may turn line ends into CRLF
+sub_has() { git -C "$1" show "HEAD:older/tests/$2" 2>/dev/null || echo none; }
+wide="$(sub_has "$w21" o.py),$(sub_has "$w21" n.py)"; named="$(sub_has "$w22" o.py),$(sub_has "$w22" n.py)"
+un21="$(bash "$RUN" unowned T21 2>&1)"; un22="$(bash "$RUN" unowned T22 2>&1)"
+check "a sub-task starts with nothing its own ownership check refuses" '[ "$wide" = o0,n1 ] && [ "$named" = o1,none ] && [ -z "$un21" ] && [ -z "$un22" ]'
+for t in T21 T22; do bash "$RUN" wt rm "$t"; done
 # a file that became a folder, beside a file that changed on the base: the per-file path brings the
 # file's removal and the folder's file each as one entry, and leaves out only the changed file
 echo tx0 > src/tx && echo ty0 > src/ty.txt && git add src/tx src/ty.txt && commit -m "tx and ty"
@@ -3712,10 +3750,10 @@ check "doctor exits 1 when a line is a fail" '[ "$rdc" = 1 ] && echo "$rdo" | ha
 
 echo "--- guards: approval, merge, rounds, scope, group size and run state held in code"
 gq="$(mktemp -d)"; gq="$(cd "$gq" && pwd)"
-( cd "$gq" && git init -q && git checkout -q -b main && echo a > a.txt && git add . && commit -m init && printf '.idleflow/runs/\n' >> .git/info/exclude && bash "$RUN" new guards >/dev/null 2>&1 )
+( cd "$gq" && git init -q && git checkout -q -b main && mkdir tests && echo a | tee a.txt > tests/t.py && git add . && commit -m init && printf '.idleflow/runs/\n' >> .git/info/exclude && bash "$RUN" new guards >/dev/null 2>&1 )
 ga="$gq/.idleflow/runs/active"
-gw="$(cd "$gq" && bash "$RUN" wt add T1 HEAD 2>/dev/null)"; (cd "$gq" && bash "$RUN" own T1 '["a.txt"]' >/dev/null)
-( cd "$gw" && echo b > a.txt && echo leak > b.txt && git add a.txt b.txt && commit -m "T1: a" )
+gw="$(cd "$gq" && bash "$RUN" wt add T1 HEAD 2>/dev/null)"; (cd "$gq" && bash "$RUN" own T1 '["a.txt","tests/**"]' >/dev/null)
+( cd "$gw" && echo b > a.txt && echo leak > b.txt && echo loose > tests/t.py && git add a.txt b.txt tests && commit -m "T1: a" )
 r1="$(cd "$gq" && bash "$RUN" approved T1 2>&1)"; r1c=$?
 mkdir -p "$ga/review" "$ga/tasks/T1"; printf 'verdict: reject\n' > "$ga/review/T1-correct.md"
 r2="$(cd "$gq" && bash "$RUN" approved T1 2>&1)"; r2c=$?
@@ -3724,8 +3762,8 @@ r3="$(cd "$gq" && bash "$RUN" approved T1 2>&1)"; r3c=$?; rm -f "$ga/review/T1-c
 check "approved refuses a task with no approving correctness review, or with a rejecting review" '[ "$r1c$r2c$r3c" = 444 ] && echo "$r1" | has "no approving correctness review" && echo "$r3" | has "still reject: conform"'
 printf '{"verdict":"ok"}\n' > "$ga/tasks/T1/gate.json"; (cd "$gq" && bash "$RUN" approved T1 >/dev/null 2>&1)
 m1="$(cd "$gq" && bash "$RUN" merge T1 2>&1)"; m1c=$?
-check "merge refuses a task that changed a file it does not own, however it was written" '[ "$m1c" = 4 ] && echo "$m1" | has "does not own: b.txt"'
-( cd "$gw" && git rm -q b.txt && commit -m "T1: drop b" ); (cd "$gq" && bash "$RUN" approved T1 >/dev/null 2>&1)
+check "merge refuses a task that changed a file it does not own, or an older test only its wildcard covers, however it was written" '[ "$m1c" = 4 ] && echo "$m1" | has "does not own: b.txt tests/t.py"'
+( cd "$gw" && git rm -q b.txt && git checkout -q HEAD~1 -- tests/t.py && commit -m "T1: drop b" ); (cd "$gq" && bash "$RUN" approved T1 >/dev/null 2>&1)
 printf '{"verdict":"split"}\n' > "$ga/tasks/T1/gate.json"; m2="$(cd "$gq" && bash "$RUN" merge T1 2>&1)"; m2c=$?
 printf '{"verdict":"audit"}\n' > "$ga/tasks/T1/gate.json"; m3="$(cd "$gq" && bash "$RUN" merge T1 2>&1)"; m3c=$?
 (cd "$gq" && bash "$RUN" set tasks.T1.gate_audit '"accept"' >/dev/null); m4="$(cd "$gq" && bash "$RUN" merge T1 2>&1)"; m4c=$?

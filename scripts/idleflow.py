@@ -16,8 +16,9 @@ Subcommands:
   detach <cwd> <log> <pidfile> <command>  runs the command in its own session, output to log; writes its pid
   entries <file> <key>                    one "name<TAB>value" line per entry of the object at that top-level key
   clip   <n> <text>                       the text cut to at most n characters (not bytes), "..." marking a cut
-  unowned <file> <task-id>                NUL-separated paths on stdin; prints those the task may not change
-  outside <globs-json>                    NUL-separated paths on stdin; prints those no glob covers
+  unowned <file> <task-id> [<repo> <base>] NUL-separated paths on stdin; prints those the task may not change,
+                                          with a base also its tests that only a wildcard covers
+  outside <globs-json> [<repo> <base> [<shared-json>]]  the same for a list of globs
   port-free <port>                        exit 0 when nothing on this machine listens on the TCP port, else 1
   routemap check <plugin-map> <project-map|->              validate the routing map in use; prints map: <path>, ok
   routemap get <plugin-map> <project-map|-> <kind> <low|high>  prints "<tier> <effort>[ pinned]"
@@ -40,6 +41,7 @@ Subcommands:
   usage  <run.json> [open|close|park]     the run's tokens by billing class, per agent and model (cmd_usage)
   lessonsindex <lessons.md> [check|write]  the lessons file's index of scopes: exit 1 when out of step, or rewrite it
 """
+import functools
 import json
 import os
 import re
@@ -386,6 +388,40 @@ def glob_match(rel, globs):
     return False
 
 
+# --- tests from before a task --------------------------------------------------------------------
+# A test that was there when a task began says what the code must keep doing, so a wildcard does not
+# hand it to the task: the plan names its full path in `owns:`. A test the task adds is its own.
+# A document or data file counts only inside a folder of tests.
+TEST_FILE = re.compile(
+    r"(^|/)([Tt]ests?|__tests__)/|(^|/)spec/.*\.rb$"
+    r"|(^|/)(?![^/]*\.(mdx?|rst|txt|ya?ml|json|toml)$)(test_[^/]*|conftest\.py|([^/]*[._-])?(tests?|specs?)\.[^/]+"
+    r"|[^/]*[A-Za-z0-9](Tests?|Specs?)\.(java|kts?|scala|groovy|cs|fs|vb|swift|php|cpp|cc|mm?|[jt]sx?))$")
+
+
+@functools.lru_cache(maxsize=None)
+def commit_files(repo, base):
+    """Every file of a commit, by the name it is compared under; None when git cannot say."""
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", base],
+                             capture_output=True, timeout=8)
+    except Exception:
+        return None
+    if out.returncode != 0:
+        return None
+    names = out.stdout.decode("utf-8", "replace").split("\0")
+    return {fold(n.lower() if WIN else n): n for n in names if n}
+
+
+def older_test(rel, globs, repo, base):
+    """Whether a path these globs cover is a test of the base commit that none of them names in full.
+    None when git cannot say."""
+    if not re.search("test|spec", rel, re.I) or glob_match(rel, [g for g in globs if not re.search("[*?]", g)]):
+        return False
+    files = commit_files(repo, base)
+    return None if files is None else TEST_FILE.search(files.get(fold(rel), "")) is not None
+
+
 # --- hook payloads ------------------------------------------------------------------------------
 # Each harness tells a hook about a tool call in its own shape. One reader turns them all into Claude
 # Code's, which the hooks are written for; Codex already sends that shape. A harness's docs may not say
@@ -506,7 +542,15 @@ def guard_path(payload, raw):
             rel = path[len(wt) + 1:] if fold(path) != fold(wt) else ""
             owns = t.get("owns") or []
             implicit = [".idleflow-run/result.md"] + list(omap.get("shared") or [])
-            if glob_match(rel, list(owns) + implicit):
+            if glob_match(rel, implicit):
+                return
+            if glob_match(rel, owns):
+                if older_test(rel, owns, wt, task_base(mp, tid)):
+                    refuse(payload,
+                        "[idleflow] BLOCKED: %s is a test from before task %s, which owns it only through a wildcard.\n"
+                        "Put new tests in a file the task creates. If what this test checks must change, stop and report it "
+                        "under 'blocked_on': the orchestrator adds its full path to the task's globs when the task's "
+                        "acceptance calls for it. Do not work around this.\n" % (rel, tid))
                 return
             refuse(payload,
                 "[idleflow] BLOCKED: %s is not owned by task %s.\n"
@@ -527,6 +571,15 @@ def guard_path(payload, raw):
                 "Implementers edit only inside their worktree; the orchestrator edits only "
                 ".idleflow/runs/**, .idleflow/lessons.md and suggestions.md, docs/**, root *.md and .gitignore during the build.\n" % rel
             )
+
+
+def task_base(mp, tid):
+    """The commit a task started from, as run.json beside the ownership map records it; "" when it does not."""
+    try:
+        run = load(os.path.join(os.path.dirname(mp), "run.json"))
+        return (run["tasks"].get(tid) or {}).get("base_sha") or run.get("base_sha") or ""
+    except Exception:
+        return ""
 
 
 def building(run_dir):
@@ -577,26 +630,35 @@ def cmd_entries(path, key):
         print("%s\t%s" % (name, text.replace("\t", " ").replace("\n", " ")))
 
 
-def cmd_unowned(path, tid):
+def cmd_unowned(path, tid, repo=None, base=None):
     # The reviewers' ownership check, with the guard's matcher, so the two can never disagree.
     omap = load(path)
     task = (omap.get("tasks") or {}).get(tid)
     if task is None:
         sys.stderr.write("idleflow.py: task %s is not in %s\n" % (tid, path))
         sys.exit(1)
-    allowed = list(task.get("owns") or []) + [".idleflow-run/**"] + list(omap.get("shared") or [])
+    print_outside(list(task.get("owns") or []), [".idleflow-run/**"] + list(omap.get("shared") or []), repo, base)
+
+
+def cmd_outside(globs, repo=None, base=None, shared="[]"):
+    # The plan check's matcher is the guard's, so a plan that passes is one the guard lets build.
+    print_outside(json.loads(globs), json.loads(shared), repo, base)
+
+
+def print_outside(owns, shared, repo, base):
+    """Print the paths on stdin that neither list of globs covers and, given a repo and the commit a task
+    starts from, the tests of that commit `owns` covers only through a wildcard."""
     # paths come NUL-separated (`git diff -z --name-only`), so none is quoted. git separates folders
     # with `/` on every OS; a `\` is part of a name and is kept, or `src\x.py` would pass as `src/x.py`.
     for rel in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0"):
-        if rel and not glob_match(rel.lower() if WIN else rel, allowed):
-            print(rel)
-
-
-def cmd_outside(globs):
-    # The plan check's matcher is the guard's, so a plan that passes is one the guard lets build.
-    allowed = json.loads(globs)
-    for rel in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0"):
-        if rel and not glob_match(rel.lower() if WIN else rel, allowed):
+        name = rel.lower() if WIN else rel
+        if not rel or glob_match(name, shared):
+            continue
+        outside = not glob_match(name, owns) or (repo is not None and older_test(name, owns, repo, base))
+        if outside is None:
+            sys.stderr.write("idleflow.py: git could not list the files of %s\n" % base)
+            sys.exit(1)
+        if outside:
             print(rel)
 
 
