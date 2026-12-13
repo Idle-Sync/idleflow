@@ -26,6 +26,7 @@ Write to `review/<task-id>-conform.md`, reply with only `conform <task-id>: appr
 5. **Conventions.** The diff follows `context.md` §5 (error style, naming, config location, how this repo does the thing). Cite the convention and the violating line → `convention`.
    - Instructions the diff adds or changes that a development agent loads or follows (idleflow's own agents, commands, skills and procedures, and the repo's instructions for coding agents: the agents, commands and skills under `.claude/`, every `CLAUDE.md` and `AGENTS.md`, and the rules files of other coding tools) state the general class of what to do or look for and give no concrete example as guidance; a format sample that defines an output's exact shape is a contract and stays. A reference knowledge base those instructions point to for worked material (a skill's `reference/` folder, `docs/research/`) may hold varied, sourced examples. A guiding example anywhere else in those instructions → `convention`, whose `fix:` states the rule the example stands for.
    - Text the diff adds to those instructions that restates what a file the same reader loads already says → `convention`, whose `fix:` names that file and line to extend or point to. These files are in scope even when the repo's product is itself a set of agent instructions.
+   - The set lines under "Structure" in `.idleflow/conventions.md`, and the rules written with them, decide where a file the diff adds goes and what it may import, after the framework's own folders. A file elsewhere, an import those rules forbid, or code in `shared_dir` that serves one feature → `structure`. Where the plan's `new_files:` or the task's globs leave no other place, the finding is for the plan: say so in `fix:`, and it does not decide the verdict.
    - A prompt the product's own code sends to a model is product code, judged by its task's acceptance criteria and never by this rule: its examples, few-shot included, are not findings.
    - Under `release: unreleased` in conventions, code whose only purpose is to keep something old working beside its replacement → `scope_creep`, except for stored data other programs read back and the migration `kept_data: yes` asks for.
 6. **Readability.** `.idleflow/conventions.md` "Code style" and the readability `mode`. Look for:
@@ -49,14 +50,14 @@ remedy: none | report | message | edit | rebuild
 inputs_missing: <none | list>
 size: <actual> / <estimate>
 findings:
-### F<n>. <title>   kind: scope_creep | ownership | new_file | untested_criterion | convention | readability | meta_commentary | commit_format | dependency | report_mismatch | uncommitted
+### F<n>. <title>   kind: scope_creep | ownership | new_file | untested_criterion | convention | structure | readability | meta_commentary | commit_format | dependency | report_mismatch | uncommitted
 where: <file:line, commit sha, or criterion id>
 what: <concretely>
 fix: <smallest change; for a finding in a commit message only (`meta_commentary` or `commit_format`): `reword commit <sha> to: "<the full replacement message, stating what changed and why; add the Co-Authored-By trailer only when co_author_claude is yes>"`>
 checkable: <yes — the deterministic check that would have caught this | no>
 ```
 
-`reject` iff any `ownership`, `untested_criterion`, `dependency`, `report_mismatch` or `uncommitted` finding; any `meta_commentary` or `commit_format` finding; more than two `scope_creep`; or three or more `readability` findings. `convention` findings alone do not block unless the plan or the lessons file calls that convention out explicitly.
+`reject` iff any `ownership`, `untested_criterion`, `dependency`, `report_mismatch` or `uncommitted` finding; any `meta_commentary` or `commit_format` finding; any `structure` finding the task could have avoided; more than two `scope_creep`; or three or more `readability` findings. `convention` findings alone do not block unless the plan or the lessons file calls that convention out explicitly.
 
 `remedy:` is the lightest step that resolves every finding that makes the verdict `reject`: `report` when only the task report is wrong and the diff is right (a `report_mismatch`); `message` when only commit messages are wrong (`meta_commentary` or `commit_format` in a message, each `fix:` giving the commit and its full replacement message; those are reworded whatever the remedy, so with other rejecting findings `remedy:` names the step those others need); `edit` when the code needs a small change in files the task already owns that keeps its approach; `rebuild` when a criterion is missing, the approach is wrong, or the change is not small; `none` with `approve`. Findings that do not decide the verdict still go in the file.
 

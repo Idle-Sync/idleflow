@@ -18,6 +18,7 @@ At most 15 tool calls. Check presence; never read files in full.
 - **Containers.** `Dockerfile`, `compose.yaml` / `docker-compose.yml`, devcontainer. On this machine: `docker --version`, `docker compose version`.
 - **Quality tooling.** Formatter and linter config per language (expected tools in the table below), type checking, `pre-commit`, `.editorconfig`.
 - **Tests and CI.** Test runner config, `.github/workflows/`, a `justfile` / `Makefile` / `package.json` scripts naming the common commands.
+- **Boundaries.** When "Structure" in conventions sets `grouping: feature` or `topology: monorepo` and nothing checks which folder may import which: the gap `boundary-lint`, with the tools that check it in each language used. When parts of one repository share a package, or the description says they will, and no workspace tool links them: the gap `workspace`, with the language's own tools for it.
 - **Tools on this machine.** `uv`, `poetry`, `pnpm`, `bun`, `docker`, `just`, `pre-commit`, `ctags`: `command -v` each.
 - **Languages** by file count (`git ls-files` + extensions), top three.
 - **Code size.** `code_lines >= LARGE_REPO_LOC` means a large codebase: add the candidate `code-map` (below).
