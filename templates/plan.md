@@ -57,7 +57,7 @@ invariants: none              # track: system only: none or [INV-<n>, ...], the 
 budgets: none                 # track: system only: none or [BUD-<n>, ...], the budgets this task's change could move (headings in the system budgets.md)
 estimate_lines: <N>           # hand-written code lines, added+deleted
 estimate_minutes: <N>         # from the time log's rows for similar tasks; say so in notes when there are none
-owns:                         # globs; no overlap with other tasks in the same group
+owns:                         # globs; no overlap with other tasks in the same group; an existing test by its full path
   - src/path/**
   - tests/path/**
 new_files: none               # or one line per file the task creates, tests and docs included:
