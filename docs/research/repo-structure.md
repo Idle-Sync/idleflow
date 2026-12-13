@@ -96,7 +96,7 @@ Each dimension gives 0 to 10 on a straight line between two ends. The weighted m
 | Dimension | Weight | Full marks → zero | Evidence that the signal matters | Evidence for these numbers |
 |---|---|---|---|---|
 | Cycles | 7.5 | 0% → 50% of files in cyclic modules | Independent; small effect at package level | None for the scale. A vendor sets 0% as the limit |
-| Coupling | 10 | 20% → 50% of files reached up to 100 files, falling to 10% → 40% at 1,000 | Independent, 41 projects | That larger projects score lower: measured. The ends: none |
+| Coupling | 10 | 20% → 50% of files reached up to 100 files, falling to 10% → 40% at 1,000 | Independent, 41 projects | That the share falls as projects grow: measured. The ends: none |
 | Boundaries | 7.5 | 0% → 5% of imports | Opinion and one company's account | None |
 | Locality | 10 | 80% → 20% of commits in one module | Independent, 6 projects, direct | None |
 | File size | 5 | 0% → 50% of lines in files over 500 | Independent that size matters; evidence against a threshold | None. Lint defaults differ |

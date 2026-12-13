@@ -458,8 +458,8 @@ def score_cycles(graph, module):
 
 
 def coupling_ends(files):
-    """The shares that score 10 and 0. A file of a small repo reaches more of it by nature, so up to 100
-    files they are 20% and 50%; they fall evenly, on a log scale, to 10% and 40% at 1,000."""
+    """The shares that score 10 and 0. The share falls as projects grow, so the ends do too: 20% and 50%
+    up to 100 files, then evenly, on a log scale, to 10% and 40% at 1,000."""
     good = 0.10 * (4 - math.log10(min(1000, max(100, files))))
     return good, good + 0.30
 
