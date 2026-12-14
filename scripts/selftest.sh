@@ -2960,13 +2960,24 @@ check "a repo set up with the layout never reads, moves or commits the project's
 check "layout keep leaves the files in the old places to the project" '[ -z "$(cd "$ln" && bash "$RUN" layout)" ] && has -x "layout: new" "$ln/.idleflow/conventions.md" && [ "$(cd "$ln" && bash "$RUN" path --relative progress)" = idleflow-docs/progress.md ]'
 # a refused commit puts back every file, tracked, kept out of git or holding uncommitted work, and stops no command
 lh="$(mktemp -d)"
-( cd "$lh" && git init -q && mkdir -p .idleflow docs/sessions && echo own > .idleflow/purpose && printf 'docs: yes\nignore_in: gitignore\nprogress_file: progress.md\n' > .idleflow/conventions.md && echo '/docs/' > .gitignore && echo n > docs/sessions/s_1.md \
-  && echo '# P' > prd.md && printf 'The [PRD](prd.md).\n' > progress.md && printf '[p](prd.md)\n' > README.md && git add -A && commit -m old && echo wip >> README.md && mkdir -p .git/hooks && printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit ) >/dev/null 2>&1
+( cd "$lh" && git init -q && mkdir -p .idleflow docs/sessions && echo own > .idleflow/purpose && printf 'docs: yes\nignore_in: gitignore\nprogress_file: progress.md\n' > .idleflow/conventions.md && echo '/docs/' > .gitignore && echo n > docs/sessions/s_1.md && echo n > docs/sessions/s_2.md && git add -f docs/sessions/s_2.md \
+  && echo '# P' > prd.md && printf 'The [PRD](prd.md).\n' > progress.md && printf '[p](prd.md)\n' > README.md && git add -A && commit -m old && echo wip >> README.md && mkdir -p .git/hooks && printf '#!/bin/sh\necho fixed >> idleflow-docs/prd.md; git add idleflow-docs/prd.md; exit 1\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit ) >/dev/null 2>&1
 lhs() { ( cd "$lh" && git status --porcelain --ignored && git ls-files -s && find . -path ./.git -prune -o -type f -exec cksum {} + | sort ); }
 lhb="$(lhs)"; lhm="$(cd "$lh" && bash "$RUN" migrate 2>&1)"; lhr=$?; lha="$(lhs)"
 (cd "$lh" && bash "$RUN" layout move >/dev/null 2>&1); lhr2=$?; lha2="$(lhs)"
+git -C "$lh" rev-parse HEAD > "$lh/.git/REVERT_HEAD"; lhq="$(cd "$lh" && bash "$RUN" layout move 2>&1)"; rm -f "$lh/.git/REVERT_HEAD"
+mkdir "$lh/.git/sequencer"; lhq="$lhq/$(cd "$lh" && bash "$RUN" layout move 2>&1)"; rmdir "$lh/.git/sequencer"
+git -C "$lh" checkout -q --detach; lhq="$lhq/$(cd "$lh" && bash "$RUN" layout move 2>&1)"; git -C "$lh" checkout -q -
+check "a layout move run by hand changes nothing during a revert, between two picks or with no branch checked out" '[ "$lhq" = "layout: a merge or rebase is in progress; nothing was moved/layout: a merge or rebase is in progress; nothing was moved/layout: no branch is checked out; nothing was moved" ] && [ "$lhb" = "$(lhs)" ]'
+printf '#!/bin/sh\nrm README.md; mkdir README.md; exit 1\n' > "$lh/.git/hooks/pre-commit"; cp "$lh/README.md" "$lh/.git/readme.keep"
+lhn="$(cd "$lh" && bash "$RUN" migrate 2>&1)"; lhr3=$?; rm -f "$lh/README.md"/*; rmdir "$lh/README.md"; cp "$lh/.git/readme.keep" "$lh/README.md"
+check "a move that cannot be put back whole says so, names the copies and stops the command" '[ "$lhr3" = 2 ] && echo "$lhn" | has "not every file could be put back; .* holds the files as they were$" && ! echo "$lhn" | has "tries the move again"'
 rm -f "$lh/.git/hooks/pre-commit"; (cd "$lh" && bash "$RUN" migrate) >/dev/null 2>&1
 check "a layout move whose commit is refused puts every file back, stops no command, and is made at a later one" '[ "$lhr" = 0 ] && echo "$lhm" | has "every file is back where it was$" && echo "$lhm" | has "^migrate: .* tries the move again$" && [ "$lhb" = "$lha" ] && [ "$lhr2" = 1 ] && [ "$lhb" = "$lha2" ] && [ -f "$lh/idleflow-docs/prd.md" ] && [ -f "$lh/idleflow-docs/sessions/s_1.md" ]'
+# ignore rules kept in this clone alone, then asked for in .gitignore: the move makes that file and commits it
+li="$(mktemp -d)"
+( cd "$li" && git init -q && mkdir -p .idleflow docs/research && echo own > .idleflow/purpose && printf 'docs: yes\nignore_in: gitignore\n' > .idleflow/conventions.md && echo '/docs/' >> .git/info/exclude && echo r > docs/research/a.md && echo '# P' > prd.md && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
+check "a move that has to make .gitignore commits it" '[ -f "$li/idleflow-docs/prd.md" ] && [ -z "$(git -C "$li" status --porcelain)" ] && git -C "$li" show HEAD:.gitignore | has -x "/idleflow-docs/research/"'
 # the move never writes through a link a repo holds
 ls="$(mktemp -d)"; lso="$(mktemp -d)"; echo keep > "$lso/target"
 ( cd "$ls" && git init -q && mkdir -p .idleflow && echo own > .idleflow/purpose && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf '[p](prd.md)\n' > README.md && ln -s "$lso/target" README.md.layout.tmp && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
@@ -3257,6 +3268,10 @@ check "the slim on a yes leaves a conventions file with uncommitted changes as i
 cp "$tr0/before.md" "$tc"; (cd "$tr0" && commit -q -m "old conventions, crlf" -- .idleflow/conventions.md && git config core.autocrlf true)
 tmw="$(cd "$tr0" && bash "$RUN" trim conventions --commit 2>&1)"; git -C "$tr0" config core.autocrlf false
 check "the slim says one line under core.autocrlf, with none of git's line-ending warnings" '[ "$(echo "$tmw" | wc -l | tr -d " ")" = 1 ] && echo "$tmw" | has "^conventions: slimmed .*; committed "'
+sc="$(mktemp -d)"
+( cd "$sc" && git init -q && echo r > README.md && git add -A && commit -m base && mkdir .idleflow && printf 'mode: repo\r\ndocs: no\n' > .idleflow/conventions.md && git config core.autocrlf input && git config core.safecrlf true ) >/dev/null 2>&1
+scr="$(cd "$sc" && bash "$RUN" snapshot 2>&1; true)"
+check "a core.safecrlf of true, the human's own, still refuses what it refuses" 'echo "$scr" | has "CRLF would be replaced by LF" && [ -z "$(git -C "$sc" ls-files .idleflow/conventions.md)" ]'
 # never during a run, a merge or a cherry-pick; a refused commit puts the file back
 cp "$tr0/before.md" "$tc"; (cd "$tr0" && commit -q -m "old conventions again" -- .idleflow/conventions.md)
 mkdir -p "$tr0/.idleflow/runs/active"; (cd "$tr0" && bash "$RUN" trim conventions --commit >/dev/null 2>&1); tma=$?; rmdir "$tr0/.idleflow/runs/active"
@@ -3572,7 +3587,10 @@ amk; ( cd "$am" && git rev-parse HEAD > .git/MERGE_HEAD ); check "the move waits
 amk; git -C "$am" checkout -q --detach; check "the move makes no commit while no branch is checked out" 'ams'
 amk; ( cd "$am" && git config core.autocrlf false && awk '{ printf "%s\r\n", $0 }' "$HERE/../templates/AGENTS.md" > CLAUDE.md && printf '# Ours\r\n' > AGENTS.md && git add -A && commit -m crlf ) >/dev/null 2>&1
 amd="$(cd "$am" && bash "$RUN" doctor 2>/dev/null; true)"; (cd "$am" && bash "$RUN" agents-md move) >/dev/null 2>&1
-check "the move keeps the line endings of CRLF files" '[ "$(git -C "$am" ls-files --eol CLAUDE.md AGENTS.md | grep -c "i/crlf ")" = 2 ] && has -F "@AGENTS.md" "$am/CLAUDE.md"'
+ame="$(git -C "$am" ls-files --eol CLAUDE.md AGENTS.md | cut -d' ' -f1 | tr "\n" " ")"
+# CLAUDE.md alone with CRLF, and text after the block with no newline at its end
+amk; ( cd "$am" && { awk '{ printf "%s\r\n", $0 }' "$HERE/../templates/AGENTS.md"; printf 'mine\r\nafter'; } > CLAUDE.md && printf '# Ours\n' > AGENTS.md && git add -A && commit -m mixed && bash "$RUN" agents-md move ) >/dev/null 2>&1
+check "the move keeps each file's line endings, CRLF or LF" '[ "$ame" = "i/crlf i/crlf " ] && [ "$(git -C "$am" ls-files --eol AGENTS.md CLAUDE.md | cut -d" " -f1 | tr "\n" " ")" = "i/lf i/crlf " ] && has -F "@AGENTS.md" "$am/CLAUDE.md"'
 git -C "$am" config --unset core.autocrlf
 check "the offer says Claude Code would also read what AGENTS.md already says, only where it says something" 'echo "$amd" | has "^suggest agents-md: .*Claude Code would also read what AGENTS.md already says | fix: " && amk && { (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | grep "^suggest agents-md: " | has "coding tools too | fix: "'
 amk; mkdir -p "$am/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$am/.git/hooks/pre-commit"; chmod +x "$am/.git/hooks/pre-commit"

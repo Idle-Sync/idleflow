@@ -278,12 +278,17 @@ RUNS="$IDLE/runs"
 DECIDED_TAG="[AUTOMATED DECISIONS TAKEN BY AGENT]"
 ACTIVE="$RUNS/active"
 SUFFIX="${WORKTREE_SUFFIX:-__wt}"
-# Without core.safecrlf=false, git warns about the line endings of each text file idleflow wrote where
-# core.autocrlf is on (Git for Windows' default), which only hides what the human should read.
-G=(git -C "$REPO" -c core.safecrlf=false)
+G=(git -C "$REPO")
 
 IDENTITY=()
-if ! git config user.email >/dev/null 2>&1; then IDENTITY=(-c user.name=idleflow -c user.email=idleflow@local); fi
+_git_set=$'\n'"$(git config --get-regexp '^(user\.email|core\.safecrlf)$' 2>/dev/null || true)"
+case "$_git_set" in *$'\n'user.email*) ;; *) IDENTITY=(-c user.name=idleflow -c user.email=idleflow@local);; esac
+# Where core.autocrlf is on (Git for Windows' default), git warns about the line endings of each text
+# file idleflow wrote, which only hides what the human should read. A core.safecrlf of true, which makes
+# git refuse such a file, is the human's own choice and stays.
+_crlf=" unset"
+case "$_git_set" in *$'\n'core.safecrlf*) _crlf="${_git_set##*$'\n'core.safecrlf}"; _crlf="${_crlf%%$'\n'*}";; esac
+case "${_crlf,,}" in ""|" true"|" yes"|" on"|" 1") ;; *) G+=(-c core.safecrlf=false);; esac
 gcommit() { "${G[@]}" ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q "$@"; }
 
 # Paths handed to agents or written to JSON are native (D:/x on Windows, unchanged elsewhere).
@@ -578,15 +583,17 @@ agents_md_hidden() {
   local f
   agents_md_off || return 0
   for f in AGENTS.md .claude/AGENTS.md; do
-    [ ! -f "$REPO/$f" ] || tr -d '\r' < "$REPO/CLAUDE.local.md" | grep -E "(^|[[:space:]])@(\./)?${f//./\\.}([[:space:].,;:)]|\$)" >/dev/null || echo "$f"
+    [ ! -f "$REPO/$f" ] || md_imports CLAUDE.local.md "$f" || echo "$f"
   done
 }
+md_imports() { tr -d '\r' < "$REPO/$1" | grep -E "(^|[[:space:]])@(\./)?${2//./\\.}([[:space:].,;:)]|\$)" >/dev/null; } # md_imports <file> <path it may import>
 has_rules_block() { [ -f "$REPO/$1" ] && awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { f = 1 } END { exit !f }' "$REPO/$1"; }
 # Why a commit made now would be refused, land inside an operation in progress or be on no branch;
 # nothing when it would not.
 git_busy() {
   local gd; gd="$("${G[@]}" rev-parse --absolute-git-dir)"
-  if [ -f "$gd/MERGE_HEAD" ] || [ -f "$gd/CHERRY_PICK_HEAD" ] || [ -f "$gd/REVERT_HEAD" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then echo "a merge or rebase is in progress"
+  # sequencer: a cherry-pick or revert of several commits, also between two of them
+  if [ -f "$gd/MERGE_HEAD" ] || [ -f "$gd/CHERRY_PICK_HEAD" ] || [ -f "$gd/REVERT_HEAD" ] || [ -d "$gd/sequencer" ] || [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then echo "a merge or rebase is in progress"
   elif ! "${G[@]}" symbolic-ref -q HEAD >/dev/null; then echo "no branch is checked out"; fi
 }
 # Why `agents-md move` cannot move the block out of CLAUDE.md now; nothing when it can. Both files must be
@@ -4820,7 +4827,7 @@ Task: $tid"
         if [ -n "$("${G[@]}" worktree list --porcelain | sed -n 's|^branch refs/heads/idleflow/||p')" ]; then
           echo "layout: idleflow worktrees exist; move the files once their run has merged and removed them" >&2; exit 1
         fi
-        [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "layout: a merge is in progress; finish or abort it first" >&2; exit 1; }
+        busy="$(git_busy)"; [ -z "$busy" ] || { echo "layout: $busy; nothing was moved" >&2; exit 1; }
         while read -r old new; do
           [ -n "$old" ] || continue
           [ ! -e "$REPO/$new" ] || { echo "layout: both $old and $new exist; keep one by hand, then run this again" >&2; exit 1; }
@@ -4842,27 +4849,35 @@ Task: $tid"
             case "$old" in docs/*) case " $kept_out " in *" $new "*) ;; *) kept_out="$kept_out $new";; esac;; esac
           done <<< "$LAYOUT_MOVES"
         fi
-        # a step that fails, such as a commit a hook refuses, puts everything back: each file is copied
-        # before it is written (one that was not there goes), then the moved ones return
-        undo="$(mktemp -d)"; undo_of=()
-        undo_copy() { undo_of+=("$1"); [ ! -f "$1" ] || cp "$1" "$undo/${#undo_of[@]}"; }
+        # whatever stops the move before its commit is made (a commit a hook refuses, a step that fails)
+        # puts everything back, by the trap: git's index and every file the move takes or may write are
+        # copied first, so what a hook changed goes back too. Exit 2: not everything could be put back.
+        undo="$(mktemp -d)"; undo_of=(); undo_why="a step failed"
+        undo_copy() { if [ ! -L "$1" ]; then undo_of+=("$1"); [ ! -f "$1" ] || cp -p "$1" "$undo/${#undo_of[@]}"; fi; }
         undo_drop() { rm -f "$undo"/*; rmdir "$undo"; }
-        layout_undo() { # layout_undo <what failed>
-          local i old new bad=""
-          for i in "${!undo_of[@]}"; do
-            if [ -f "$undo/$((i + 1))" ]; then cat "$undo/$((i + 1))" > "${undo_of[$i]}" || bad=1; else rm -f "${undo_of[$i]}"; fi
-          done
+        layout_undo() {
+          local i=0 f old new bad=""
           while read -r old new; do
-            [ -e "$REPO/$new" ] || continue
+            if [ ! -e "$REPO/$new" ] || [ -e "$REPO/$old" ]; then continue; fi
             mkdir -p "$(dirname "$REPO/$old")"
-            if [ -n "$("${G[@]}" ls-files -- "$new")" ]; then "${G[@]}" mv -- "$new" "$old" || bad=1
-            else mv "$REPO/$new" "$REPO/$old" || bad=1; fi
+            mv "$REPO/$new" "$REPO/$old" || bad=1
             rmdir "$(dirname "$REPO/$new")" 2>/dev/null || true
           done <<< "$pend"
-          if [ -n "$bad" ]; then echo "layout: $1, and not every file could be put back; git status shows what is left, and $(native_path "$undo") holds the files as they were" >&2
-          else undo_drop; echo "layout: $1, so every file is back where it was" >&2; fi
-          exit 1
+          for f in ${undo_of[@]+"${undo_of[@]}"}; do
+            i=$((i + 1))
+            if [ ! -f "$undo/$i" ]; then rm -f "$f"
+            elif ! cp -pf "$undo/$i" "$f" || ! cmp -s "$undo/$i" "$f"; then bad=1; fi
+          done
+          if [ -n "$bad" ]; then echo "layout: $undo_why, and not every file could be put back; git status shows what is left, and $(native_path "$undo") holds the files as they were" >&2; exit 2; fi
+          undo_drop; echo "layout: $undo_why, so every file is back where it was" >&2; exit 1
         }
+        while IFS= read -r -d '' f; do undo_copy "$f"; done < <(
+          printf '%s\0' "$("${G[@]}" rev-parse --absolute-git-dir)/index" "$(ignore_file)" "$CONVENTIONS"
+          for f in README.md AGENTS.md CLAUDE.md "$DOCS_DIR"/*.md; do [ ! -f "$REPO/$f" ] || printf '%s\0' "$REPO/$f"; done
+          while read -r old new; do find "$REPO/$old" -type f -print0; done <<< "$pend")
+        trap layout_undo EXIT
+        # an ignore file the human has not committed is never committed for them
+        own_ignore=""; [ ! -f "$REPO/.gitignore" ] || is_tracked .gitignore || own_ignore=1
         paths=()
         while read -r old new; do
           [ -n "$old" ] || continue
@@ -4872,17 +4887,16 @@ Task: $tid"
           echo "layout: $old -> $new"
         done <<< "$pend"
         rmdir "$REPO/docs" 2>/dev/null || true
-        [ -z "$kept_out" ] || undo_copy "$(ignore_file)"
         for n in $kept_out; do
           case "$n" in *.md) add_ignore "$(ignore_file)" "/$n" >/dev/null;; *) add_ignore "$(ignore_file)" "/$n/" >/dev/null;; esac
           echo "layout: $n stays out of git, as its old place was"
         done
         if [ -n "$kept_out" ] && [ "$(ignore_file)" = "$REPO/.gitignore" ]; then
-          if is_dirty .gitignore; then echo "layout: .gitignore had uncommitted changes, so its new lines are left for you to commit with them"; else paths+=(.gitignore); fi
+          if [ -n "$own_ignore" ] || is_dirty .gitignore; then echo "layout: .gitignore had uncommitted changes, so its new lines are left for you to commit with them"
+          else "${G[@]}" add -- .gitignore; paths+=(.gitignore); fi
         fi
         # the conventions lines that named an old place as the template's default now name the new one
         if [ -f "$CONVENTIONS" ]; then
-          undo_copy "$CONVENTIONS"
           while read -r name key new old; do
             [ "$key" != - ] || continue
             [ "$(conventions_value "$key")" = "$old" ] && set_conventions_value "$key" "$new"
@@ -4897,7 +4911,7 @@ Task: $tid"
         fi
         # relative links follow the move: in the moved Markdown (read from where it was) and in the
         # docs and top-level Markdown that point at a moved file
-        map="$(mktemp)"; printf '%s\n' "$pend" > "$map"
+        map="$undo/map"; printf '%s\n' "$pend" > "$map"
         rewrite=()
         while read -r old new; do
           [ -n "$old" ] || continue
@@ -4951,17 +4965,17 @@ Task: $tid"
               }
               if (!rep) print out line }
             END { exit hit ? 0 : 3 }' "$@"; }
-        ltmp="$(mktemp)"
+        ltmp="$undo/links"
         for r in ${rewrite[@]+"${rewrite[@]}"}; do
           f="${r%%	*}"; from="${r#*	}"
           if MAP="$map" FROM="$from" HERE_DIR="$(dirname "$f")" LINKS=rewrite SHOW="" layout_links "$REPO/$f" > "$ltmp"; then
-            undo_copy "$REPO/$f"; cat "$ltmp" > "$REPO/$f"
+            cat "$ltmp" > "$REPO/$f"
             if is_dirty "$f"; then echo "layout: $f had uncommitted changes, so its rewritten links are left for you to commit with them"
             elif "${G[@]}" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || printf '%s\n' "${paths[@]+"${paths[@]}"}" | grep -xF -- "$f" >/dev/null; then paths+=("$f"); fi
             echo "layout: rewrote links in $f"
           else
             arc=$?
-            [ "$arc" = 3 ] || { rm -f "$map" "$ltmp"; layout_undo "the links in $f could not be rewritten (awk exit $arc)"; }
+            [ "$arc" = 3 ] || { undo_why="the links in $f could not be rewritten (awk exit $arc)"; exit 1; }
           fi
         done
         # the Markdown it does not rewrite (the team's own docs) is never edited: a link there to a moved
@@ -4974,12 +4988,11 @@ Task: $tid"
           case "$f" in */*) fd="${f%/*}";; *) fd=.;; esac
           MAP="$map" FROM="$fd" HERE_DIR="$fd" LINKS=report SHOW="layout: $f" layout_links "$REPO/$f" || true
         done < <("${G[@]}" grep -l -z -F --untracked -e '](' -- '*.md' 2>/dev/null || true)
-        rm -f "$map" "$ltmp"
         if [ "${#paths[@]}" -gt 0 ]; then
           uniq_paths=(); while IFS= read -r f; do uniq_paths+=("$f"); done < <(printf '%s\n' "${paths[@]}" | awk '!seen[$0]++')
-          gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || layout_undo "the commit of the move was refused"
+          gcommit -m "chore: move idleflow's docs to $DOCS_DIR/ and its records to .idleflow/" -- "${uniq_paths[@]}" || { undo_why="the commit of the move was refused"; exit 1; }
         fi
-        undo_drop
+        trap - EXIT; undo_drop
         ;;
       *) echo "layout: move, keep, or nothing to list" >&2; exit 1;;
     esac
@@ -4988,7 +5001,7 @@ Task: $tid"
     # the one move of a repo set up before idleflow-docs/: its files keep working where they are while a
     # run's worktrees exist or two copies of one need the human, and move at a later start
     migrate_layout() {
-      local due old new ln ask=""
+      local due old new ln ask="" rc=0
       if purpose_local; then return 0; fi
       due="$(layout_pending due)"; [ -n "$due" ] || return 0
       # a team's repo is asked first (procedures/repo-setup.md R2 step 6); one with no purpose yet counts
@@ -5018,9 +5031,9 @@ Task: $tid"
         echo "migrate: idleflow's docs move to $DOCS_DIR/ once this branch is known to have every commit pushed to it"; return 0
       fi
       if ln="$(layout_linked "$due")"; then echo "migrate: $ln is a symbolic link, so idleflow's docs stay where they are"; return 0; fi
-      bash "$0" layout move due && return 0
-      # put back, the files keep working where they are, so the command goes on
-      [ "$(layout_pending due)" = "$due" ] || return 1
+      bash "$0" layout move due || rc=$?
+      # exit 1: all is as it was, and the files keep working where they are, so the command goes on
+      [ "$rc" = 1 ] || return "$rc"
       echo "migrate: idleflow's docs stay where they are; the next command tries the move again"
     }
     moves=()
@@ -5138,16 +5151,20 @@ Task: $tid"
     if [ "$(rules_block_file)" != CLAUDE.md ]; then echo "agents-md: CLAUDE.md has no block to move"; exit 0; fi
     why="$(agents_md_blocked)"; [ -z "$why" ] || { echo "agents-md: $why; nothing was moved" >&2; exit 1; }
     block="$(awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b { print } b && $0 == "<!-- idleflow end -->" { exit }' "$REPO/CLAUDE.md")"
-    left="$(awk '{ l = $0; sub(/\r$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
+    # each file keeps its own line endings; the dot that ends $left is taken off below, since bash on
+    # Windows drops a last CRLF whole from what a command prints
+    eol_of() { case "$(head -n 1 "$1"; echo .)" in *$'\r\n.') nl=$'\r\n';; *) nl=$'\n';; esac; }
+    eol_of "$REPO/CLAUDE.md"; [ -z "$(tail -c1 "$REPO/CLAUDE.md")" ] || printf '%s' "$nl" >> "$REPO/CLAUDE.md"
+    left="$(awk 'END { printf "." } { l = $0; sub(/\r$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
       l == "<!-- idleflow start -->" && !b { b = 1; if (!imp++) print "@AGENTS.md" substr($0, length(l) + 1); next } b == 1 { if (l == "<!-- idleflow end -->") b = 2; next } { print }' "$REPO/CLAUDE.md")"
-    # each file keeps its own line endings (the import above takes those of the line it replaces)
+    nl=$'\n'
     if [ -s "$REPO/AGENTS.md" ]; then
-      nl=$'\n'; case "$(head -n 1 "$REPO/AGENTS.md"; echo .)" in *$'\r\n.') nl=$'\r\n'; block="${block//$'\n'/$nl}"$'\r';; esac
+      eol_of "$REPO/AGENTS.md"
       sep="$nl"; [ -z "$(tail -c1 "$REPO/AGENTS.md")" ] || sep="$nl$nl"
       printf '%s' "$sep" >> "$REPO/AGENTS.md"
     fi
-    printf '%s\n' "$block" >> "$REPO/AGENTS.md"
-    printf '%s\n' "$left" > "$REPO/CLAUDE.md"
+    printf '%s' "${block//$'\n'/"$nl"}$nl" >> "$REPO/AGENTS.md"
+    printf '%s' "${left%.}" > "$REPO/CLAUDE.md"
     if ! { "${G[@]}" add -- AGENTS.md CLAUDE.md && gcommit -m "docs: keep the rules for coding agents in AGENTS.md" -- AGENTS.md CLAUDE.md >/dev/null; }; then
       # both were as committed, or AGENTS.md was not there, so they go back to that
       "${G[@]}" reset -q -- AGENTS.md CLAUDE.md 2>/dev/null || true
@@ -6705,7 +6722,7 @@ Task: $tid"
       cm_warn=1; check_line warn claude-md "AGENTS.md and CLAUDE.md both hold idleflow's block of rules, which can come to differ" "keep the one in AGENTS.md, with the line @AGENTS.md in CLAUDE.md"
     elif [ "$(rules_block_file)" = CLAUDE.md ] && [ -z "$(agents_md_blocked)" ] \
        && ! grep -qF -- "- declined: agents-md -> move " "$IDLE/suggestions.md" 2>/dev/null; then
-      own=""; [ ! -s "$REPO/AGENTS.md" ] || tr -d '\r' < "$REPO/CLAUDE.md" | grep -E '^@(\./)?AGENTS\.md$' >/dev/null || own="; CLAUDE.md would import it, so Claude Code would also read what AGENTS.md already says"
+      own=""; ! grep '[^[:space:]]' "$REPO/AGENTS.md" >/dev/null 2>&1 || md_imports CLAUDE.md AGENTS.md || own="; CLAUDE.md would import it, so Claude Code would also read what AGENTS.md already says"
       check_line suggest agents-md "idleflow's rules for this repo are in CLAUDE.md, which only Claude Code reads; AGENTS.md is read by other coding tools too$own" "idleflow-run.sh agents-md move"
     fi
     [ -z "$cm_found" ] || [ -n "$cm_warn" ] || check_line ok claude-md "every CLAUDE.md and AGENTS.md is short, plain and in the current shape"
