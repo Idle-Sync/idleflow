@@ -4853,10 +4853,13 @@ Task: $tid"
         # puts everything back, by the trap: git's index and every file the move takes or may write are
         # copied first, so what a hook changed goes back too. Exit 2: not everything could be put back.
         undo="$(mktemp -d)"; undo_of=(); undo_why="a step failed"
+        head_now() { "${G[@]}" rev-parse -q --verify HEAD || true; }; undo_head="$(head_now)"
         undo_copy() { if [ ! -L "$1" ]; then undo_of+=("$1"); [ ! -f "$1" ] || cp -p "$1" "$undo/${#undo_of[@]}"; fi; }
         undo_drop() { rm -f "$undo"/*; rmdir "$undo"; }
         layout_undo() {
           local i=0 f old new bad=""
+          # stopped once the commit was made (in a slow post-commit hook): the move is done
+          if [ "$(head_now)" != "$undo_head" ]; then undo_drop; exit 0; fi
           while read -r old new; do
             if [ ! -e "$REPO/$new" ] || [ -e "$REPO/$old" ]; then continue; fi
             mkdir -p "$(dirname "$REPO/$old")"
@@ -5151,12 +5154,12 @@ Task: $tid"
     if [ "$(rules_block_file)" != CLAUDE.md ]; then echo "agents-md: CLAUDE.md has no block to move"; exit 0; fi
     why="$(agents_md_blocked)"; [ -z "$why" ] || { echo "agents-md: $why; nothing was moved" >&2; exit 1; }
     block="$(awk '{ sub(/\r$/, "") } $0 == "<!-- idleflow start -->" { b = 1 } b { print } b && $0 == "<!-- idleflow end -->" { exit }' "$REPO/CLAUDE.md")"
-    # each file keeps its own line endings; the dot that ends $left is taken off below, since bash on
-    # Windows drops a last CRLF whole from what a command prints
+    # each file keeps its own line endings. On Windows awk drops the CR of every line it reads and bash a
+    # last CRLF from what a command prints, so $left holds \001 for CR and ends in a dot, both undone below
     eol_of() { case "$(head -n 1 "$1"; echo .)" in *$'\r\n.') nl=$'\r\n';; *) nl=$'\n';; esac; }
     eol_of "$REPO/CLAUDE.md"; [ -z "$(tail -c1 "$REPO/CLAUDE.md")" ] || printf '%s' "$nl" >> "$REPO/CLAUDE.md"
-    left="$(awk 'END { printf "." } { l = $0; sub(/\r$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
-      l == "<!-- idleflow start -->" && !b { b = 1; if (!imp++) print "@AGENTS.md" substr($0, length(l) + 1); next } b == 1 { if (l == "<!-- idleflow end -->") b = 2; next } { print }' "$REPO/CLAUDE.md")"
+    left="$(tr '\r' '\001' < "$REPO/CLAUDE.md" | awk 'END { printf "." } { l = $0; sub(/\001$/, "", l) } l ~ /^@(\.\/)?AGENTS\.md$/ { if (!imp++) print; next }
+      l == "<!-- idleflow start -->" && !b { b = 1; if (!imp++) print "@AGENTS.md" substr($0, length(l) + 1); next } b == 1 { if (l == "<!-- idleflow end -->") b = 2; next } { print }')"
     nl=$'\n'
     if [ -s "$REPO/AGENTS.md" ]; then
       eol_of "$REPO/AGENTS.md"
@@ -5164,7 +5167,7 @@ Task: $tid"
       printf '%s' "$sep" >> "$REPO/AGENTS.md"
     fi
     printf '%s' "${block//$'\n'/"$nl"}$nl" >> "$REPO/AGENTS.md"
-    printf '%s' "${left%.}" > "$REPO/CLAUDE.md"
+    printf '%s' "${left%.}" | tr '\001' '\r' > "$REPO/CLAUDE.md"
     if ! { "${G[@]}" add -- AGENTS.md CLAUDE.md && gcommit -m "docs: keep the rules for coding agents in AGENTS.md" -- AGENTS.md CLAUDE.md >/dev/null; }; then
       # both were as committed, or AGENTS.md was not there, so they go back to that
       "${G[@]}" reset -q -- AGENTS.md CLAUDE.md 2>/dev/null || true

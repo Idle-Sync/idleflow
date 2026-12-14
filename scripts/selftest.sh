@@ -2974,6 +2974,11 @@ lhn="$(cd "$lh" && bash "$RUN" migrate 2>&1)"; lhr3=$?; rm -f "$lh/README.md"/*;
 check "a move that cannot be put back whole says so, names the copies and stops the command" '[ "$lhr3" = 2 ] && echo "$lhn" | has "not every file could be put back; .* holds the files as they were$" && ! echo "$lhn" | has "tries the move again"'
 rm -f "$lh/.git/hooks/pre-commit"; (cd "$lh" && bash "$RUN" migrate) >/dev/null 2>&1
 check "a layout move whose commit is refused puts every file back, stops no command, and is made at a later one" '[ "$lhr" = 0 ] && echo "$lhm" | has "every file is back where it was$" && echo "$lhm" | has "^migrate: .* tries the move again$" && [ "$lhb" = "$lha" ] && [ "$lhr2" = 1 ] && [ "$lhb" = "$lha2" ] && [ -f "$lh/idleflow-docs/prd.md" ] && [ -f "$lh/idleflow-docs/sessions/s_1.md" ]'
+# stopped in a post-commit hook, after its commit was made
+lt="$(mktemp -d)"
+( cd "$lt" && git init -q && mkdir -p .idleflow && echo own > .idleflow/purpose && printf 'docs: yes\n' > .idleflow/conventions.md && echo '# P' > prd.md && printf '[p](prd.md)\n' > README.md && git add -A && commit -m old && mkdir -p .git/hooks && printf '#!/bin/sh\nkill -TERM "$MOVE_PID"; echo sent > .git/sent\n' > .git/hooks/post-commit && chmod +x .git/hooks/post-commit ) >/dev/null 2>&1
+ltm="$(cd "$lt" && RUN="$RUN" bash -c 'export MOVE_PID=$$; exec bash "$RUN" layout move' 2>&1)"
+check "a layout move stopped once its commit is made stays made" '[ -f "$lt/.git/sent" ] && [ -f "$lt/idleflow-docs/prd.md" ] && [ ! -e "$lt/prd.md" ] && [ -z "$(git -C "$lt" status --porcelain)" ] && ! echo "$ltm" | has "back where it was"'
 # ignore rules kept in this clone alone, then asked for in .gitignore: the move makes that file and commits it
 li="$(mktemp -d)"
 ( cd "$li" && git init -q && mkdir -p .idleflow docs/research && echo own > .idleflow/purpose && printf 'docs: yes\nignore_in: gitignore\n' > .idleflow/conventions.md && echo '/docs/' >> .git/info/exclude && echo r > docs/research/a.md && echo '# P' > prd.md && git add -A && commit -m old && bash "$RUN" migrate ) >/dev/null 2>&1
@@ -3588,8 +3593,21 @@ amk; git -C "$am" checkout -q --detach; check "the move makes no commit while no
 amk; ( cd "$am" && git config core.autocrlf false && awk '{ printf "%s\r\n", $0 }' "$HERE/../templates/AGENTS.md" > CLAUDE.md && printf '# Ours\r\n' > AGENTS.md && git add -A && commit -m crlf ) >/dev/null 2>&1
 amd="$(cd "$am" && bash "$RUN" doctor 2>/dev/null; true)"; (cd "$am" && bash "$RUN" agents-md move) >/dev/null 2>&1
 ame="$(git -C "$am" ls-files --eol CLAUDE.md AGENTS.md | cut -d' ' -f1 | tr "\n" " ")"
-# CLAUDE.md alone with CRLF, and text after the block with no newline at its end
-amk; ( cd "$am" && { awk '{ printf "%s\r\n", $0 }' "$HERE/../templates/AGENTS.md"; printf 'mine\r\nafter'; } > CLAUDE.md && printf '# Ours\n' > AGENTS.md && git add -A && commit -m mixed && bash "$RUN" agents-md move ) >/dev/null 2>&1
+# CLAUDE.md alone with CRLF, and text after the block with no newline at its end; awk drops the CR of
+# every line it reads, as it does on Windows
+amw="$scratch/crawk"; mkdir -p "$amw"; printf '#!/bin/sh\nreal="%s"\n' "$(command -v awk)" > "$amw/awk"; cat >> "$amw/awk" <<'EOF'
+n=$#; seen=""
+while [ "$n" -gt 0 ]; do
+  a="$1"; shift; n=$((n - 1))
+  if [ -z "$seen" ]; then
+    case "$a" in -v|-F) set -- "$@" "$a" "$1"; shift; n=$((n - 1)); continue;; -*) ;; *) seen=1; a="{ sub(/\r\$/, \"\") } $a";; esac
+  fi
+  set -- "$@" "$a"
+done
+exec "$real" "$@"
+EOF
+chmod +x "$amw/awk"
+amk; ( cd "$am" && { awk '{ printf "%s\r\n", $0 }' "$HERE/../templates/AGENTS.md"; printf 'mine\r\nafter'; } > CLAUDE.md && printf '# Ours\n' > AGENTS.md && git add -A && commit -m mixed && PATH="$amw:$PATH" bash "$RUN" agents-md move ) >/dev/null 2>&1
 check "the move keeps each file's line endings, CRLF or LF" '[ "$ame" = "i/crlf i/crlf " ] && [ "$(git -C "$am" ls-files --eol AGENTS.md CLAUDE.md | cut -d" " -f1 | tr "\n" " ")" = "i/lf i/crlf " ] && has -F "@AGENTS.md" "$am/CLAUDE.md"'
 git -C "$am" config --unset core.autocrlf
 check "the offer says Claude Code would also read what AGENTS.md already says, only where it says something" 'echo "$amd" | has "^suggest agents-md: .*Claude Code would also read what AGENTS.md already says | fix: " && amk && { (cd "$am" && bash "$RUN" doctor 2>/dev/null); true; } | grep "^suggest agents-md: " | has "coding tools too | fix: "'
