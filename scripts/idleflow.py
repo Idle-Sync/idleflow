@@ -2499,8 +2499,9 @@ def cleanup_skip(payload):
     """Why this message gets no cleanup, or None: not a message a person typed, or nothing to clean."""
     if os.environ.get(CLEANUP_ENV):
         return "the cleanup's own model call"
-    # a headless run (claude -p from a script, CI or idleflow's own probe) fires the hook too
-    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
+    # a headless run (claude -p from a script, CI or idleflow's own probe) fires the hook too; the
+    # terminal, the editors' extensions and the desktop app are typed in
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return "not an interactive session"
     if payload.get("agent_id") or payload.get("agent_type"):
         return "a subagent"
@@ -2518,8 +2519,9 @@ def cleanup_skip(payload):
     return None
 
 
-def cleanup_command(plugin_root, root, harness, tier):
-    """The argv that runs the tier's model once, without the prompt filled in, or None."""
+def cleanup_command(plugin_root, root, harness, tier, session_model=None):
+    """The argv that runs the tier's model once, or None. A tier that inherits runs at the session's
+    model when the payload names it (Codex's does), else at the harness's default."""
     conf = models_load(os.path.join(plugin_root, "config", "models.conf"),
                        os.path.join(root, ".idleflow", "models.conf"))
     if conf["errors"] or tier_of(conf, tier) is None:
@@ -2528,8 +2530,9 @@ def cleanup_command(plugin_root, root, harness, tier):
     line = conf["cleanup"].get(harness)
     if not found or not line:
         return None
-    if found[0] != "inherit":
-        return [found[0] if w == "{model}" else w for w in line]
+    model = found[0] if found[0] != "inherit" else session_model
+    if isinstance(model, str) and model:
+        return [model if w == "{model}" else w for w in line]
     # the session's model: the harness's own default, so the model and the flag naming it are left out
     at = line.index("{model}") if "{model}" in line else len(line)
     return line[:max(at - 1, 0)] + line[at + 1:] if at < len(line) else list(line)
@@ -2546,17 +2549,29 @@ def cleanup_run(argv, ask):
         return ""
     argv = [found] + argv[1:]
     env = dict(os.environ, **{CLEANUP_ENV: "1"})
+    seconds = int(os.environ.get("IDLEFLOW_TEST_CLEANUP_SECONDS") or CLEANUP_SECONDS)
+    # its own process group, so a timeout ends a launcher's child too (npm's shims start one)
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     try:
         # outside the repo: the call needs the message alone, not the project's instructions
         with tempfile.TemporaryDirectory() as away:
-            done = subprocess.run(argv, cwd=away, env=env, input=ask.encode("utf-8"), stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL,
-                                  timeout=int(os.environ.get("IDLEFLOW_TEST_CLEANUP_SECONDS") or CLEANUP_SECONDS))
+            child = subprocess.Popen(argv, cwd=away, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, **group)
+            try:
+                out, _ = child.communicate(ask.encode("utf-8"), timeout=seconds)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    os.killpg(child.pid, 9)
+                child.wait()
+                return ""
     except Exception:
         return ""
-    if done.returncode != 0:
+    if child.returncode != 0:
         return ""
-    return done.stdout.decode("utf-8", "replace").strip()
+    return out.decode("utf-8", "replace").strip()
 
 
 def cleanup_result(payload, plugin_root, run=cleanup_run):
@@ -2574,7 +2589,7 @@ def cleanup_result(payload, plugin_root, run=cleanup_run):
     harness = cleanup_harness(plugin_root)
     if harness not in CLEANUP_HARNESSES:
         return "", ""
-    argv = cleanup_command(plugin_root, root, harness, values.get("MODEL_PROMPT_CLEANUP") or "fast")
+    argv = cleanup_command(plugin_root, root, harness, values.get("MODEL_PROMPT_CLEANUP") or "fast", payload.get("model"))
     if argv is None:
         return "", ""
     prompt = payload["prompt"].strip()
