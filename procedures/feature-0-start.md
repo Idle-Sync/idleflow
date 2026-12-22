@@ -42,7 +42,7 @@ When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature
 - Exit 1 → show its tail and ask: **Proceed; these failures already exist** (`bash "$RUN" set baseline_red true`, and append `- the repo gate — fails on the base — <path of repo-gate-base.log>` to `.idleflow/runs/active/known-failures.md`; later gates judge only failures the base did not have) / **Stop** (`bash "$RUN" finish needs-human`).
 - Exit 7 → not approved; ask as above.
 - Exit 69 (`repo gate ...: not run, a shared resource stayed held`), from any `repo-gate` or `group-gate`: the gate never ran (a shared resource stayed held past `LOCK_WAIT_SECONDS`). Record nothing, count no retry; show the line and ask **Run it again** (after the holder has ended; stop a leftover job of this run with `bash "$RUN" stop <task-id> <job>`) / **Stop** (`bash "$RUN" finish needs-human`).
-- Exit 2: a declared resource name is malformed; show the message and stop the same way.
+- Exit 2, from any `repo-gate` or `group-gate`: a shared resource in conventions or the plan is malformed; show the message and stop the same way.
 - A `slow:` line on stderr (longer than `SLOW_GATE_SECONDS`): tell the human once and suggest `/idleflow:doctor` after the run; never change settings mid-run.
 
 **The services the tests need.** When `bash "$RUN" get services` is not empty, run `bash "$RUN" services` before the gate's baseline, before each group's build (step 5), reviews (step 7) and gate (step 8), and before the gate and verification after the last merge (step 8), a base gate under `gate_runs: once` included.
