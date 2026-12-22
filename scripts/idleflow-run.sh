@@ -3466,10 +3466,7 @@ JSON
     # a run that recorded its modes keeps them (a step-up included): only an option changes one
     if [ -f "$ACTIVE/run.json" ]; then
       ra="$(idleflow_rt get "$ACTIVE/run.json" asking 2>/dev/null || true)"; rc="$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)"
-      if [ -n "$ra" ] && [ "$ra" != null ] && [ -n "$rc" ] && [ "$rc" != null ]; then
-        if [ $# -eq 0 ]; then echo "asking: $ra"; echo "care: $rc"; exit 0; fi
-        asking="$ra"; care="$rc"
-      fi
+      if [ -n "$ra" ] && [ "$ra" != null ] && [ -n "$rc" ] && [ "$rc" != null ]; then asking="$ra"; care="$rc"; fi
     fi
     while [ $# -gt 0 ]; do
       case "$1" in
