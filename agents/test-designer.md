@@ -45,7 +45,8 @@ coverage: <scoped command | none>
 mutation: <scoped command | sweep | none>
 
 ## Criteria not checkable as written
-- <task-id> acceptance <n>: <why no test or command can decide it> → <a wording one can decide> | none
+- <task-id> acceptance <n>: <why no test or command can decide it> → <a wording, no weaker, one can decide | none>
+<or the one line `none`, when every criterion can be decided>
 
 ## Sources
 - <the research folder's failures-<class>.md, and the lessons, runs and debt entries used>
@@ -54,7 +55,7 @@ mutation: <scoped command | sweep | none>
 - <tool>: <what it would measure, for which stack, its source URL> | none
 ```
 
-Reply with only `test design: <n> cases across <k> tasks, <r> from lessons and findings, <s> from research`.
+Reply with only `test design: <n> cases across <k> tasks, <r> from lessons and findings, <s> from research, <u> criteria not checkable as written`.
 
 ## Rules
 
