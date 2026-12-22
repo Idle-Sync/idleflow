@@ -3066,7 +3066,10 @@ done
 pqrun() { local p="$1" x="${2:-}"; shift $(($# < 2 ? 1 : 2)); printf '{"prompt":"%s","cwd":"%s"%s}' "$p" "$(native "$pq/repo")" "$x" | (cd "$pq/repo" && env -u CLAUDE_CODE_ENTRYPOINT -u IDLEFLOW_CLEANUP_CHILD PATH="$pqb:$PATH" PQ_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PQ_H:-claude}" "$@" bash "$HERE/prompt-cleanup.sh"); }
 pqw="$(pqrun "fix the login thing from yesterday, check logs")"; pqq="$(pqrun "how does the cache work here?")"; pqc="$(pqrun "please tidy up the readme file")"
 check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request."'
-check "the model runs with no tools, MCP servers or saved session, and the message never goes in its command line" 'has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--settings|{\"disableAllHooks\":true}|--no-session-persistence|" "$pq/log" && ! has -i "login" "$pq/log"'
+# what the stub logged, shown when a check fails; Windows' bash may keep the backslashes cmd.exe passes
+# it around the JSON's quotes, which a C-runtime program such as the real CLI takes off
+pqlog="$(cat "$pq/log" 2>/dev/null)"
+check "the model runs with no tools, MCP servers or saved session, and the message never goes in its command line" '{ echo "$pqlog" | has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--settings|{\"disableAllHooks\":true}|--no-session-persistence|" || { [ -n "$on_windows" ] && echo "$pqlog" | has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--settings|{\\\"disableAllHooks\\\":true}|--no-session-persistence|"; }; } && ! echo "$pqlog" | has -i "login"'
 check "a question gets the one-line intent only, and a clear message no restatement" 'echo "$pqq" | has -F "cleanup: Asks how the cache works.\"" && ! echo "$pqq" | has more && [ "$pqc" = "{\"systemMessage\": \"cleanup: already clear\"}" ]'
 pqv="$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=claude-vscode)"
 : > "$pq/log"
@@ -3074,7 +3077,9 @@ pqs="$(pqrun "/idleflow:fix the login thing now")$(pqrun "yes do it")$(pqrun "<t
 check "a command, a short reply, text a program sends, a subagent, a headless run and the cleanup's own call get nothing and start no model" '[ -z "$pqs" ] && [ ! -s "$pq/log" ]'
 check "a typed message that only starts with a tag, or one typed in an editor's extension, is still cleaned" 'pqrun "<Button> overlaps the footer, fix it" | has "additionalContext" && echo "$pqv" | has "additionalContext"'
 pqf="$(pqrun "fix the login thing from yesterday" "" PQ_FAIL=1)"; pqt0=$(date +%s); pqt="$(pqrun "fix the login thing from yesterday" "" PQ_SLEEP=5 IDLEFLOW_TEST_CLEANUP_SECONDS=1)"; pqt1=$(date +%s)
-check "a model call that fails or runs out of time adds nothing, within the timeout, and what it started ends with it" '[ -z "$pqf" ] && [ -z "$pqt" ] && [ $((pqt1 - pqt0)) -lt 4 ] && [ -s "$pq/log.pid" ] && ! kill -0 "$(cat "$pq/log.pid")" 2>/dev/null'
+# the seconds it took and what became of the stub's own child, shown when the check fails
+pqel=$((pqt1 - pqt0)); pqps="no pid file"; if [ -s "$pq/log.pid" ]; then if kill -0 "$(cat "$pq/log.pid")" 2>/dev/null; then pqps="alive $(cat "$pq/log.pid")"; else pqps="gone"; fi; fi
+check "a model call that fails or runs out of time adds nothing, within the timeout, and what it started ends with it" '[ -z "$pqf" ] && [ -z "$pqt" ] && [ "$pqel" -lt 4 ] && [ "$pqps" = gone ]'
 : > "$pq/log"; printf 'claude fast alias:sonnet\n' > "$pq/repo/.idleflow/models.conf"; pqrun "fix the login thing from yesterday" > /dev/null
 (cd "$pq/repo" && bash "$RUN" custom set MODEL_PROMPT_CLEANUP frontier) >/dev/null 2>&1; pqrun "fix the login thing from yesterday" > /dev/null
 check "the project's models.conf and MODEL_PROMPT_CLEANUP, set the usual way, change the model" '[ "$(cut -d"|" -f4 "$pq/log" | tr "\n" " ")" = "sonnet opus " ]'
