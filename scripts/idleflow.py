@@ -1449,6 +1449,13 @@ def models_parse(path, into, errors, plugin=True):
                 errors.append(where + "expected probe <harness> <command> ... {model} ... [{prompt}]")
             else:
                 into["probe"][words[1]] = words[2:]
+        elif head == "cleanup":
+            if not plugin:
+                errors.append(where + "cleanup lines belong in the plugin's models file only")
+            elif len(words) < 3 or "{model}" not in words[2:]:
+                errors.append(where + "expected cleanup <harness> <command> ... {model} ...")
+            else:
+                into["cleanup"][words[1]] = words[2:]
         elif head == "refused":
             if not plugin:
                 errors.append(where + "refused lines belong in the plugin's models file only")
@@ -1475,7 +1482,7 @@ def models_parse(path, into, errors, plugin=True):
 
 def models_load(plugin, project):
     """The plugin's models file with the project's lines over it, and every error in either."""
-    conf = {"tiers": None, "older": {}, "provider": {}, "select": {}, "probe": {}, "refused": {}, "recheck": 30}
+    conf = {"tiers": None, "older": {}, "provider": {}, "select": {}, "probe": {}, "cleanup": {}, "refused": {}, "recheck": 30}
     errors = []
     models_parse(plugin, conf, errors)
     if project != "-" and os.path.isfile(project):
@@ -2461,7 +2468,7 @@ Reply in English whatever language the message is in. Correct typos and finish h
 
 If the message is clear as written, reply with the single word CLEAR and nothing else.
 
-Otherwise the first line of your reply states the intent in one sentence. %s
+Otherwise the first line of your reply is the intent itself in one sentence, with no label before it. %s
 
 Add nothing the message does not say or plainly imply: no files, causes, steps or limits of your own.
 
@@ -2492,14 +2499,17 @@ def cleanup_skip(payload):
     """Why this message gets no cleanup, or None: not a message a person typed, or nothing to clean."""
     if os.environ.get(CLEANUP_ENV):
         return "the cleanup's own model call"
+    # a headless run (claude -p from a script, CI or idleflow's own probe) fires the hook too
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
+        return "not an interactive session"
     if payload.get("agent_id") or payload.get("agent_type"):
         return "a subagent"
     prompt = payload.get("prompt")
     if not isinstance(prompt, str):
         return "no prompt"
     text = prompt.strip()
-    # text another program sends (a harness's notices, a message from another session) comes in a tag
-    if text.startswith("<"):
+    # text another program sends (a harness's notices, a message from another session) is one tag whole
+    if re.match(r"<([A-Za-z][\w.:-]*)\b[^>]*>.*</\1>$", text, re.S):
         return "sent by a program"
     if text.startswith("/"):
         return "a command"
@@ -2515,7 +2525,7 @@ def cleanup_command(plugin_root, root, harness, tier):
     if conf["errors"] or tier_of(conf, tier) is None:
         return None
     found = models_resolve(conf, harness, tier_of(conf, tier), models_default_cache())
-    line = conf["probe"].get(harness)
+    line = conf["cleanup"].get(harness)
     if not found or not line:
         return None
     if found[0] != "inherit":
@@ -2526,17 +2536,20 @@ def cleanup_command(plugin_root, root, harness, tier):
 
 
 def cleanup_run(argv, ask):
-    """The fast model's reply, stripped; '' on any failure or timeout."""
+    """The fast model's reply, stripped; '' on any failure or timeout. The message goes on stdin, never
+    in the command line, where other users' process lists and Windows' cmd.exe would see it."""
+    import shutil
     import subprocess
     import tempfile
-    argv = [ask if w == "{prompt}" else w for w in argv]
-    if ask not in argv:
-        argv.append(ask)
+    found = shutil.which(argv[0])  # on Windows npm's .cmd shims too
+    if not found:
+        return ""
+    argv = [found] + argv[1:]
     env = dict(os.environ, **{CLEANUP_ENV: "1"})
     try:
         # outside the repo: the call needs the message alone, not the project's instructions
         with tempfile.TemporaryDirectory() as away:
-            done = subprocess.run(argv, cwd=away, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            done = subprocess.run(argv, cwd=away, env=env, input=ask.encode("utf-8"), stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL,
                                   timeout=int(os.environ.get("IDLEFLOW_TEST_CLEANUP_SECONDS") or CLEANUP_SECONDS))
     except Exception:
@@ -2569,7 +2582,8 @@ def cleanup_result(payload, plugin_root, run=cleanup_run):
     full = found is not None and found[0] in CLEANUP_FULL_KINDS and not prompt.endswith("?")
     provider = models_load(os.path.join(plugin_root, "config", "models.conf"), "-")["provider"].get(harness)
     how = CLEANUP_FULL % CLEANUP_SHAPES.get(provider, CLEANUP_PLAIN) if full else CLEANUP_LIGHT
-    reply = run(argv, CLEANUP_ASK % (how, prompt))
+    # the message cannot close the tag it is quoted in
+    reply = run(argv, CLEANUP_ASK % (how, prompt.replace("</message>", "</ message>")))
     if not reply:
         return "", ""
     if reply.strip(" .").upper() == "CLEAR":

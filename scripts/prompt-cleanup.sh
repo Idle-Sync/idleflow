@@ -5,6 +5,10 @@
 # lives in idleflow.py (`cleanuphook` subcommand).
 
 set -u
+# it runs on every message in every project: where the repo has not turned it on, it ends before Python
+# starts (idleflow.py reads the setting exactly)
+top="$(git rev-parse --show-toplevel 2>/dev/null)" && grep -Eq '^[[:space:]]*(export[[:space:]]+)?PROMPT_CLEANUP[[:space:]]*=' "$top/.idleflow/idleflow.conf" 2>/dev/null \
+  || { cat > /dev/null; exit 0; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # a hook: on a bash older than 4, rt.sh exits 0 here and the message goes through
 # shellcheck disable=SC2034  # read by rt.sh, sourced below

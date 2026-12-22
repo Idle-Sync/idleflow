@@ -3049,31 +3049,34 @@ check "a run whose transcripts are not there finishes as before" 'has "finished:
 echo "--- prompt cleanup: the fast tier restates a typed message beside it (PROMPT_CLEANUP=on)"
 pq="$(mktemp -d)"; pqb="$pq/bin"; mkdir -p "$pqb" "$pq/repo/.idleflow" "$pq/cache"
 ( cd "$pq/repo" && git init -q && echo PROMPT_CLEANUP=on > .idleflow/idleflow.conf )
-# a model command that logs how it was called and answers by what it was asked
+# a model command like the real ones: the request on stdin, Codex refusing a folder outside git unless told
 for h in claude codex; do cat > "$pqb/$h" <<'EOF'
 #!/bin/sh
-printf '%s|' "$(basename "$0")" "$@" | tr '\n' ' ' >> "$PC_LOG"; echo >> "$PC_LOG"
-[ -z "${PC_SLEEP:-}" ] || sleep "$PC_SLEEP"
-[ -z "${PC_FAIL:-}" ] || exit 1
-for a; do last="$a"; done
-case "$last" in *"tidy up the readme"*) echo CLEAR;; *"Write nothing after"*) printf 'Asks how the cache works.\nmore\n';; *) printf 'Find why the login failed.\n<goal>the cause</goal>\n';; esac
+printf '%s|' "$(basename "$0")" "$@" | tr '\n' ' ' >> "$PQ_LOG"; echo >> "$PQ_LOG"
+ask="$(cat)"
+case "$(basename "$0") $*" in "codex "*) git rev-parse --git-dir >/dev/null 2>&1 || case " $* " in *" --skip-git-repo-check "*) ;; *) exit 1;; esac;; esac
+[ -z "${PQ_SLEEP:-}" ] || sleep "$PQ_SLEEP"
+[ -z "${PQ_FAIL:-}" ] || exit 1
+case "$ask" in *"tidy up the readme"*) echo CLEAR;; *"Write nothing after"*) printf 'Asks how the cache works.\nmore\n';; *) printf 'Find why the login failed.\n<goal>the cause</goal>\n';; esac
 EOF
 chmod +x "$pqb/$h"; done
-pqrun() { printf '{"prompt":"%s","cwd":"%s"%s}' "$1" "$(native "$pq/repo")" "${2:-}" | PATH="$pqb:$PATH" PC_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PC_H:-claude}" bash "$HERE/prompt-cleanup.sh"; }
+pqrun() { local p="$1" x="${2:-}"; shift $(($# < 2 ? 1 : 2)); printf '{"prompt":"%s","cwd":"%s"%s}' "$p" "$(native "$pq/repo")" "$x" | (cd "$pq/repo" && env -u CLAUDE_CODE_ENTRYPOINT -u IDLEFLOW_CLEANUP_CHILD PATH="$pqb:$PATH" PQ_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PQ_H:-claude}" "$@" bash "$HERE/prompt-cleanup.sh"); }
 pqw="$(pqrun "fix the login thing from yesterday, check logs")"; pqq="$(pqrun "how does the cache work here?")"; pqc="$(pqrun "please tidy up the readme file")"
-check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request." && has -F "claude|-p|--model|haiku|--max-turns|1|" "$pq/log"'
+check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request."'
+check "the model runs with no tools, MCP servers or saved session, and the message never goes in its command line" 'has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--no-session-persistence|" "$pq/log" && ! has -i "login" "$pq/log"'
 check "a question gets the one-line intent only, and a clear message no restatement" 'echo "$pqq" | has -F "cleanup: Asks how the cache works.\"" && ! echo "$pqq" | has more && [ "$pqc" = "{\"systemMessage\": \"cleanup: already clear\"}" ]'
 : > "$pq/log"
-pqs="$(pqrun "/idleflow:fix the login thing now")$(pqrun "yes do it")$(pqrun "<task-notification> the run has finished now")$(pqrun "fix the login thing from yesterday" ',"agent_id":"a1"')$(IDLEFLOW_CLEANUP_CHILD=1 pqrun "fix the login thing from yesterday")"
-check "a command, a short reply, text a program sends, a subagent and the cleanup's own model call get nothing and start no model" '[ -z "$pqs" ] && [ ! -s "$pq/log" ]'
-pqf="$(PC_FAIL=1 pqrun "fix the login thing from yesterday")"; pqt0=$(date +%s); pqt="$(PC_SLEEP=5 IDLEFLOW_TEST_CLEANUP_SECONDS=1 pqrun "fix the login thing from yesterday")"; pqt1=$(date +%s)
+pqs="$(pqrun "/idleflow:fix the login thing now")$(pqrun "yes do it")$(pqrun "<task-notification> the run has finished now </task-notification>")$(pqrun "fix the login thing from yesterday" ',"agent_id":"a1"')$(pqrun "fix the login thing from yesterday" "" IDLEFLOW_CLEANUP_CHILD=1)$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=sdk-cli)"
+check "a command, a short reply, text a program sends, a subagent, a headless run and the cleanup's own call get nothing and start no model" '[ -z "$pqs" ] && [ ! -s "$pq/log" ]'
+check "a typed message that only starts with a tag is still cleaned" 'pqrun "<Button> overlaps the footer, fix it" | has "additionalContext"'
+pqf="$(pqrun "fix the login thing from yesterday" "" PQ_FAIL=1)"; pqt0=$(date +%s); pqt="$(pqrun "fix the login thing from yesterday" "" PQ_SLEEP=5 IDLEFLOW_TEST_CLEANUP_SECONDS=1)"; pqt1=$(date +%s)
 check "a model call that fails or runs out of time adds nothing, within the timeout" '[ -z "$pqf" ] && [ -z "$pqt" ] && [ $((pqt1 - pqt0)) -lt 4 ]'
 : > "$pq/log"; printf 'claude fast alias:sonnet\n' > "$pq/repo/.idleflow/models.conf"; pqrun "fix the login thing from yesterday" > /dev/null
-echo MODEL_PROMPT_CLEANUP=frontier >> "$pq/repo/.idleflow/idleflow.conf"; pqrun "fix the login thing from yesterday" > /dev/null
-check "the project's models.conf and MODEL_PROMPT_CLEANUP change the model" '[ "$(cut -d"|" -f4 "$pq/log" | tr "\n" " ")" = "sonnet opus " ]'
+(cd "$pq/repo" && bash "$RUN" custom set MODEL_PROMPT_CLEANUP frontier) >/dev/null 2>&1; pqrun "fix the login thing from yesterday" > /dev/null
+check "the project's models.conf and MODEL_PROMPT_CLEANUP, set the usual way, change the model" '[ "$(cut -d"|" -f4 "$pq/log" | tr "\n" " ")" = "sonnet opus " ]'
 rm -f "$pq/repo/.idleflow/models.conf"; echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"
-pqx="$(PC_H=codex pqrun "fix the login thing from yesterday")"; pqg="$(PC_H=grok pqrun "fix the login thing from yesterday")"; pqa="$(PC_H=antigravity pqrun "fix the login thing from yesterday")"
-check "on Codex the hook reads the same payload, and with no model list the session's default model runs; Grok Build and Antigravity get nothing" 'echo "$pqx" | has "additionalContext" && has "^codex|exec|You restate" "$pq/log" && ! has -F "|-m|" "$pq/log" && [ -z "$pqg$pqa" ]'
+pqx="$(PQ_H=codex pqrun "fix the login thing from yesterday")"; pqg="$(PQ_H=grok pqrun "fix the login thing from yesterday")"; pqa="$(PQ_H=antigravity pqrun "fix the login thing from yesterday")"
+check "on Codex the hook reads the same payload and runs outside git, read-only, with no saved session, and with no model list at the session's model; Grok Build and Antigravity get nothing" 'echo "$pqx" | has "additionalContext" && has "^codex|exec|-s|read-only|.*--ephemeral|--skip-git-repo-check|-|" "$pq/log" && ! has -F "|-m|" "$pq/log" && [ -z "$pqg$pqa" ]'
 pqd="$(cd "$pq/repo" && IDLEFLOW_HARNESS=grok bash "$RUN" doctor 2>/dev/null; true)"
 echo PROMPT_CLEANUP=off > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"; pqo="$(pqrun "fix the login thing from yesterday")"
 check "doctor names a harness that cannot clean, and with PROMPT_CLEANUP off nothing runs" 'echo "$pqd" | has "^warn prompt-cleanup: on, but grok.s prompt hook cannot" && [ -z "$pqo" ] && [ ! -s "$pq/log" ]'
