@@ -31,7 +31,7 @@ After it replies, before removing anything: the report must exist (`test -s`), a
 
 Read `report.md`. Tell the human how many lifecycles were mapped and hunted, which could not be hunted and what was missing, and each bug in one line: the lifecycle, what goes wrong after which step, its severity and its rarity with its conditions. Give the paths of the report and the failing tests as they will be after the run finishes: `.idleflow/runs/<the run id>/lifecycle/`.
 
-With no bug, `bash "$RUN" finish done` and stop. Otherwise ask, offering only choices that pick at least one bug and no two that pick the same bugs: **Fix them all** / **Fix the blocking and major ones** / **Fix the common and occasional ones** / **Report only**. On report only, `bash "$RUN" finish done` and stop.
+With no bug, `bash "$RUN" finish done` and stop. Otherwise ask, offering only choices that pick at least one bug and, of two that pick the same bugs, only the first listed: **Fix them all** / **Fix the blocking and major ones** / **Fix the common and occasional ones** / **Report only**. On report only, `bash "$RUN" finish done` and stop.
 
 ## 4. The fix
 
