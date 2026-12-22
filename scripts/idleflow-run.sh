@@ -4569,8 +4569,9 @@ Task: $tid"
     release_ports
     # the repo commands and shared files as committed now, which the approvals check
     conventions_to_run
-    # the base has moved, so the gate's baseline and the base's known failures are taken again
-    idleflow_rt set "$ACTIVE/run.json" gate_base null
+    # the base has moved, so the gate's baseline and the base's known failures are taken again, on
+    # the commit the run goes on from, fixed now, before any task can merge onto it
+    idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\""
     idleflow_rt set "$ACTIVE/run.json" baseline_red null
     [ ! -f "$ACTIVE/known-failures.md" ] || bash "$0" keep --move known-failures.md >/dev/null
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
@@ -5594,7 +5595,12 @@ Task: $tid"
       base)
         log="$ACTIVE/repo-$key-base.log"
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
-        if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
+        if [ -z "$gb" ] || [ "$gb" = null ]; then
+          # HEAD is the base only while none of the run's own code is on it
+          case "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || true)" in *'"t_merge"'*)
+            echo "repo-gate base: no baseline was taken before this run's tasks merged, and HEAD holds their code; set gate_base to the commit before the first merge (idleflow-run.sh set gate_base '\"<sha>\"')" >&2; exit 1;; esac
+          gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""
+        fi
         if [ "$gb" = "$head" ]; then
           if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
