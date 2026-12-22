@@ -1897,8 +1897,57 @@ ended_without_code() { # ended_without_code <job dir>: 0 when it wrote the statu
   if [ -f "$1/status" ] || [ -d "$1/stopping" ]; then return 1; fi
   write_status "$1" 1
 }
+# Containers a job's commands start (docker or podman run/create) carry idleflow's labels, added by a
+# wrapper first on the job's PATH: idleflow.run=<run>, idleflow.task=<run>/<task>, idleflow.job=<run>/
+# <task>/<n>. A container outlives the client that started it, so idleflow ends them itself: a job's
+# when the job is stopped, a task's when its worktree goes, the run's when it ends. A container a job
+# starts for later commands (a database) keeps running until then; one without the labels is never
+# touched.
+container_shims() { # container_shims <folder>: writes the wrapper there, once
+  local f
+  for f in docker podman; do
+    [ -x "$1/$f" ] && continue
+    mkdir -p "$1"
+    cat > "$1/$f" <<'SHIM'
+#!/usr/bin/env bash
+# idleflow: the containers this job's commands start carry the job's labels
+self="${0##*/}"; here="$(cd "$(dirname "$0")" && pwd)"
+p=":$PATH:"; p="${p//:$here:/:}"; p="${p#:}"; PATH="${p%:}"
+real="$(command -v "$self")" || { echo "$self: command not found" >&2; exit 127; }
+args=(); state=""
+for a in "$@"; do
+  args+=("$a")
+  [ -z "$state" ] || continue
+  case "$a" in
+    run|create) [ -n "${IDLEFLOW_CONTAINER_JOB:-}" ] && args+=(--label "idleflow.run=${IDLEFLOW_CONTAINER_JOB%%/*}" --label "idleflow.task=${IDLEFLOW_CONTAINER_JOB%/*}" --label "idleflow.job=$IDLEFLOW_CONTAINER_JOB"); state=done;;
+    container|-*) ;;
+    *) state=other;;
+  esac
+done
+exec "$real" "${args[@]}"
+SHIM
+    chmod +x "$1/$f"
+  done
+}
+end_containers() { # end_containers <run|task|job> <value>: removes the containers that carry that label
+  local tool ids
+  for tool in docker podman; do
+    command -v "$tool" >/dev/null 2>&1 || continue
+    ids="$("$tool" ps -aq --filter "label=idleflow.$1=$2" 2>/dev/null || true)"
+    [ -n "$ids" ] || continue
+    # shellcheck disable=SC2086 # one id per word
+    if "$tool" rm -f $ids >/dev/null 2>&1; then echo "[idleflow] removed the $tool containers of $1 $2: $(echo $ids)" >&2
+    else echo "[idleflow] could not remove the $tool containers of $1 $2: $(echo $ids)" >&2; fi
+  done
+  return 0
+}
 stop_job() { # stop_job <job dir>: TERM to the whole group, KILL after 5 s; 143 if the command had not ended
-  local pid n=0
+  local pid n=0 jt
+  # its containers go with it, whether its command still runs or has ended
+  if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
+    jt="${1%/jobs/*}"; jt="${jt##*/}"
+    end_containers job "$(idleflow_rt get "${1%/tasks/*}/run.json" id 2>/dev/null || echo -)/$jt/${1##*/}"
+  fi
   job_ended "$1" && return 0
   pid="$(job_pid "$1")"; [ -n "$pid" ] || return 0
   # nothing of it is left (its shell died without an exit code, and its pid may name another process
@@ -2639,6 +2688,7 @@ stop_run_processes() { # stop_run_processes [trust]
     rc=0; stop_preview "$pf" "${1:-}" || rc=$?
     [ "$rc" != 1 ] || echo "[idleflow] the preview in $(native_path "${pf%/preview.pid}") may still serve; it was left as it is" >&2
   done
+  [ ! -f "$ACTIVE/run.json" ] || end_containers run "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)"
   return 0
 }
 # A preview's server leads its own group (the bare pid stands in where there are none, as on Git
@@ -3256,8 +3306,9 @@ JSON
             history_put "$(active_id)" "- $tid $st:" "$(history_bad_line "$tid" "$st" "left $st; its branch is kept")" || true;;
           esac
         fi
-        # the task's jobs go with its worktree
+        # the task's jobs go with its worktree, and every container they started
         for jd in "$ACTIVE/tasks/$tid/jobs"/*/; do [ -d "$jd" ] && stop_job "${jd%/}"; done
+        [ ! -f "$ACTIVE/run.json" ] || end_containers task "$(active_id)/$tid"
         if [ -d "$p" ]; then
           "${G[@]}" config --local --remove-section "idleflow.worktree.$("${G[@]}" -C "$p" rev-parse --show-toplevel)" 2>/dev/null || true
         fi
@@ -3389,6 +3440,8 @@ JSON
     # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
     # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
+    container_shims "$ACTIVE/bin"
+    PATH="$ACTIVE/bin:$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" \
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
       "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
