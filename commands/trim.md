@@ -1,6 +1,5 @@
 ---
 description: "Trim what agents read on every run (CLAUDE.md, idleflow records, prompts), applying only the cuts you pick."
-disable-model-invocation: true
 argument-hint: "[files or folders to look at]"
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---

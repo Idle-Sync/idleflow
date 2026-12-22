@@ -65,7 +65,8 @@
 #                                            while the command itself runs (a server job holds it until stopped), not for
 #                                            processes it leaves behind
 #   idleflow-run.sh wait <task-id> <job>           -> waits for a job again, the same way
-#   idleflow-run.sh stop <task-id> <job>           -> ends a job and every process it started
+#   idleflow-run.sh stop <task-id> <job> [--interrupt] -> ends a job and every process it started; --interrupt sends
+#                                            INT first, as Ctrl+C would, and stops it only if it still runs 5 s later
 #   idleflow-run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
 #   idleflow-run.sh modes [--asking <m>] [--care <m>] -> prints the run's asking mode (pair, normal, autopilot) and care mode
 #                                            (blitz, mvp, normal, strict; unset means mvp): conventions, or the options
@@ -1736,7 +1737,13 @@ declared_resources() {
 }
 # Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
 gate_resources() {
-  local r out; out="$(declared_resources)"
+  local r out
+  # a malformed part of conventions' line declares nothing: the gate stops at it, as plan-check would
+  out="$(declared_resources --bad)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || { echo "shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none. Nothing ran" >&2; return 1; }
+  done <<< "$out"
+  out="$(declared_resources)"
   while IFS= read -r r; do
     [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
   done <<< "$out"
@@ -2663,8 +2670,9 @@ preview_alive() { # preview_alive <pid file>
 # cannot judge is signalled only with <trust>: a stop asked for by name, or the run still active.
 stop_preview() { # stop_preview <pid file> [trust]
   local pid n=0
-  preview_alive "$1" || { rm -f "$1"; return 2; }
-  pid="$(cat "$1")"; signal_safe "$pid" || { rm -f "$1"; return 2; }
+  # the pid the runtime wrote goes with it, so a stopped or exited preview leaves nothing behind
+  preview_alive "$1" || { rm -f "$1" "$1.runtime"; return 2; }
+  pid="$(cat "$1")"; signal_safe "$pid" || { rm -f "$1" "$1.runtime"; return 2; }
   if [ "$(pid_state "$pid" "$1")" = ours ] || [ -n "${2:-}" ]; then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     while { kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; } && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
@@ -2673,7 +2681,7 @@ stop_preview() { # stop_preview <pid file> [trust]
     fi
   fi
   if kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; then return 1; fi
-  rm -f "$1"; return 0
+  rm -f "$1" "$1.runtime"; return 0
 }
 # A run another session may still be building: one of its jobs or previews still runs. A pid that
 # now names a later process counts as gone, and its stop is never suggested.
@@ -3394,10 +3402,11 @@ JSON
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
     date +%s > "$jd/started"
     if [ -n "$limit" ]; then echo "$limit" > "$jd/limit"; jdeadline=$(( $(cat "$jd/started") + limit + 1 )); echo "$jdeadline" > "$jd/deadline"; fi
-    # the exit code is written to a temp name and moved, so a reader never sees half of it
+    # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
+    # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
-      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
+      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
     echo "[idleflow] job $n of $tid started" >&2
     # The limit holds even when no one waits again: a watcher of its own waits up to the deadline,
@@ -3443,10 +3452,20 @@ JSON
     fi
     active_id >/dev/null
     if [ "$cmd" = wait ]; then if [ "${3:-}" = --watch ]; then await_job "$tid" "$job" watch; else await_job "$tid" "$job"; fi; fi
+    case "${3:-}" in ""|--interrupt) ;; *) echo "stop: '$3' is no option; stop <task-id> <job> [--interrupt]" >&2; exit 2;; esac
     d="$(job_dir "$tid" "$job")"
     [ -f "$d/pid" ] || { echo "no job $job for task $tid" >&2; exit 1; }
     if job_ended "$d" || ! group_alive "$d"; then
       stop_job "$d"; echo "job $job of $tid: had already ended; nothing was signalled"; exit 0
+    fi
+    if [ "${3:-}" = --interrupt ]; then
+      # as Ctrl+C in a terminal: INT to its group, and 5 s to end on it by itself before the usual stop
+      signal_job "$d" INT; n=0
+      while group_alive "$d" && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+      if ! group_alive "$d"; then
+        stop_job "$d"; echo "job $job of $tid: ended on the interrupt; its output and exit code: idleflow-run.sh wait $tid $job"; exit 0
+      fi
+      echo "job $job of $tid: still ran 5 s after the interrupt" >&2
     fi
     stop_job "$d" || exit 1
     echo "job $job of $tid: stopped"
@@ -4566,8 +4585,9 @@ Task: $tid"
     release_ports
     # the repo commands and shared files as committed now, which the approvals check
     conventions_to_run
-    # the base has moved, so the gate's baseline and the base's known failures are taken again
-    idleflow_rt set "$ACTIVE/run.json" gate_base null
+    # the base has moved, so the gate's baseline and the base's known failures are taken again, on
+    # the commit the run goes on from, fixed now, before any task can merge onto it
+    idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\""
     idleflow_rt set "$ACTIVE/run.json" baseline_red null
     [ ! -f "$ACTIVE/known-failures.md" ] || bash "$0" keep --move known-failures.md >/dev/null
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
@@ -5585,13 +5605,21 @@ Task: $tid"
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "repo $key: none"; exit 0;; esac
     command_approved "$key" "$cmd" || { echo "$key is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare;
+    # they are read before anything is prepared, so a malformed one stops it with nothing run
+    NAMES_IN="$(gate_resources)" || exit 2
     tmp_base=""
     case "$target" in
       main) dir="$REPO"; log="$ACTIVE/repo-$key-main.log";;
       base)
         log="$ACTIVE/repo-$key-base.log"
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
-        if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
+        if [ -z "$gb" ] || [ "$gb" = null ]; then
+          # HEAD is the base only while none of the run's own code is on it
+          case "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || true)" in *'"t_merge"'*)
+            echo "repo-gate base: no baseline was taken before this run's tasks merged, and HEAD holds their code; set gate_base to the commit before the first merge (idleflow-run.sh set gate_base '\"<sha>\"')" >&2; exit 1;; esac
+          gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""
+        fi
         if [ "$gb" = "$head" ]; then
           if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
@@ -5609,8 +5637,6 @@ Task: $tid"
          [ -d "$dir" ] || { echo "repo-gate: no worktree for $target" >&2; exit 1; };;
     esac
     echo "repo $key ($target): $cmd" >&2
-    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
-    NAMES_IN="$(gate_resources)" || exit 2
     owner="$(lock_owner "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
@@ -5652,6 +5678,7 @@ Task: $tid"
     if [ "$#" -lt 2 ]; then echo "group-gate: skipped, the group has one task, which its own gate checked"; exit 0; fi
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "group-gate: skipped, the run has no $key"; exit 0;; esac
+    NAMES_IN="$(gate_resources)" || exit 2
     if [ "$(idleflow_rt get "$ACTIVE/run.json" baseline_red 2>/dev/null || true)" = true ]; then
       echo "group-gate: skipped, the gate already fails on the base, so a failure of the group could not be told from it"; exit 0
     fi
@@ -5693,7 +5720,6 @@ Task: $tid"
       done
       ( run_worktree_setup _group-gate "$tmp" )
     }
-    NAMES_IN="$(gate_resources)" || exit 2
     owner="$(lock_owner "$(active_id)" _group-gate)"
     gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
       local grc=0
@@ -6036,6 +6062,9 @@ Task: $tid"
     # every repo command with its committed text and whether this person approved it
     for key in $REPO_COMMANDS; do
       cmd="$(repo_command "$key")"
+      # one the conventions on disk hold and HEAD does not runs nowhere until it is committed
+      disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+      if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "uncommitted $key: $disk"; fi
       [ -n "$cmd" ] || continue
       if command_approved "$key" "$cmd"; then echo "approved $key: $cmd"; else echo "unapproved $key: $cmd"; fi
     done
@@ -6045,6 +6074,9 @@ Task: $tid"
     case " $REPO_COMMANDS " in *" $key "*) ;; *) echo "approve: unknown command key '$key'" >&2; exit 1;; esac
     cmd="$(repo_command "$key")"
     [ -n "$cmd" ] || { echo "approve: no committed $key in .idleflow/conventions.md" >&2; exit 1; }
+    # what the human read must be what runs: an edit on disk is committed first
+    disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+    if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "approve: $key on disk ($disk) differs from the committed one ($cmd); commit .idleflow/conventions.md first, so the one approved is the one that runs" >&2; exit 1; fi
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
     ;;
@@ -6607,6 +6639,7 @@ Task: $tid"
         approved\ *) check_line ok commands "${line#approved }";;
         unapproved\ *) key="${line#unapproved }"; key="${key%%:*}"
           check_line warn commands "not approved by you yet, so it never runs: ${line#unapproved }" "read the command, then idleflow-run.sh approve $key";;
+        uncommitted\ *) check_line warn commands "on disk but not committed, so no run uses it: ${line#uncommitted }" "commit .idleflow/conventions.md";;
       esac
     done <<< "$(bash "$0" commands 2>/dev/null || true)"
 

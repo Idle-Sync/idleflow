@@ -1,6 +1,5 @@
 ---
 description: "Report a bug, bad decision or idea about idleflow itself as a GitHub issue, after you confirm the draft."
-disable-model-invocation: true
 argument-hint: "<what went wrong or what you want>"
 allowed-tools: Bash, Read, Glob, Grep, AskUserQuestion
 ---
@@ -9,7 +8,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/procedures/talking.md` now (plain language, `languag
 
 Feedback: $ARGUMENTS
 
-**Batch mode.** At the end of a run the orchestrator follows this file with a list of `plugin_gap:` lines the human already agreed to report. Then:
+**Batch mode**, only when the orchestrator follows this file at the end of a run, after the human answered **Report them**, with the `plugin_gap:` lines they agreed to report; started any other way, every issue gets step 4. Then:
 - step 1 once;
 - step 2 per line, only skipping duplicates, asking nothing;
 - each line becomes its own issue of kind `workflow` (or `idea`); evidence = the run id, the agent named in the line, and the run's own `run.json` under `.idleflow/runs/active/` (`log.jsonl`'s last line is the previous run);

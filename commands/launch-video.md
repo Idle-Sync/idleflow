@@ -1,6 +1,5 @@
 ---
 description: "Prepare a launch kit from what shipped (video, channel posts, Open Graph image, release notes, landing copy); you publish it."
-disable-model-invocation: true
 argument-hint: "[what to launch]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion, Skill
 ---

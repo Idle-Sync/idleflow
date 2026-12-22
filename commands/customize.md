@@ -1,6 +1,5 @@
 ---
 description: "Change idleflow's settings for this project: limits, steps on or off, agent models and agent prompts."
-disable-model-invocation: true
 argument-hint: "[what to change]"
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion
 ---
@@ -21,7 +20,7 @@ Change: $ARGUMENTS
 
 ## 2. What to change
 
-When `$ARGUMENTS` (or the suggestion that brought you here) names the change, take it. Otherwise ask with AskUserQuestion: **A number** / **A step on or off** (routing too) / **An agent** (model, extra instructions, full replacement) / **Back to a default**, then the specifics in a second call:
+When `$ARGUMENTS` names the change, take it. When only the suggestion that brought you here names it, show it and ask **Apply** / **Not now** first. Otherwise ask with AskUserQuestion: **A number** / **A step on or off** (routing too) / **An agent** (model, extra instructions, full replacement) / **Back to a default**, then the specifics in a second call:
 
 - **Numbers.** `DIFF_LIMIT`, `DIFF_SLACK`, `MAX_IMPLEMENTERS` (1–8), `SIZE_M_IMPLEMENTERS` (1–8), `DEBATE_ROUNDS` (1–2), `MAX_RETRIES` (0–3), `SIZE_S_MAX`, `SIZE_M_MAX`, `SIZE_S_OVERRUN`, `REREVIEW_ALL_LINES`, `QUICK_MAX_LINES`, `QUICK_MAX_FILES`, `LARGE_REPO_LOC`, `SERVICES_START_SECONDS` (1–300), `LOCK_WAIT_SECONDS` (1–86400), `SCOPE_GROWTH_PCT` (1–1000), `SCOPE_CHANGES` (1–100), `CI_EVIDENCE_MINUTES` (1–720), `CI_EVIDENCE_TRIES` (1–5), and `DIFF_EXCLUDE_ADD` (space-separated `**/`-prefixed globs added to the diff gate's excludes). Show the current value and what it controls (the comment above it in `${CLAUDE_PLUGIN_ROOT}/config/idleflow.conf`).
 - **Steps.** `STEP_DEBATE`, `STEP_STACK`, `STEP_LIBRARIES`, `STEP_TOOLING`, `STEP_DOC_KEEPER`, `STEP_TEST_DESIGN` (an agent designs each task's test cases after the first plan), `STEP_MUTATION` (implementers break their own change to prove the tests catch it), `STEP_DESIGN` (designer and design reviewer for work an end user sees), `STEP_DESIGN_OPTIONS` (three design directions to choose from before the design system is written; only when the design step runs), `STEP_UX` (the reviewer that uses the app as end users would, on UI tasks; `auto` when the repo has an approved preview): `auto` (the run's own condition), `on`, `off`.

@@ -143,7 +143,7 @@ api_docs: unset
 - `gate`: the definition of done; run on the base before building, by each implementer after its last change, by the correctness reviewer, and after the merge. Under `gate_runs: once`, tasks run `gate_quick` and the full gate runs once after the merge.
 - `coverage` and `mutation`: when set, each implementer measures its changed lines with them and the correctness reviewer checks the result; unset, the implementer's hand-made mutation sweep stands in.
 - `preview`: started only through `idleflow-run.sh preview`. Under `preview_in: main`, screens are checked once from the main checkout after the last merge, and the plan writes a browser criterion as `verify: browser after merge`.
-- `shared_resources`: a task whose plan section names one under `uses:` holds it while each of its commands runs through `idleflow-run.sh exec`. Declare one only when it cannot be split per task.
+- `shared_resources`: `<name> — <what uses it>` parts separated by `;`. A task whose plan section names one under `uses:` holds it while each of its commands runs through `idleflow-run.sh exec`. Declare one only when it cannot be split per task.
 - `worktree_setup`: never link the main checkout's `node_modules`, `.venv` or `venv` into a worktree.
 - `commit_format`: the subject says what changed and reads on its own in `git log`; run and task ids go in the body (`Run:`, `Task:`), never the subject; `idleflow-run.sh commit-style` prints the format in force.
 - `care`: how careful a run is; `procedures/modes.md` has the steps. Missing or `unset` means `mvp`.
