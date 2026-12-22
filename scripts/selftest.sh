@@ -1215,6 +1215,13 @@ for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0
 lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
 touch "$rel"; wait "$lk"
 check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
+# one task's commands in one session share what it holds; the same task from another session waits
+rm -f "$rel"; IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+ssa="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --wait 1 device -- echo same-ran 2>&1)"; ssarc=$?
+ssb="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-b bash "$RUN" lock --wait 1 device -- echo other-ran 2>&1)"; ssbrc=$?
+touch "$rel"; wait "$lk"
+check "the same task's command from another session waits for the holder, and one from the holder's session goes on" '[ "$ssarc" = 0 ] && echo "$ssa" | has -x same-ran && [ "$ssbrc" = 69 ] && ! echo "$ssb" | has other-ran && echo "$ssb" | has "session sess-a"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
 check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
