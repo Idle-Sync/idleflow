@@ -2475,6 +2475,7 @@ check "generated_docs: none keeps no file"    '[ "$(cd "$f" && bash "$RUN" docs)
 rm -rf "$f"
 
 echo "--- prompt contracts"
+check "every shell script the plugin ships can be run by its path" '[ -z "$(for f in "$HERE"/*.sh; do [ -x "$f" ] || echo "$f"; done)" ] && [ -z "$(git -C "$HERE/.." ls-files -s -- scripts 2>/dev/null | awk '"'"'$4 ~ /\.sh$/ && $1 != "100755"'"'"')" ]'
 # The prompts' wording is free to change; what they name must exist. These read the names from the
 # files themselves, so a trim, a rewrite or a new prompt is checked without a list kept by hand.
 pc_docs() { find "$HERE/../commands" "$HERE/../agents" "$HERE/../procedures" "$HERE/../skills" "$HERE/../templates" -name "*.md"; printf "%s\n" "$HERE/../README.md" "$HERE/../setup.md"; }
