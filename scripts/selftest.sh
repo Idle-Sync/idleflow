@@ -422,6 +422,9 @@ check "report fails when none written"  '! bash "$RUN" report T1 2>/dev/null'
 ( cd "$wt" && printf 'x\ny\nz\n' > src/code.py && printf '%s\n' $(seq 1 50) > README.md && printf 'task: T1\nstatus: done\n' > .idleflow-run/result.md && git add src/code.py README.md && commit -m "T1: code" )
 r="$(bash "$RUN" report T1)"
 check "report copied into the run folder" '[ -f .idleflow/runs/active/tasks/T1/report.md ] && grep -q "status: done" "$r"'
+tfr="$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_first_report)"; idleflow_rt set .idleflow/runs/active/run.json tasks.T1.t_first_report 5; bash "$RUN" report T1 >/dev/null
+check "a later report keeps the first report's time, which ends the build" '[ -n "$tfr" ] && [ "$tfr" != null ] && [ "$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_first_report)" = 5 ] && [ "$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_report)" -gt 5 ]'
+idleflow_rt set .idleflow/runs/active/run.json tasks.T1.t_first_report "$tfr"
 touch -t 200001010000 "$wt/.idleflow-run/result.md"; echo "edited: yes" >> "$r"
 g="$(bash "$RUN" gate T1)"
 check "gate keeps a newer run copy"    'grep -q "edited: yes" "$r"'
@@ -1353,6 +1356,16 @@ pstack="$(bash "$RUN" exec T2 -- sh -c 'cat "$IDLEFLOW_TMP/stack.txt"')"
 check "a task's preview gets its whole stack's ports and database name" 'read -r ps_api ps_db ps_name <<< "$pstack"; [ "$ps_api" = "$(bash "$RUN" get tasks.T2.port_api)" ] && [ "$ps_db" = "$(bash "$RUN" get tasks.T2.port_db)" ] && echo "$ps_name" | has -x "idleflow_[0-9]*_[0-9]*_t2"'
 bash "$RUN" preview T2 stop >/dev/null; sleep 1
 check "preview stop ends it, and leaves no pid file behind" '! kill -0 "$pid" 2>/dev/null && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ] && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid.runtime ]'
+# a pid file holding 0, 1, -1 or no number is never signalled: kill -- -1 would reach every process the
+# user owns. kill is a logging function here, so a broken guard still sends no signal.
+pk="$scratch/pid-kills"; : > "$pk"; mkdir -p .idleflow/runs/active/tasks/T2/jobs/99
+for bad in 1 0 -1 x 01 4294967296 4294967297 2147483648; do
+  printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/preview.pid; printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/jobs/99/pid
+  ( kill() { printf '%s\n' "$*" >> "$pk"; return 0; }; export -f kill; export pk
+    bash "$RUN" preview T2 stop; bash "$RUN" stop T2 99; bash "$RUN" wait T2 99 --watch "$(bash "$RUN" get id)" "$bad" "$(( $(date +%s) + 2 ))" ) >/dev/null 2>&1
+done
+rm -f .idleflow/runs/active/tasks/T2/preview.pid; rm -f .idleflow/runs/active/tasks/T2/jobs/99/pid; rmdir .idleflow/runs/active/tasks/T2/jobs/99
+check "no pid of 0, 1 or a non-number is ever signalled, from a preview, a job or a watcher" '[ ! -s "$pk" ]'
 # a preview whose server has already exited leaves no pid file either: the pid of a process that has ended
 sh -c 'exit 0' & gone=$!; wait "$gone"
 printf '%s\n' "$gone" > .idleflow/runs/active/tasks/T2/preview.pid; printf '%s\n' "$gone" > .idleflow/runs/active/tasks/T2/preview.pid.runtime

@@ -1856,7 +1856,11 @@ job_dir() { echo "$ACTIVE/tasks/$1/jobs/$2"; }
 # (on Git Bash a runtime's pid is a Windows one). The job leads its own process group. Once the
 # command has ended and no process of the group is left, the job is marked ended and never
 # signalled again: its pid may since belong to someone else.
-job_pid() { cat "$1/pid" 2>/dev/null || true; }
+# A pid read from a file or an argument is signalled only when it is a number from 2 to 2^31-1:
+# kill -- -1 signals every process the user owns, 0 the caller's own group, and a longer number can
+# wrap to either.
+signal_safe() { [[ "${1:-}" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$1" -gt 1 ] && [ "$1" -le 2147483647 ]; }
+job_pid() { local p; p="$(cat "$1/pid" 2>/dev/null || true)"; if signal_safe "$p"; then echo "$p"; fi; }
 # Once the command has ended its own pid may be reused, so only the group is asked about then; the
 # bare pid stands in for the group only while the job's own shell still runs (where there are no
 # process groups). A pid that names a process started after the job (pid_state) is another's: a
@@ -1919,7 +1923,7 @@ stop_job() { # stop_job <job dir>: TERM to the whole group, KILL after 5 s; 143 
 # reused by another process.
 gone_job() { # gone_job <task-id> <job> <process group or empty> <deadline or empty> <watch|stop|empty>
   local n=0
-  if [ -z "$5" ] || [ -z "$3" ] || [ -z "$4" ]; then
+  if [ -z "$5" ] || ! signal_safe "$3" || [ -z "$4" ]; then
     echo "[idleflow] job $2 of $1: its run folder is gone (finished or moved aside); this waiter ends without checking its processes" >&2
     exit 1
   fi
@@ -2642,7 +2646,7 @@ stop_run_processes() { # stop_run_processes [trust]
 # no pid is given out while a group of that id still has members, so such a group is the new one's.
 preview_alive() { # preview_alive <pid file>
   local pid; pid="$(cat "$1" 2>/dev/null || true)"
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  signal_safe "$pid" || return 1
   kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null || return 1
   [ "$(pid_state "$pid" "$1")" != later ]
 }
@@ -2652,7 +2656,7 @@ stop_preview() { # stop_preview <pid file> [trust]
   local pid n=0
   # the pid the runtime wrote goes with it, so a stopped or exited preview leaves nothing behind
   preview_alive "$1" || { rm -f "$1" "$1.runtime"; return 2; }
-  pid="$(cat "$1")"
+  pid="$(cat "$1")"; signal_safe "$pid" || { rm -f "$1" "$1.runtime"; return 2; }
   if [ "$(pid_state "$pid" "$1")" = ours ] || [ -n "${2:-}" ]; then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     while { kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; } && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
@@ -2722,6 +2726,9 @@ copy_report() {
   mkdir -p "$ACTIVE/tasks/$tid"
   cp "$src" "$dst"
   idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_report" "$(date +%s)"
+  # the first report ends the build and starts the reviews, which every fix round adds to
+  case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.t_first_report" 2>/dev/null || true)" in
+    ""|null) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" "$(date +%s)";; esac
   native_path "$dst"
 }
 
@@ -3231,6 +3238,8 @@ JSON
         # epoch seconds, so the retro's time log can subtract them without date parsing
         idleflow_rt setmany "$ACTIVE/run.json" "tasks.$tid.port" "$port" "tasks.$tid.port_api" "$kpa" \
           "tasks.$tid.port_db" "$kpd" "tasks.$tid.t_start" "$(date +%s)"
+        # a task built again from its base (a rebuild after a conflict or a blocked file) is reviewed again
+        [ -n "$keep" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" null
         # the commit the first tasks branch from is the base a later gate is compared against
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
         [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
@@ -3414,14 +3423,14 @@ JSON
       d="$(job_dir "$tid" "$job")"
       while [ -d "$d" ] && [ ! -f "$d/pid" ] && [ ! -f "$d/status" ] && [ "$(date +%s)" -lt "$6" ]; do sleep 0.2; done
       p="$(job_pid "$d")"
-      if [[ "$p" =~ ^[0-9]+$ ]]; then set -- "$1" "$2" "$3" "${4:-}" "$p" "$6"
+      if signal_safe "$p"; then set -- "$1" "$2" "$3" "${4:-}" "$p" "$6"
       # still no group, and its folder went while it waited: whatever the active run is now, it is not this one
       elif [ ! -d "$d" ] || [ "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)" != "${4:-}" ]; then gone_job "$tid" "$job" "" "" ""; fi
     elif [ "$cmd" = wait ] && [ "${3:-}" = --watch ] && [ "${5:-}" = - ]; then
       # no group, and its run is no longer the active one: the job with that number is another run's
       gone_job "$tid" "$job" "" "" ""
     fi
-    if [ "$cmd" = wait ] && [ "${3:-}" = --watch ] && [[ "${5:-}" =~ ^[0-9]+$ ]] && [[ "${6:-}" =~ ^[0-9]+$ ]]; then
+    if [ "$cmd" = wait ] && [ "${3:-}" = --watch ] && signal_safe "${5:-}" && [[ "${6:-}" =~ ^[0-9]+$ ]]; then
       [ "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || true)" = "${4:-}" ] || gone_job "$tid" "$job" "$5" "$6" watch
       await_job "$tid" "$job" watch "$5" "$6"
     fi
