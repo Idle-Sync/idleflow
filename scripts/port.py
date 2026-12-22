@@ -92,14 +92,8 @@ def quoted(text):
 def skill(out, name, fields, body, harness):
     lead = ("The plugin root is two folders above this skill's folder. Read `<plugin root>/procedures/harness.md` "
             "first: how to read this text on %s.\n\n" % NAMES[harness])
-    head, human = "", fields.get("disable-model-invocation") == "true"
-    if human and harness == "codex":
-        write(os.path.join(out, "skills", name, "agents", "openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")
-    elif human:
-        head = "disable-model-invocation: true\n"
-        lead = "Only the human starts this: without their word, stop here.\n\n" + lead
-    write(os.path.join(out, "skills", name, "SKILL.md"), "---\nname: %s\ndescription: %s\n%s---\n\n%s%s" % (
-        name, quoted(fields["description"]), head, lead, body))
+    write(os.path.join(out, "skills", name, "SKILL.md"), "---\nname: %s\ndescription: %s\n---\n\n%s%s" % (
+        name, quoted(fields["description"]), lead, body))
 
 
 def common(out, harness, notes):

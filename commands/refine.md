@@ -1,6 +1,5 @@
 ---
 description: "Walk a written PRD's researched edge cases with you, one topic at a time, recording each decision."
-disable-model-invocation: true
 argument-hint: "[area]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

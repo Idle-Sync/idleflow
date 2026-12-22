@@ -1,6 +1,5 @@
 ---
 description: "Change idleflow's settings for this project: limits, steps on or off, agent models and agent prompts."
-disable-model-invocation: true
 argument-hint: "[what to change]"
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion
 ---

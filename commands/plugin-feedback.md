@@ -1,6 +1,5 @@
 ---
 description: "Report a bug, bad decision or idea about idleflow itself as a GitHub issue, after you confirm the draft."
-disable-model-invocation: true
 argument-hint: "<what went wrong or what you want>"
 allowed-tools: Bash, Read, Glob, Grep, AskUserQuestion
 ---
