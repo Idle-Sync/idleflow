@@ -6038,8 +6038,8 @@ Task: $tid"
       case "$had" in
         ""|null)
           idleflow_rt set "$ACTIVE/run.json" "$key" "$(json_str "$cmd")"
-          # its baseline is the code merged so far, never the commit before the run's first task
-          if [ "$key" = gate ] && run_has_tasks; then idleflow_rt setmany "$ACTIVE/run.json" gate_base null baseline_red null; fi
+          # its baseline is the code merged so far, fixed now, never the commit before the run's first task
+          if [ "$key" = gate ] && run_has_tasks; then idleflow_rt setmany "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\"" baseline_red null; fi
           echo "the active run uses it from now on";;
         "$cmd") ;;
         skipped) echo "the active run goes on without $key, as chosen, until it ends";;
