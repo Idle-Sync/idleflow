@@ -661,6 +661,9 @@ bash "$RUN" new unapproved >/dev/null 2>&1
 out="$(bash "$RUN" wt add T5 2>&1)"; rc=$?
 check "an unapproved setup command never runs (exit 7)" '[ "$rc" = 7 ] && echo "$out" | has "not approved" && [ ! -e .idleflow/worktrees/T5/.setup-ran ]'
 check "commands lists it as unapproved" 'bash "$RUN" commands | has "^unapproved worktree_setup: ln -s"'
+# a command only the conventions on disk hold runs nowhere: commands says so, and never as approved or not
+cp .idleflow/conventions.md "$scratch/conv-uc"; printf 'gate_quick: echo quick\n' >> .idleflow/conventions.md; cuc="$(bash "$RUN" commands)"; cp "$scratch/conv-uc" .idleflow/conventions.md
+check "commands names a command the conventions on disk hold and HEAD does not as uncommitted" 'echo "$cuc" | has -x "uncommitted gate_quick: echo quick" && ! echo "$cuc" | has "approved gate_quick"'
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor warns about an unapproved command" 'echo "$doc" | has "^warn commands: not approved by you yet.*fix: read the command, then idleflow-run.sh approve worktree_setup$"'
 bash "$RUN" wt rm T5; bash "$RUN" finish done >/dev/null

@@ -6026,6 +6026,9 @@ Task: $tid"
     # every repo command with its committed text and whether this person approved it
     for key in $REPO_COMMANDS; do
       cmd="$(repo_command "$key")"
+      # one the conventions on disk hold and HEAD does not runs nowhere until it is committed
+      disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+      if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "uncommitted $key: $disk"; continue; fi
       [ -n "$cmd" ] || continue
       if command_approved "$key" "$cmd"; then echo "approved $key: $cmd"; else echo "unapproved $key: $cmd"; fi
     done
