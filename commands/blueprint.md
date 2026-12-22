@@ -1,6 +1,5 @@
 ---
 description: "Save a stack-free blueprint of one reusable feature or mechanism to your library, to build again in any project."
-disable-model-invocation: true
 argument-hint: "<the part to save>"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

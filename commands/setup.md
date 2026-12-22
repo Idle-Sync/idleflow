@@ -1,6 +1,5 @@
 ---
 description: "Set idleflow up in a project that already has code: map it, ask the repo's rules once and write the project docs."
-disable-model-invocation: true
 argument-hint: "[one line on what the project is]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

@@ -559,7 +559,7 @@ rules_block_file() {
   for f in AGENTS.md CLAUDE.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
   if purpose_local && has_rules_block CLAUDE.local.md; then echo CLAUDE.local.md; fi
 }
-is_tracked() { "${G[@]}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
+is_tracked() { "${G[@]}" ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }  # a name, never a pattern
 # Whether a CLAUDE.local.md at the root keeps Claude Code from reading the team's AGENTS.md files: not when
 # a CLAUDE.md there already does, nor when the human chose in their own settings which files are read
 # (Project instructions in /config; read here, never written).
@@ -950,6 +950,8 @@ resume_task() {
   fi
   # a round whose reviewers were running again: its fix was done before --review, whatever the report says
   [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != reviewing ] || { echo gate; return 0; }
+  # a round the human asked for, on a task no review rejects, goes on as that round too
+  [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != fixing ] || { echo fix; return 0; }
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
   else
@@ -1707,10 +1709,12 @@ release_ports() { # release_ports [<task-id>]
 # plan's "## Shared resources" section, and each task's plan section names the ones its commands use
 # (`uses:`). While a command of a task that uses one runs, that task holds it: a command of another
 # task (or another run, or another repo on this machine naming the same resource) waits for it, and
-# every command of the holding task goes on, so a server a task started never blocks the task's own
-# tests. A gate holds every declared resource.
+# every command of the holding task in the same session goes on, so a server a task started never
+# blocks the task's own tests; that task's command from another session waits, and so does any taker
+# while a holder an older idleflow wrote (no session in its owner) still runs. A gate holds every
+# declared resource.
 # Each resource is a folder of the user's temp folder, resources/<name>, holding its owner
-# (`<repo>\t<run id>\t<task>`) and one file per process holding it, named by its pid, under the short
+# (`<repo>\t<run id>\t<task>\t<session>`) and one file per process holding it, named by its pid, under the short
 # lock resources/<name>.mutex. A holder that has died, or whose pid now names a later process, is
 # dropped, and a resource with no holder left is free.
 resource_name_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; }
@@ -1735,7 +1739,13 @@ declared_resources() {
 }
 # Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
 gate_resources() {
-  local r out; out="$(declared_resources)"
+  local r out
+  # a malformed part of conventions' line declares nothing: the gate stops at it, as plan-check would
+  out="$(declared_resources --bad)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || { echo "shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none. Nothing ran" >&2; return 1; }
+  done <<< "$out"
+  out="$(declared_resources)"
   while IFS= read -r r; do
     [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
   done <<< "$out"
@@ -1771,6 +1781,10 @@ resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <
     n=$((n + 1)); [ "$n" -lt 50 ] || return 1; sleep 0.1
   done
 }
+# Who holds a resource: the repo, the run, the task and the session. Commands of one task in one session
+# share what it holds (a server it started and the tests that use it); another session's job of the same
+# task waits, so two sessions never work one resource at once. Without a session id, the task alone.
+lock_owner() { printf '%s\t%s\t%s\t%s' "$REPO" "$1" "$2" "${CLAUDE_CODE_SESSION_ID:-}"; } # lock_owner <run id> <task>
 take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
   local d="$1/$2" rc=1
   resource_mutex "$d" || return 1
@@ -1792,11 +1806,15 @@ give_resource() { # give_resource <dir> <name>
   unlock_dir "$d.mutex"
 }
 # who holds a resource, for a message: its owner's run and task, and its repo
-resource_holder() { # resource_holder <dir> <name>
-  local o r i t; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
+resource_holder() { # resource_holder <dir> <name> [<asking owner>]
+  local o r i t sid; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
   [ -n "$o" ] || { echo "a command that has just ended"; return 0; }
-  IFS=$'\t' read -r r i t <<< "$o"
-  echo "$t of run $i in $(native_path "$r")"
+  IFS=$'\t' read -r r i t sid <<< "$o"
+  echo "$t of run $i in $(native_path "$r")${sid:+, session $sid}"
+  # the same task from a session that has ended (a cleared or restarted one): its job runs on
+  if [ -n "$sid" ] && [ -n "${3:-}" ] && [ "${o%$'\t'*}" = "${3%$'\t'*}" ] && [ "$sid" != "${3##*$'\t'}" ]; then
+    echo "  (this task's own job from another session; when that session is gone, end the job with idleflow-run.sh stop $t <job>)"
+  fi
 }
 # Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
 # it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
@@ -3443,7 +3461,7 @@ JSON
     # what ran and where, so a job cited as evidence can be checked: "base <sha>" or "task"
     printf '%s\n' "$q" > "$jd/command"
     if [ "${#uses[@]}" -gt 0 ]; then
-      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(printf '%s\t%s\t%s' "$REPO" "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
+      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(lock_owner "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
     fi
     if [ -n "$on_base" ]; then echo "base $(task_base "$tid")" > "$jd/checkout"; else echo task > "$jd/checkout"; fi
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
@@ -3528,6 +3546,11 @@ JSON
     # or what the human asked for this run alone (--asking, --care). Recorded in run.json when a run
     # is active, so every later step reads the same modes.
     asking="$(conventions_value asking)"; care="$(conventions_value care)"
+    # a run that recorded its modes keeps them (a step-up included): only an option changes one
+    if [ -f "$ACTIVE/run.json" ]; then
+      ra="$(idleflow_rt get "$ACTIVE/run.json" asking 2>/dev/null || true)"; rc="$(idleflow_rt get "$ACTIVE/run.json" care 2>/dev/null || true)"
+      if [ -n "$ra" ] && [ "$ra" != null ] && [ -n "$rc" ] && [ "$rc" != null ]; then asking="$ra"; care="$rc"; fi
+    fi
     while [ $# -gt 0 ]; do
       case "$1" in
         --asking) asking="${2:?--asking needs pair, normal or autopilot}"; shift 2;;
@@ -3728,6 +3751,9 @@ JSON
     [ "$cv" = approve ] || { echo "approved: $tid has no approving correctness review (review/$tid-correct.md: ${cv:-none})" >&2; exit 4; }
     rj="$(rejecting_reviews "$tid")"
     [ -z "$rj" ] || { echo "approved: $tid's reviews still reject: ${rj% }" >&2; exit 4; }
+    # a fix round under way has reviews still to run again, whatever the ones on file say
+    case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" in
+      fixing|moving) echo "approved: $tid has a fix round under way; its reviews run again first (idleflow-run.sh round $tid --review)" >&2; exit 4;; esac
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"approved"'
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" "\"$sha\""
     echo "approved $tid at ${sha:0:12}"
@@ -3752,7 +3778,7 @@ JSON
     done
     [ "${1:-}" = -- ] && shift
     if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: idleflow-run.sh lock [--wait <seconds>] <resource>... -- <command...>" >&2; exit 2; fi
-    [ -n "$owner" ] || owner="$(printf '%s\t%s\t%s' "$REPO" "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
+    [ -n "$owner" ] || owner="$(lock_owner "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
     dir="$(resource_dir)" || exit 1; mkdir -p "$dir"
     # taken in one order, all or none at a time, so two holders never each wait on the other
     sorted=(); while IFS= read -r r; do sorted+=("$r"); done < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort -u); names=("${sorted[@]}")
@@ -3776,9 +3802,9 @@ JSON
       [ -z "$busy" ] || lock_release
       lock_sig_check
       [ -n "$busy" ] || break
-      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy")" >&2; waited=1; fi
+      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy" "$owner")" >&2; waited=1; fi
       if [ $(( $(date +%s) - started )) -ge "$wait_s" ]; then
-        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
+        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy" "$owner"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
         trap - EXIT; exit "$LOCK_BUSY"
       fi
       sleep 1
@@ -4089,8 +4115,15 @@ JSON
     # The round that answers a task's rejecting reviews, chosen by step 7: rebuild is a retry, the others
     # a fix. It is counted here and only here, so a resume that finds the round under way goes on with
     # it instead of counting it again or throwing its commits away.
-    tid="${1:?task-id}"; kind="${2:-}"; check_task_id "$tid"; active_id >/dev/null
-    case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: idleflow-run.sh round <task-id> rebuild|report|edit|message|--review" >&2; exit 1;; esac
+    # `edit --asked` is the human's own fix round on a task no review rejects (a finding below a reject
+    # threshold, or a change asked for at a checkpoint): counted as a fix, its reviews chosen by rereview
+    tid="${1:?task-id}"; kind="${2:-}"; asked=""; check_task_id "$tid"; active_id >/dev/null
+    # with --asked, the review kinds whose findings the human asked about follow; they always look again
+    if [ "${3:-}" = --asked ]; then
+      [ "$kind" = edit ] || { echo "round: --asked goes with edit only" >&2; exit 1; }
+      asked=1; shift 3; for k in "$@"; do case "$k" in correct|conform|design|api|security|ux) asked="$asked $k";; *) echo "round: '$k' is no review kind" >&2; exit 1;; esac; done
+    fi
+    case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: idleflow-run.sh round <task-id> rebuild|report|edit|message|--review, or round <task-id> edit --asked" >&2; exit 1;; esac
     state="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     rej="$(rejecting_reviews "$tid")"
     if [ "$kind" = --review ]; then
@@ -4098,7 +4131,7 @@ JSON
       if [ "$state" = fixing ]; then
         # what runs again: the rejecting reviews; after an edit, every reviewer rereview says to run (all
         # of them when it cannot tell); after a rebuild, every review, since none saw the rebuilt code
-        aside="$rej"
+        aside="$rej $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.asked" 2>/dev/null | sed 's/^null$//')"
         case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true)" in
           rebuild) aside="correct conform design api security ux";;
           edit)
@@ -4113,7 +4146,7 @@ JSON
       echo "round: $tid's fix is done; reviews moved aside: $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.aside" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"; exit 0
     fi
     case "$state" in fixing|moving) echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5;; esac
-    [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
+    [ -n "$rej" ] || [ -n "$asked" ] || { echo "round: $tid has no rejecting review for a round to answer; a fix the human asks for is round $tid edit --asked" >&2; exit 1; }
     p="$(wt_path "$tid")"
     [ -d "$p" ] || { echo "round: $tid has no worktree to fix in" >&2; exit 1; }
     if [ "$kind" = rebuild ]; then
@@ -4128,7 +4161,7 @@ JSON
     fi
     # the round is recorded before it is counted: a stop between the two counts one round too few, never two
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
-    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\"}"
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\",\"asked\":$(json_str "${asked#1}")}"
     if [ "$kind" = rebuild ]; then
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.retries" 1; idleflow_rt inc "$ACTIVE/run.json" retries 1
     else
@@ -4136,9 +4169,11 @@ JSON
     fi
     # the attempt the reviews rejected stays on record, with what they found and the commit they saw
     nr="$(( $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || echo 0) + $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || echo 0) ))"
-    history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
-      echo "round: $tid's rejected attempt could not be written to the work history" >&2
-    echo "round: $kind for $tid, answering: ${rej% }"
+    if [ -n "$rej" ]; then
+      history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
+        echo "round: $tid's rejected attempt could not be written to the work history" >&2
+    fi
+    rej="${rej% }"; [ -n "$rej" ] || rej="what the human asked for"; echo "round: $kind for $tid, answering: $rej"
     ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
@@ -4483,7 +4518,13 @@ Task: $tid"
     # A file the human had changed before the run (new wrote the list) is theirs to commit: it is never
     # added, so their own staging of it stays as it was
     mine=(); ex=()
-    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); ex+=(":(exclude,literal)${e:3}"); done < "$ACTIVE/dirty-before"; fi
+    # an untracked one git now ignores can never be added, and git refuses a pathspec naming it, so it
+    # gets no exclude
+    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do
+      mine+=("${e:3}")
+      if ! is_tracked "${e:3}" && "${G[@]}" check-ignore -q --no-index -- "${e:3}" 2>/dev/null; then continue; fi
+      ex+=(":(exclude,literal)${e:3}")
+    done < "$ACTIVE/dirty-before"; fi
     ensure_union_merge
     # every project's architecture, design and decision docs, wherever system_dir keeps them; the licence
     # only under the system track
@@ -4634,8 +4675,9 @@ Task: $tid"
     release_ports
     # the repo commands and shared files as committed now, which the approvals check
     conventions_to_run
-    # the base has moved, so the gate's baseline and the base's known failures are taken again
-    idleflow_rt set "$ACTIVE/run.json" gate_base null
+    # the base has moved, so the gate's baseline and the base's known failures are taken again, on
+    # the commit the run goes on from, fixed now, before any task can merge onto it
+    idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\""
     idleflow_rt set "$ACTIVE/run.json" baseline_red null
     [ ! -f "$ACTIVE/known-failures.md" ] || bash "$0" keep --move known-failures.md >/dev/null
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
@@ -5653,13 +5695,21 @@ Task: $tid"
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "repo $key: none"; exit 0;; esac
     command_approved "$key" "$cmd" || { echo "$key is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare;
+    # they are read before anything is prepared, so a malformed one stops it with nothing run
+    NAMES_IN="$(gate_resources)" || exit 2
     tmp_base=""
     case "$target" in
       main) dir="$REPO"; log="$ACTIVE/repo-$key-main.log";;
       base)
         log="$ACTIVE/repo-$key-base.log"
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
-        if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
+        if [ -z "$gb" ] || [ "$gb" = null ]; then
+          # HEAD is the base only while none of the run's own code is on it
+          case "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || true)" in *'"t_merge"'*)
+            echo "repo-gate base: no baseline was taken before this run's tasks merged, and HEAD holds their code; set gate_base to the commit before the first merge (idleflow-run.sh set gate_base '\"<sha>\"')" >&2; exit 1;; esac
+          gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""
+        fi
         if [ "$gb" = "$head" ]; then
           if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1
@@ -5677,9 +5727,7 @@ Task: $tid"
          [ -d "$dir" ] || { echo "repo-gate: no worktree for $target" >&2; exit 1; };;
     esac
     echo "repo $key ($target): $cmd" >&2
-    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
-    NAMES_IN="$(gate_resources)" || exit 2
-    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
+    owner="$(lock_owner "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
     case "$target" in
@@ -5720,6 +5768,7 @@ Task: $tid"
     if [ "$#" -lt 2 ]; then echo "group-gate: skipped, the group has one task, which its own gate checked"; exit 0; fi
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "group-gate: skipped, the run has no $key"; exit 0;; esac
+    NAMES_IN="$(gate_resources)" || exit 2
     if [ "$(idleflow_rt get "$ACTIVE/run.json" baseline_red 2>/dev/null || true)" = true ]; then
       echo "group-gate: skipped, the gate already fails on the base, so a failure of the group could not be told from it"; exit 0
     fi
@@ -5761,8 +5810,7 @@ Task: $tid"
       done
       ( run_worktree_setup _group-gate "$tmp" )
     }
-    NAMES_IN="$(gate_resources)" || exit 2
-    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" _group-gate)"
+    owner="$(lock_owner "$(active_id)" _group-gate)"
     gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
       local grc=0
       ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" /dev/null bash -c "$cmd" ) > "$1" 2>&1 || grc=$?
@@ -6104,6 +6152,9 @@ Task: $tid"
     # every repo command with its committed text and whether this person approved it
     for key in $REPO_COMMANDS; do
       cmd="$(repo_command "$key")"
+      # one the conventions on disk hold and HEAD does not runs nowhere until it is committed
+      disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+      if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "uncommitted $key: $disk"; fi
       [ -n "$cmd" ] || continue
       if command_approved "$key" "$cmd"; then echo "approved $key: $cmd"; else echo "unapproved $key: $cmd"; fi
     done
@@ -6113,8 +6164,30 @@ Task: $tid"
     case " $REPO_COMMANDS " in *" $key "*) ;; *) echo "approve: unknown command key '$key'" >&2; exit 1;; esac
     cmd="$(repo_command "$key")"
     [ -n "$cmd" ] || { echo "approve: no committed $key in .idleflow/conventions.md" >&2; exit 1; }
+    # what the human read must be what runs: an edit on disk is committed first
+    disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+    if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "approve: $key on disk ($disk) differs from the committed one ($cmd); commit .idleflow/conventions.md first, so the one approved is the one that runs" >&2; exit 1; fi
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
+    # the active run took its copy of the commands at its start: one it had none of (a greenfield run's
+    # gate, agreed once there is code) reaches it now; one it already runs is kept until the next run.
+    # worktree_setup is not taken mid-run: the worktrees of one group would be prepared differently.
+    if [ -f "$ACTIVE/run.json" ]; then
+      had="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
+      case "$(idleflow_rt get "$ACTIVE/run.json" skipped 2>/dev/null || true)" in *"\"$key\""*) had=skipped;; esac
+      if [ "$key" = worktree_setup ] && run_has_tasks; then had=setup; fi
+      case "$had" in
+        ""|null)
+          idleflow_rt set "$ACTIVE/run.json" "$key" "$(json_str "$cmd")"
+          # its baseline is the code merged so far, fixed now, never the commit before the run's first task
+          if [ "$key" = gate ] && run_has_tasks; then idleflow_rt setmany "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\"" baseline_red null; fi
+          echo "the active run uses it from now on";;
+        "$cmd") ;;
+        skipped) echo "the active run goes on without $key, as chosen, until it ends";;
+        setup) echo "the active run's worktrees are made without it until the run ends";;
+        *) echo "the active run keeps its own $key until it ends: $had";;
+      esac
+    fi
     ;;
   route)
     # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
@@ -6263,7 +6336,8 @@ Task: $tid"
             for w in "${cmd[@]}"; do case "$w" in "{model}") run+=("$m");; "{prompt}") run+=("Reply with the single word ok.");; *) run+=("$w");; esac; done
             # a probe that hangs is cut off where timeout exists (macOS has none by default)
             if command -v timeout >/dev/null 2>&1; then run=(timeout 120 "${run[@]}"); fi
-            if out="$("${run[@]}" 2>&1 < /dev/null)"; then
+            # a headless call fires the prompt hook too: the cleanup leaves it alone
+            if out="$(IDLEFLOW_CLEANUP_CHILD=1 "${run[@]}" 2>&1 < /dev/null)"; then
               models_mark "$m" yes probe || exit 1
               echo "$tier: $m (available)"; break
             # only an answer that says the model is refused counts; a network error, a missing login
@@ -6334,6 +6408,7 @@ Task: $tid"
         key="${1:?KEY}"; val="${2:?value}"
         idleflow_conf_valid "$key" "$val" || { echo "custom set: '$key=$val' is not a setting this project may use (see scripts/conf.sh)" >&2; exit 1; }
         case "$key" in
+          MODEL_PROMPT_CLEANUP) ;;
           MODEL_*) known_agent "$(echo "${key#MODEL_}" | tr 'A-Z_' 'a-z-')";;
           REPLACED_*) echo "custom set: REPLACED_ keys are written by custom replace and custom merge" >&2; exit 1;;
         esac
@@ -6522,6 +6597,14 @@ Task: $tid"
       elif [ "$(printf '%s\n%s\n' 2.1.332 "$ccv" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = 2.1.332 ]; then check_line ok routing-messages "Claude Code $ccv routes your own messages"
       else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
     fi
+    if [ "${PROMPT_CLEANUP:-off}" = on ]; then
+      case "$(harness)" in
+        claude|codex)
+          if ! grep -q "^cleanup $(harness) " "$MODELS_PLUGIN"; then check_line warn prompt-cleanup "on, but config/models.conf has no cleanup line for $(harness), so no message is cleaned"
+          else check_line ok prompt-cleanup "on; each message you type goes to the model with a restatement beside it"; fi;;
+        *) check_line warn prompt-cleanup "on, but $(harness)'s prompt hook cannot add a restatement, so no message is cleaned" "/idleflow:customize PROMPT_CLEANUP off";;
+      esac
+    fi
 
     # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check
     unset_ok=""; if [ ! -f "$CONVENTIONS" ] && [ "$(purpose_value)" = oneoff ]; then unset_ok=1; fi
@@ -6675,6 +6758,7 @@ Task: $tid"
         approved\ *) check_line ok commands "${line#approved }";;
         unapproved\ *) key="${line#unapproved }"; key="${key%%:*}"
           check_line warn commands "not approved by you yet, so it never runs: ${line#unapproved }" "read the command, then idleflow-run.sh approve $key";;
+        uncommitted\ *) check_line warn commands "on disk but not committed, so no run uses it: ${line#uncommitted }" "commit .idleflow/conventions.md";;
       esac
     done <<< "$(bash "$0" commands 2>/dev/null || true)"
 

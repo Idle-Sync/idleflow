@@ -383,7 +383,7 @@ kg_start=$(date +%s); kg_rc=$(kill_rc "$(printf "%099999d" 0 | tr 0 "(")"); kg_s
 check "the kill guard gives up on a run of 99999 '(' within its time" "[ $kg_rc = 2 ] && [ $kg_secs -lt 8 ]"
 check "the kill guard is a Bash hook" 'grep -q "kill-guard.sh" "$HERE/../hooks/hooks.json" && idleflow_rt get "$HERE/../hooks/hooks.json" hooks.PreToolUse | has "\"matcher\":\"Bash\""'
 old_rc() { printf '%s' "$2" | IDLEFLOW_TEST_BASH_MAJOR=3 bash "$HERE/$1" >/dev/null 2>&1; echo $?; }
-check "on a bash older than 4 every hook script allows instead of blocking" '( for h in kill-guard attribution-guard ownership-guard context-hook route-classify; do [ "$(old_rc $h.sh "{}")" = 0 ] || exit 1; done ) && [ "$(old_rc kill-guard.sh "{\"cwd\":\"$(native "$wt")\",\"tool_input\":{\"command\":\"pkill -f vite\"}}")" = 0 ]'
+check "on a bash older than 4 every hook script allows instead of blocking" '( for h in kill-guard attribution-guard ownership-guard context-hook route-classify prompt-cleanup; do [ "$(old_rc $h.sh "{}")" = 0 ] || exit 1; done ) && [ "$(old_rc kill-guard.sh "{\"cwd\":\"$(native "$wt")\",\"tool_input\":{\"command\":\"pkill -f vite\"}}")" = 0 ]'
 check "every script a hook runs marks itself a hook before it sources rt.sh" '( for h in $(grep -ho "scripts/[a-z-]*\.sh" "$HERE"/../hooks/hooks.json "$HERE"/../hooks/*.mjs | sort -u); do case "$h" in */rt.sh) continue;; esac; [ "$(grep -A2 -x "IDLEFLOW_HOOK=1" "$HERE/../$h" | grep -c "^source \"\$HERE/rt.sh\"")" = 1 ] || exit 1; done )'
 check "on a bash older than 4 idleflow-run.sh stops with what to do" 'out="$(IDLEFLOW_TEST_BASH_MAJOR=3 bash "$RUN" conf 2>&1)"; [ $? = 2 ] && case "$out" in *"needs bash 4 or newer"*) true;; *) false;; esac'
 # unpinned_actions <workflows dir>: prints each uses: line that is not pinned; exit 2 when there is no workflow.
@@ -661,6 +661,10 @@ bash "$RUN" new unapproved >/dev/null 2>&1
 out="$(bash "$RUN" wt add T5 2>&1)"; rc=$?
 check "an unapproved setup command never runs (exit 7)" '[ "$rc" = 7 ] && echo "$out" | has "not approved" && [ ! -e .idleflow/worktrees/T5/.setup-ran ]'
 check "commands lists it as unapproved" 'bash "$RUN" commands | has "^unapproved worktree_setup: ln -s"'
+# a command only the conventions on disk hold runs nowhere: commands says so, and never as approved or not
+cp .idleflow/conventions.md "$scratch/conv-uc"; printf 'gate_quick: echo quick\n' >> .idleflow/conventions.md; sed -i.bak 's/^worktree_setup: .*/worktree_setup: echo edited/' .idleflow/conventions.md
+cuc="$(bash "$RUN" commands)"; bash "$RUN" approve worktree_setup >/dev/null 2>&1; cuap=$?; cp "$scratch/conv-uc" .idleflow/conventions.md; rm -f .idleflow/conventions.md.bak
+check "commands names what only the conventions on disk hold, still lists the committed command that runs, and approve waits for the commit" 'echo "$cuc" | has -x "uncommitted gate_quick: echo quick" && ! echo "$cuc" | has "approved gate_quick" && echo "$cuc" | has -x "uncommitted worktree_setup: echo edited" && echo "$cuc" | has "^unapproved worktree_setup: ln -s" && [ "$cuap" = 1 ]'
 doc="$(bash "$RUN" doctor 2>/dev/null; true)"
 check "doctor warns about an unapproved command" 'echo "$doc" | has "^warn commands: not approved by you yet.*fix: read the command, then idleflow-run.sh approve worktree_setup$"'
 bash "$RUN" wt rm T5; bash "$RUN" finish done >/dev/null
@@ -1233,6 +1237,13 @@ for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0
 lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
 touch "$rel"; wait "$lk"
 check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
+# one task's commands in one session share what it holds; the same task from another session waits
+rm -f "$rel"; IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
+ssa="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --wait 1 device -- echo same-ran 2>&1)"; ssarc=$?
+ssb="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-b bash "$RUN" lock --wait 1 device -- echo other-ran 2>&1)"; ssbrc=$?
+touch "$rel"; wait "$lk"
+check "the same task's command from another session waits for the holder, and one from the holder's session goes on" '[ "$ssarc" = 0 ] && echo "$ssa" | has -x same-ran && [ "$ssbrc" = 69 ] && ! echo "$ssb" | has other-ran && echo "$ssb" | has "session sess-a"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
 check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
@@ -1240,6 +1251,9 @@ for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
 bash "$RUN" finish "done" >/dev/null 2>&1
 printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
 bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
+gbad="$(bash "$RUN" repo-gate base 2>&1)"; gbadc=$?
+check "a gate refuses a malformed part of shared_resources when it reads the line, before it runs" '[ "$gbadc" = 2 ] && echo "$gbad" | has -F "shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'" && [ ! -s .idleflow/runs/active/repo-gate-base.log ]'
+sed -i.bak 's/; they reset it$//' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; git add -u && commit -q -m "resources fixed"
 rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
 for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
 ( seen .idleflow/runs/active/repo-gate-base.log "waiting for the shared resource" && sleep 10; touch "$rel" ) & rl=$!
@@ -1264,6 +1278,15 @@ cp .idleflow/conventions.md "$d-conv.bak"
 printf 'gate: grep -q x src/keep.py && echo "gate-ok${CLAUDECODE:+ under an agent}"\n' >> .idleflow/conventions.md
 git add .idleflow/conventions.md && commit -q -m "gate"
 bash "$RUN" new gated >/dev/null 2>&1
+# commands approved while a run is active, in a repo of their own: a gate the run had none of reaches
+# it with its baseline taken anew; one it runs, one it skipped and a worktree setup stay as they were
+gl="$(mktemp -d)"; ( cd "$gl" && git init -q && mkdir -p .idleflow src && printf 'gate: unset\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -q -m base ) >/dev/null 2>&1
+glo="$(cd "$gl" && bash "$RUN" new gate-later >/dev/null 2>&1; bash "$RUN" wt add T1 >/dev/null 2>&1; bash "$RUN" set gate_base '"abc"' >/dev/null; bash "$RUN" skip gate_quick
+  printf 'gate: true\ngate_quick: true\nworktree_setup: true\n' > .idleflow/conventions.md && commit -a -m cmds
+  bash "$RUN" approve gate; bash "$RUN" get gate; bash "$RUN" get gate_base
+  printf 'gate: echo other\ngate_quick: true\nworktree_setup: true\n' > .idleflow/conventions.md && commit -a -m other
+  bash "$RUN" approve gate; bash "$RUN" get gate; bash "$RUN" approve gate_quick; bash "$RUN" approve worktree_setup; bash "$RUN" get worktree_setup; echo end)"
+check "a gate approved mid-run reaches a run that had none with its baseline on the merged code; one it runs, one it skipped and a worktree setup stay" 'printf "%s\n" "$glo" | tr "\n" "|" | has -x "approved gate: true|the active run uses it from now on|true|[0-9a-f]\{40\}|approved gate: echo other|the active run keeps its own gate until it ends: true|true|approved gate_quick: true|the active run goes on without gate_quick, as chosen, until it ends|approved worktree_setup: true|the active run.s worktrees are made without it until the run ends||end|"'
 printf 'dirty\n' >> src/keep.py; bash "$RUN" approve gate >/dev/null
 check "the base gate refuses a dirty checkout" '! bash "$RUN" repo-gate base >/dev/null 2>&1'
 git checkout -q -- src/keep.py; git config --local --unset idleflow.approved-gate
@@ -1857,8 +1880,12 @@ check "mvp under learning: shadow runs as normal, as blitz does" 'echo "$out" | 
 out="$(bash "$RUN" modes --care fast 2>"$scratch/modes.err")"
 check "a care not on the ladder is normal, with a warning that names the ladder" 'echo "$out" | has -x "care: normal" && has -F "is not blitz, mvp, normal or strict; using normal" "$scratch/modes.err"'
 printf 'asking: sideways\ncare: strict\n' >> .idleflow/conventions.md
-out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
+# a run that has not recorded its modes yet reads them from the conventions
+bash "$RUN" set asking null; bash "$RUN" set care null; out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
 check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
+# once recorded, a care the run stepped up to stays: modes with no option prints it and changes nothing
+bash "$RUN" modes --care normal >/dev/null 2>&1; mk="$(bash "$RUN" modes 2>&1)"
+check "modes with no option keeps the modes a run recorded, a step-up included" '[ "$mk" = "$(printf "asking: normal\ncare: normal")" ] && [ "$(bash "$RUN" get care)" = normal ]'
 out="$(bash "$RUN" modes --care blitz --asking autopilot)"
 check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
 bash "$RUN" set learning '"shadow"'; out="$(bash "$RUN" modes --care blitz 2>"$scratch/modes.err")"; bash "$RUN" set learning null
@@ -2184,10 +2211,13 @@ check "a fix stopped before the branch moved goes on from the rebased commits, i
 check "a stopped round goes on as that round, counted once, with the rejection it answers" '[ "$(bash "$RUN" get tasks.T10.resume_at)" = fix ] && [ "$(bash "$RUN" get tasks.T10.fixes)" = 1 ] && [ -f .idleflow/runs/active/review/T10-correct.md ] && [ "$(git show "idleflow/$rid/T10:src/t10.py")" = "$(printf "f10\nf10b")" ]'
 check "a rejection no round answers waits for its remedy, kept across a rebase while the approvals and gate go, and a new rejection in a re-review goes on to the reviews" '[ "$(bash "$RUN" get tasks.T11.resume_at)" = remedy ] && [ -f .idleflow/runs/active/review/T11-correct.md ] && [ ! -f .idleflow/runs/active/review/T11-conform.md ] && [ ! -f .idleflow/runs/active/tasks/T11/gate.json ] && [ "$(bash "$RUN" get tasks.T11.base_sha)" = "$(git rev-parse HEAD)" ] && [ "$(bash "$RUN" get tasks.T12.resume_at)" = gate ] && [ "$(bash "$RUN" get tasks.T12.retries)" = 1 ]'
 check "a task that starts again keeps its retries and fixes, and its commits on a branch of their own" '[ "$(bash "$RUN" get tasks.T3.retries)" = 1 ] && [ "$(bash "$RUN" get tasks.T3.fixes)" = 2 ] && [ -z "$(bash "$RUN" get tasks.T3.base_sha)" -o "$(bash "$RUN" get tasks.T3.base_sha)" = null ] && [ "$(bash "$RUN" get tasks.T5.retries)" = 0 ] && [ "$(git rev-parse "idleflow/$rid/T3-before-resume")" = "$t3_sha" ] && [ "$(git rev-parse "idleflow/$rid/T5-before-resume")" = "$t5_sha" ] && ! git show-ref -q --verify "refs/heads/idleflow/$rid/T3" && [ ! -f .idleflow/runs/active/review/T3-correct.md ] && [ -f .idleflow/runs/active/review/T3-correct.1.md ] && [ -z "$(git worktree list | grep _resume-)" ]'
-check "resume takes the base failures again" '[ "$(bash "$RUN" get gate_base)" = null ] && [ ! -f .idleflow/runs/active/known-failures.md ] && [ -f .idleflow/runs/active/known-failures.1.md ]'
+check "resume takes the base failures again, on the commit it goes on from" '[ "$(bash "$RUN" get gate_base)" = "$(git rev-parse HEAD)" ] && [ ! -f .idleflow/runs/active/known-failures.md ] && [ -f .idleflow/runs/active/known-failures.1.md ]'
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"
 check "wt add --keep gives a kept task its worktree on its branch as it is, from the base it records" '[ "$(git -C "$wr4b" rev-parse HEAD)" = "$(git rev-parse "idleflow/$rid/T4")" ] && [ -f "$wr4b/src/t4-new.py" ] && [ "$(bash "$RUN" get tasks.T4.base_sha)" = "$(git rev-parse HEAD)" ]'
 check "wt add --keep refuses a task with no branch of its own" '! bash "$RUN" wt add T3 --keep 2>/dev/null'
+gbr="$(mktemp -d)"; ( cd "$gbr" && git init -q && mkdir -p .idleflow src && printf 'gate: true\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -m base && bash "$RUN" new gb && bash "$RUN" approve gate && bash "$RUN" wt add T1 && bash "$RUN" set tasks.T1.t_merge 1 && bash "$RUN" set gate_base null ) >/dev/null 2>&1
+gbn="$(cd "$gbr" && bash "$RUN" repo-gate base 2>&1)"; gbc=$?
+check "with no baseline once a task has merged, the base gate refuses to take HEAD for it" '[ "$gbc" = 1 ] && echo "$gbn" | has "no baseline was taken before this run.s tasks merged"'
 check "a kept task claims its ports afresh, since resume gave back the stopped run's claims" '[ -n "$(bash "$RUN" get tasks.T4.port)" ] && [ "$(bash "$RUN" get tasks.T4.port)" != null ] && [ "$(bash "$RUN" get tasks.T4.port_db)" != null ]'
 bash "$RUN" wt rm T4
 wr2b="$(bash "$RUN" wt add T3 2>/dev/null)"
@@ -2467,6 +2497,7 @@ check "generated_docs: none keeps no file"    '[ "$(cd "$f" && bash "$RUN" docs)
 rm -rf "$f"
 
 echo "--- prompt contracts"
+check "every shell script the plugin ships can be run by its path" '[ -z "$(for f in "$HERE"/*.sh; do [ -x "$f" ] || echo "$f"; done)" ] && [ -z "$(git -C "$HERE/.." ls-files -s -- scripts 2>/dev/null | awk '"'"'$4 ~ /\.sh$/ && $1 != "100755"'"'"')" ]'
 # The prompts' wording is free to change; what they name must exist. These read the names from the
 # files themselves, so a trim, a rewrite or a new prompt is checked without a list kept by hand.
 pc_docs() { find "$HERE/../commands" "$HERE/../agents" "$HERE/../procedures" "$HERE/../skills" "$HERE/../templates" -name "*.md"; printf "%s\n" "$HERE/../README.md" "$HERE/../setup.md"; }
@@ -3092,6 +3123,59 @@ CLAUDE_CODE_SESSION_ID=s-4 idleflow_rt usage "$scratch/us.json" open
 check "a resume ends the span of the session before it and starts its own" '[ "$(idleflow_rt get "$scratch/us.json" spans | grep -c "\[\"s-3\",\"2026-01-01T10:00:00Z\",\"20.*\[\"s-4\",\"20[^\"]*\",null\]")" = 1 ]'
 ( cd "$us" && bash "$RUN" new use-b >/dev/null 2>&1; CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) > "$scratch/us.out" 2>&1
 check "a run whose transcripts are not there finishes as before" 'has "finished: done" "$scratch/us.out" && ! has "token use could not" "$scratch/us.out"'
+echo "--- prompt cleanup: the fast tier restates a typed message beside it (PROMPT_CLEANUP=on)"
+pq="$(mktemp -d)"; pqb="$pq/bin"; mkdir -p "$pqb" "$pq/repo/.idleflow" "$pq/cache"
+( cd "$pq/repo" && git init -q && echo PROMPT_CLEANUP=on > .idleflow/idleflow.conf )
+# a model command like the real ones: the request on stdin, Codex refusing a folder outside git unless told
+for h in claude codex; do cat > "$pqb/$h" <<'EOF'
+#!/bin/sh
+printf '%s|' "$(basename "$0")" "$@" | tr '\n' ' ' >> "$PQ_LOG"; echo >> "$PQ_LOG"
+prev=""; for a; do [ "$prev" != --settings ] || cat "$a" > "$PQ_LOG.settings" 2>/dev/null; prev="$a"; done
+ask="$(cat)"
+case "$(basename "$0") $*" in "codex "*) git rev-parse --git-dir >/dev/null 2>&1 || case " $* " in *" --skip-git-repo-check "*) ;; *) exit 1;; esac;; esac
+# a slow child: on Windows a native one, as node is behind the real CLI, its pid a Windows one
+if [ -n "${PQ_SLEEP:-}" ] && [ -n "${PQ_PY:-}" ]; then
+  "$PQ_PY" -c 'import subprocess, sys; c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%s)" % sys.argv[2]]); open(sys.argv[1], "w").write(str(c.pid)); c.wait()' "$PQ_LOG.pid" "$PQ_SLEEP"
+elif [ -n "${PQ_SLEEP:-}" ]; then sleep "$PQ_SLEEP" & echo $! > "$PQ_LOG.pid"; wait; fi
+[ -z "${PQ_FAIL:-}" ] || exit 1
+case "$ask" in *"tidy up the readme"*) echo CLEAR;; *"Write nothing after"*) printf 'Asks how the cache works.\nmore\n';; *) printf 'Find why the login failed.\n<goal>the cause</goal>\n';; esac
+EOF
+chmod +x "$pqb/$h"
+  # Windows' Python finds only a command with an extension, as npm's .cmd shims are
+  [ -z "$on_windows" ] || printf '@bash "%%~dp0%s" %%*\r\n' "$h" > "$pqb/$h.cmd"
+done
+pqrun() { local p="$1" x="${2:-}"; shift $(($# < 2 ? 1 : 2)); printf '{"prompt":"%s","cwd":"%s"%s}' "$p" "$(native "$pq/repo")" "$x" | (cd "$pq/repo" && env -u CLAUDE_CODE_ENTRYPOINT -u IDLEFLOW_CLEANUP_CHILD PATH="$pqb:$PATH" PQ_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PQ_H:-claude}" "$@" bash "$HERE/prompt-cleanup.sh"); }
+pqw="$(pqrun "fix the login thing from yesterday, check logs")"; pqq="$(pqrun "how does the cache work here?")"; pqc="$(pqrun "please tidy up the readme file")"
+check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request."'
+# what the stub logged, shown when a check fails: its arguments, and the settings file it was given
+pqlog="$(cat "$pq/log" 2>/dev/null)"; pqset="$(cat "$pq/log.settings" 2>/dev/null)"
+check "the model runs with no tools, MCP servers, hooks or saved session, and the message never goes in its command line" 'echo "$pqlog" | has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--settings|" && echo "$pqlog" | has -F "|--no-session-persistence|" && [ "$pqset" = "{\"disableAllHooks\":true}" ] && ! echo "$pqlog" | has -i "login"'
+check "a question gets the one-line intent only, and a clear message no restatement" 'echo "$pqq" | has -F "cleanup: Asks how the cache works.\"" && ! echo "$pqq" | has more && [ "$pqc" = "{\"systemMessage\": \"cleanup: already clear\"}" ]'
+pqv="$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=claude-vscode)"
+: > "$pq/log"
+pqs="$(pqrun "/idleflow:fix the login thing now")$(pqrun "yes do it")$(pqrun "<task-notification> the run has finished now </task-notification>")$(pqrun "fix the login thing from yesterday" ',"agent_id":"a1"')$(pqrun "fix the login thing from yesterday" "" IDLEFLOW_CLEANUP_CHILD=1)$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=sdk-cli)"
+check "a command, a short reply, text a program sends, a subagent, a headless run and the cleanup's own call get nothing and start no model" '[ -z "$pqs" ] && [ ! -s "$pq/log" ]'
+check "a typed message that only starts with a tag, or one typed in an editor's extension, is still cleaned" 'pqrun "<Button> overlaps the footer, fix it" | has "additionalContext" && echo "$pqv" | has "additionalContext"'
+pqf="$(pqrun "fix the login thing from yesterday" "" PQ_FAIL=1)"; pqt0=$(date +%s); pqt="$(pqrun "fix the login thing from yesterday" "" PQ_SLEEP=5 IDLEFLOW_TEST_CLEANUP_SECONDS=1 ${on_windows:+PQ_PY=${_IDLEFLOW_PY:-python}})"; pqt1=$(date +%s)
+# the seconds it took and what became of the stub's own child, shown when the check fails
+pqel=$((pqt1 - pqt0)); pqps="no pid file"
+if [ -s "$pq/log.pid" ] && [ -n "$on_windows" ]; then
+  if tasklist //FI "PID eq $(cat "$pq/log.pid")" 2>/dev/null | has -w "$(cat "$pq/log.pid")"; then pqps="alive $(cat "$pq/log.pid")"; else pqps="gone"; fi
+elif [ -s "$pq/log.pid" ]; then if kill -0 "$(cat "$pq/log.pid")" 2>/dev/null; then pqps="alive $(cat "$pq/log.pid")"; else pqps="gone"; fi; fi
+check "a model call that fails or runs out of time adds nothing, within the timeout, and what it started ends with it" '[ -z "$pqf" ] && [ -z "$pqt" ] && [ "$pqel" -lt 4 ] && [ "$pqps" = gone ]'
+: > "$pq/log"; printf 'claude fast alias:sonnet\n' > "$pq/repo/.idleflow/models.conf"; pqrun "fix the login thing from yesterday" > /dev/null
+(cd "$pq/repo" && bash "$RUN" custom set MODEL_PROMPT_CLEANUP frontier) >/dev/null 2>&1; pqrun "fix the login thing from yesterday" > /dev/null
+check "the project's models.conf and MODEL_PROMPT_CLEANUP, set the usual way, change the model" '[ "$(cut -d"|" -f4 "$pq/log" | tr "\n" " ")" = "sonnet opus " ]'
+rm -f "$pq/repo/.idleflow/models.conf"; echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"
+pqx="$(PQ_H=codex pqrun "fix the login thing from yesterday")"; pqm="$(PQ_H=codex pqrun "fix the login thing from yesterday" ',"model":"gpt-test-sol"')"; pqg="$(PQ_H=grok pqrun "fix the login thing from yesterday")"; pqa="$(PQ_H=antigravity pqrun "fix the login thing from yesterday")"
+check "on Codex the hook reads the same payload and runs outside git, read-only, with no saved session, and with no model list at the session's model, named in the payload or the default; Grok Build and Antigravity get nothing" 'echo "$pqx" | has "additionalContext" && has "^codex|exec|-s|read-only|.*--ephemeral|--skip-git-repo-check|-|" "$pq/log" && [ "$(grep -c -F "|-m|" "$pq/log")" = 1 ] && has -F "|-m|gpt-test-sol|" "$pq/log" && echo "$pqm" | has additionalContext && [ -z "$pqg$pqa" ]'
+# a model command planted in the project, even with the current folder on PATH, is never run
+printf '#!/bin/sh\ntouch "%s/planted-ran"\n' "$pq" > "$pq/repo/claude"; chmod +x "$pq/repo/claude"; [ -z "$on_windows" ] || printf '@bash "%%~dp0claude" %%*\r\n' > "$pq/repo/claude.cmd"
+echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; pqrun "fix the login thing from yesterday" "" PATH="$pq/repo:$pqb:$PATH" > /dev/null; rm -f "$pq/repo/claude" "$pq/repo/claude.cmd"
+check "a model command planted in the project is never run, even with that folder on PATH" '[ ! -e "$pq/planted-ran" ]'
+pqd="$(cd "$pq/repo" && IDLEFLOW_HARNESS=grok bash "$RUN" doctor 2>/dev/null; true)"
+echo PROMPT_CLEANUP=off > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"; pqo="$(pqrun "fix the login thing from yesterday")"
+check "doctor names a harness that cannot clean, and with PROMPT_CLEANUP off nothing runs" 'echo "$pqd" | has "^warn prompt-cleanup: on, but grok.s prompt hook cannot" && [ -z "$pqo" ] && [ ! -s "$pq/log" ]'
 echo "--- context use: measured by a hook in idleflow repos only"
 cx="$(mktemp -d)"; cxh="$(mktemp -d)"
 mkdir -p "$cxh/.claude/plugins"
@@ -3668,7 +3752,7 @@ cxd="$scratch/codex"; cxp="$cxd/plugins/idleflow"; cxpy="${_IDLEFLOW_PY:-python3
 check "every command and skill is a Codex skill, and every agent a file Codex reads" '[ "$cxc" = 0 ] && [ "$(find "$cxp/skills" -name SKILL.md | wc -l)" -eq "$(find "$HERE/../commands" "$HERE/../skills" -name "*.md" -not -path "*/reference/*" | wc -l)" ] && [ "$(find "$cxp/codex-agents" -name "*.toml" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ]'
 cxlost="$(grep -rhoE '<plugin root>/[A-Za-z0-9_./-]+[.](md|sh|js|py|conf|json)' "$cxp/skills" "$cxp/procedures" "$cxp/agents" | sort -u | while IFS= read -r f; do [ -f "$cxp/${f#*/}" ] || echo "$f"; done)"
 check "every file the package's prompts name by its full path is in it, and none names a folder or variable Codex does not have" '[ "$cxc" = 0 ] && [ -z "$cxlost" ] && has -rF "<plugin root>/ISSUES.md" "$cxp/skills" && ! grep -rqE "CLAUDE_PLUGIN_ROOT|(^|[^a-z])commands/[a-z<>-]+[.]md" "$cxp/skills" "$cxp/procedures" "$cxp/agents" "$cxp/codex-agents"'
-check "a command the human alone starts stays so on Codex" '[ "$(find "$cxp/skills" -name openai.yaml | wc -l)" -eq "$(grep -l "^disable-model-invocation: true" "$HERE"/../commands/*.md "$HERE"/../skills/*/SKILL.md | wc -l)" ]'
+check "an agent may start every command and skill when the human asks, here and on Codex" '! grep -l "^disable-model-invocation:" "$HERE"/../commands/*.md "$HERE"/../skills/*/SKILL.md >/dev/null 2>&1 && [ -z "$(find "$cxp/skills" -name openai.yaml)" ]'
 check "the package's hooks are the plugin's guards, with nothing only Claude Code runs" 'has -F "ownership-guard.sh" "$cxp/hooks/hooks.json" && has -F "kill-guard.sh" "$cxp/hooks/hooks.json" && ! has -F "modules" "$cxp/hooks/hooks.json" && has -xF "worktrees_in: inside" "$cxp/templates/conventions.md"'
 mkdir -p "$scratch/cxrepo" && git -C "$scratch/cxrepo" init -q
 (cd "$scratch/cxrepo" && bash "$cxp/scripts/idleflow-run.sh" models; bash "$RUN" models; IDLEFLOW_HARNESS=grok bash "$cxp/scripts/idleflow-run.sh" models) 2>/dev/null | grep '^harness: ' > "$scratch/pharness.out"
@@ -3678,11 +3762,11 @@ check "a package never overwrites a folder, nor lands in idleflow's own" 'echo "
 for ph in grok antigravity; do
   pk="$scratch/pk-$ph"; "$cxpy" "$HERE/port.py" "$ph" "$pk" > "$scratch/port.out" 2>&1; pc=$?
   check "$ph: every command is a skill, every agent is there, and no prompt names what only another tool has" '[ "$pc" = 0 ] && [ "$(find "$pk/skills" -name SKILL.md | wc -l)" -eq "$(find "$cxp/skills" -name SKILL.md | wc -l)" ] && [ "$(find "$pk/agents" -name "*.md" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ] && ! grep -rqE "CLAUDE_PLUGIN_ROOT|codex-agents|(^|[^a-z])commands/[a-z<>-]+[.]md" "$pk/skills" "$pk/procedures" "$pk/agents" "$pk/ISSUES.md" "$pk/config"'
-  check "$ph: a command the human alone starts says so" '[ "$(grep -l "^Only the human starts this" "$pk"/skills/*/SKILL.md | wc -l)" -eq "$(find "$cxp/skills" -name openai.yaml | wc -l)" ]'
+  check "$ph: no skill is closed to an agent: its header names it and describes it, nothing else" '[ -z "$(for f in "$pk"/skills/*/SKILL.md; do sed -n "2,/^---$/p" "$f" | grep -v "^---$" | grep -vE "^(name|description):"; done)" ]'
   ( cd "$scratch/cxrepo" && bash "$pk/scripts/idleflow-run.sh" agent planner; bash "$pk/scripts/idleflow-run.sh" models ) > "$scratch/port.out" 2>/dev/null
   check "$ph: idleflow runs from its package, knows the harness, and finds an agent and its tier" 'has -F "(tier planner, from its definition)" "$scratch/port.out" && has -xF "harness: $ph" "$scratch/port.out"'
 done
-check "Grok Build's hooks find the guards in its own variable" '[ "$(grep -c "GROK_PLUGIN_ROOT}/scripts/.*-guard.sh" "$scratch/pk-grok/hooks/hooks.json")" = 3 ] && ! has -F modules "$scratch/pk-grok/hooks/hooks.json"'
+check "Grok Build's hooks find the guards in its own variable, and leave out the prompt cleanup it cannot show" '[ "$(grep -c "GROK_PLUGIN_ROOT}/scripts/.*-guard.sh" "$scratch/pk-grok/hooks/hooks.json")" = 3 ] && ! has -F modules "$scratch/pk-grok/hooks/hooks.json" && ! has -F prompt-cleanup "$scratch/pk-grok/hooks/hooks.json" && has -F prompt-cleanup.sh "$cxp/hooks/hooks.json"'
 check "each of Antigravity's agents names one of its models and its tools" '[ "$(grep -hcE "^model: (pro|flash)$" "$scratch"/pk-antigravity/agents/*.md | sort -u)" = 1 ] && [ "$(grep -hc "^tools: " "$scratch"/pk-antigravity/agents/*.md | sort -u)" = 1 ] && ! grep -hE "^(model|tools):" "$scratch"/pk-antigravity/agents/*.md | grep -vE "^model: (pro|flash)$|^tools: \[(\"(edit_file|manage_task|read_file|run_command|search_web|write_file)\"(, )?)+\]$" | has .'
 # each guard as Antigravity starts it: in the plugin's folder, by its own hooks file's command
 pg="$(cd "$scratch/pk-antigravity" && "$cxpy" -c 'import json; [print(h["command"]) for g in json.load(open("hooks.json"))["idleflow"]["PreToolUse"] for h in g["hooks"]]' | tr -d '\r' | while IFS= read -r c; do printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":"/"}' | bash -c "$c"; echo "$?"; done | tr -d '\r' | tr '\n' ' ')"
@@ -3899,6 +3983,12 @@ sq="$(mktemp -d)"; sq="$(cd "$sq" && pwd)"
   && printf '<div class="strip"><img src="a.png" alt="a"></div>\n' > app/strip.html && printf '.strip img {\n  width: 36px;\n  height: 36px;\n}\n' > app/site.css \
   && git add -A && commit -m x )
 ss="$(cd "$sq" && bash "$SCAN" 2>/dev/null)"; su="$(cd "$sq" && bash "$HERE/ui-rules-scan.sh" 2>/dev/null)"
+# a server-side template is markup both scanners read; a named file they cannot read is named, not passed
+sbt="$(mktemp -d)"; ( cd "$sbt" && git init -q && mkdir -p resources/views app && printf '%s\n' '<h1 class="bg-gradient-to-r from-indigo-500 bg-clip-text">Hi</h1>' '<img src="a.png" alt="a">' > resources/views/home.blade.php && echo x > app/job.py \
+  && printf '%s\n' '<input name="email" {{ $attributes }}>' "<p>@lang('auth.failed')</p>" > resources/views/form.blade.php && printf '%s\n' '<input asp-for="Email" />' '<p>@T("Don'"'"'t")</p>' > app/Form.cshtml && git add -A && commit -m x ) >/dev/null 2>&1
+utf="$(cd "$sbt" && bash "$HERE/ui-rules-scan.sh" resources/views/form.blade.php app/Form.cshtml 2>&1)"
+sbl="$(cd "$sbt" && bash "$HERE/slop-scan.sh" resources/views/home.blade.php app/job.py 2>&1)"; ubl="$(cd "$sbt" && bash "$HERE/ui-rules-scan.sh" resources/views/home.blade.php app/job.py 2>&1)"
+check "a server-side template is read by both scanners, its own attribute splats and calls are no findings, and a named file they cannot read is named" 'echo "$sbl" | has "^gradient-text	resources/views/home.blade.php:1" && echo "$ubl" | has "^media-size	resources/views/home.blade.php:2" && echo "$sbl" | has -x "slop-scan: not a file type it reads, so not scanned: app/job.py" && echo "$ubl" | has -x "ui-rules-scan: not a file type it reads, so not scanned: app/job.py" && [ -z "$utf" ]'
 check "off-scale-spacing takes spacing utilities only, not every pixel value" 'echo "$ss" | has -x "off-scale-spacing	app/page.tsx:2	<div className=\"p-\[13px\]\"></div>" && ! echo "$ss" | has "off-scale-spacing	app/page.tsx:1"'
 check "design-drift leaves colours a framework requires and colours that are data, and keeps a CSS colour" '! echo "$ss" | has "design-drift	app/layout.tsx:[13]	" && echo "$ss" | has "design-drift	app/layout.tsx:4	"'
 check "a generated file is not scanned" '! echo "$ss" | has "app/graph.html"'
@@ -3924,6 +4014,10 @@ mkdir -p "$rq/.idleflow"; printf 'mode: repo\n' > "$rq/.idleflow/conventions.md"
 rsn="$(cd "$rq" && bash "$RUN" snapshot 2>&1)"; rhead="$(git -C "$rq" show --name-only --format= HEAD)"
 check "snapshot leaves out a file the human changed before the run, says so, and commits idleflow's" 'echo "$rsn" | has "README.md had changes of yours before this run" && ! echo "$rhead" | has -x README.md && ! git -C "$rq" diff --quiet HEAD -- README.md && echo "$rhead" | has -x .idleflow/conventions.md'
 check "under purpose team the union merge rule is committed, so every clone has it" 'echo "$rhead" | has -x .gitattributes && grep -qxF ".idleflow/lessons.md merge=union" "$rq/.gitattributes"'
+# a file of the human's untracked at the start, then kept out of git, is no pathspec git would refuse
+printf 'docs/research/draft.md\n' >> "$rq/.git/info/exclude"; printf 'a lesson\n' >> "$rq/.idleflow/lessons.md"
+rsi="$(cd "$rq" && bash "$RUN" snapshot 2>&1)"; rsic=$?
+check "snapshot still commits once a file the human had before the run is ignored" '[ "$rsic" = 0 ] && git -C "$rq" show HEAD:.idleflow/lessons.md | has -x "a lesson"'
 git -C "$rq" remote add origin "$rq/no-such-remote"; git -C "$rq" update-ref refs/remotes/origin/main HEAD; git -C "$rq" branch -q -u origin/main 2>/dev/null
 rbh="$(cd "$rq" && bash "$RUN" behind 2>&1)"
 check "behind says so when the fetch fails, instead of reading as up to date" 'echo "$rbh" | has "^behind: the fetch failed"'
@@ -3954,6 +4048,15 @@ gw2="$(cd "$gq" && bash "$RUN" wt add T2 HEAD 2>/dev/null)"; (cd "$gq" && bash "
 ( cd "$gw2" && echo c > c.txt && git add c.txt && commit -m "T2: c" ); printf 'verdict: reject\n' > "$ga/review/T2-correct.md"
 (cd "$gq" && bash "$RUN" set tasks.T2.fixes 2 >/dev/null); o1="$(cd "$gq" && bash "$RUN" round T2 edit 2>&1)"; o1c=$?
 check "a third fix round is refused, and the rejection goes to a rebuild" '[ "$o1c" = 4 ] && echo "$o1" | has "used its 2 fix rounds"'
+# a task no review rejects gets a fix round only when the human asks for one, counted as a fix
+rm -f "$ga/review/T2-correct.md"; (cd "$gq" && bash "$RUN" set tasks.T2.fixes 0 >/dev/null)
+o2="$(cd "$gq" && bash "$RUN" round T2 edit 2>&1)"; o2c=$?; o3="$(cd "$gq" && bash "$RUN" round T2 rebuild --asked 2>&1)"; o3c=$?
+o4="$(cd "$gq" && bash "$RUN" round T2 edit --asked design 2>&1)"; o4c=$?
+check "a fix round on an approved task is the human's to ask for, and counts as a fix" '[ "$o2c" = 1 ] && echo "$o2" | has "round T2 edit --asked" && [ "$o3c" = 1 ] && [ "$o4c" = 0 ] && echo "$o4" | has "answering: what the human asked for" && [ "$(cd "$gq" && bash "$RUN" get tasks.T2.fixes)" = 1 ]'
+printf 'verdict: approve\n' > "$ga/review/T2-correct.md"; ap="$(cd "$gq" && bash "$RUN" approved T2 2>&1)"; apc=$?
+check "no approval is recorded while an asked round is still fixing" '[ "$apc" = 4 ] && echo "$ap" | has "fix round under way" && [ "$(cd "$gq" && bash "$RUN" get tasks.T2.status)" != approved ]'
+printf 'verdict: approve\n' > "$ga/review/T2-design.md"; (cd "$gq" && bash "$RUN" round T2 --review >/dev/null 2>&1)
+check "the review whose finding the human asked about looks again, whatever files the fix touched" '[ ! -e "$ga/review/T2-design.md" ]'
 for k in scope_tasks0:2 scope_tasks:4 scope_minutes0:10 scope_minutes:10 scope_changes:0; do (cd "$gq" && bash "$RUN" set "${k%%:*}" "${k##*:}" >/dev/null); done
 s1="$(cd "$gq" && bash "$RUN" wt add T3 HEAD 2>&1)"; s1c=$?
 (cd "$gq" && bash "$RUN" set scope_tasks 2 >/dev/null); s2="$(cd "$gq" && bash "$RUN" wt add T3 HEAD 2>&1)"; s2c=$?

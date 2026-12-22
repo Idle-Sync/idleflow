@@ -31,6 +31,7 @@ Subcommands:
   models ingest <provider> <json> <out.tsv>  a provider's model list as "<id>\t<date>" lines
   models candidates|probe|refused|mark ... what a tier may be, how to check one, what a refusal says, the answer
   routehint <plugin-root>                 hook on UserPromptSubmit: prompt on stdin; prints its route as JSON
+  cleanuphook <plugin-root>               prompt-submit hook: the fast tier's restatement of a typed message, as the harness's hook output
   contexthook <plugin-conf>               hook on UserPromptSubmit and Stop: logs the session's context use, warns from the warn share
   settingshook <settings.json> add|remove|has <command>  the command as a UserPromptSubmit and Stop hook in that file
   conventionsslim <template> <past-lines> <conventions.md> [write]  the conventions file rebuilt on the current template
@@ -1448,6 +1449,13 @@ def models_parse(path, into, errors, plugin=True):
                 errors.append(where + "expected probe <harness> <command> ... {model} ... [{prompt}]")
             else:
                 into["probe"][words[1]] = words[2:]
+        elif head == "cleanup":
+            if not plugin:
+                errors.append(where + "cleanup lines belong in the plugin's models file only")
+            elif len(words) < 3 or "{model}" not in words[2:]:
+                errors.append(where + "expected cleanup <harness> <command> ... {model} ...")
+            else:
+                into["cleanup"][words[1]] = words[2:]
         elif head == "refused":
             if not plugin:
                 errors.append(where + "refused lines belong in the plugin's models file only")
@@ -1474,7 +1482,7 @@ def models_parse(path, into, errors, plugin=True):
 
 def models_load(plugin, project):
     """The plugin's models file with the project's lines over it, and every error in either."""
-    conf = {"tiers": None, "older": {}, "provider": {}, "select": {}, "probe": {}, "refused": {}, "recheck": 30}
+    conf = {"tiers": None, "older": {}, "provider": {}, "select": {}, "probe": {}, "cleanup": {}, "refused": {}, "recheck": 30}
     errors = []
     models_parse(plugin, conf, errors)
     if project != "-" and os.path.isfile(project):
@@ -2435,6 +2443,212 @@ def cmd_routehint(plugin_root):
         sys.exit(0)
 
 
+# --- prompt cleanup (the prompt-submit hook, PROMPT_CLEANUP=on) --------------------------------
+# The fast tier restates a message the human typed as a clear prompt, which goes to the main model
+# beside the human's own words, labelled as a restatement. Any failure, skip or unmet condition ends
+# silently with nothing added: the hook never blocks or changes a message.
+
+CLEANUP_ENV = "IDLEFLOW_CLEANUP_CHILD"  # set in the model call it starts, whose own hook then does nothing
+CLEANUP_MIN_WORDS = 4
+# the harnesses whose prompt-submit hook can add context; Grok Build drops what an allowing hook prints,
+# and Antigravity's own hooks have no such event (idleflow-run.sh doctor names them)
+CLEANUP_HARNESSES = ("claude", "codex")
+CLEANUP_SECONDS = 20  # below the hook's own timeout in hooks/hooks.json; the selftest sets a shorter one
+CLEANUP_FULL_KINDS = ("build", "mechanical", "research", "write", "plan", "review", "check")
+# the shape of a full prompt, in the way the main model's provider advises prompting it
+CLEANUP_SHAPES = {
+    "anthropic": "XML tags <goal>, <context>, <constraints> and <done_when>, one per part",
+    "openai": "Markdown headings # Goal, # Context, # Constraints and # Done when, one per part",
+    "google": "the labels Goal:, Context:, Constraints: and Done when:, one per part",
+}
+CLEANUP_PLAIN = "the labels Goal:, Context:, Constraints: and Done when:, one per part"
+CLEANUP_ASK = """You restate one message a human typed to a coding agent, for that agent to read beside the message itself. Never answer the message or carry it out.
+
+Reply in English whatever language the message is in. Correct typos and finish half sentences only where the meaning is certain.
+
+If the message is clear as written, reply with the single word CLEAR and nothing else.
+
+Otherwise the first line of your reply is the intent itself in one plain sentence, with no label, tag or markup. %s
+
+Add nothing the message does not say or plainly imply: no files, causes, steps or limits of your own.
+
+<message>
+%s
+</message>"""
+CLEANUP_LIGHT = "Write nothing after that line."
+CLEANUP_FULL = ("After that line, write the request as a prompt in %s: what is wanted, why, what the message "
+                "says about where or how, any limits it sets, and how to tell it is done. Leave out a part "
+                "the message gives nothing for.")
+CLEANUP_NOTE = ("The message as the human typed it is the real request. If this restatement disagrees with it "
+                "or seems wrong, ignore the restatement.")
+
+
+def cleanup_harness(plugin_root):
+    """The harness idleflow runs in, as idleflow-run.sh finds it."""
+    name = os.environ.get("IDLEFLOW_HARNESS", "")
+    if not name:
+        try:
+            with open(os.path.join(plugin_root, "config", "harness"), encoding="utf-8") as f:
+                name = f.readline().strip()
+        except OSError:
+            name = ""
+    return name or "claude"
+
+
+def cleanup_skip(payload):
+    """Why this message gets no cleanup, or None: not a message a person typed, or nothing to clean."""
+    if os.environ.get(CLEANUP_ENV):
+        return "the cleanup's own model call"
+    # a headless run (claude -p from a script, CI or idleflow's own probe) fires the hook too; the
+    # terminal, the editors' extensions and the desktop app are typed in
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return "not an interactive session"
+    if payload.get("agent_id") or payload.get("agent_type"):
+        return "a subagent"
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str):
+        return "no prompt"
+    text = prompt.strip()
+    # text another program sends (a harness's notices, a message from another session) is one tag whole
+    if re.match(r"<([A-Za-z][\w.:-]*)\b[^>]*>.*</\1>$", text, re.S):
+        return "sent by a program"
+    if text.startswith("/"):
+        return "a command"
+    if len(text.split()) < CLEANUP_MIN_WORDS:
+        return "a short reply"
+    return None
+
+
+def cleanup_command(plugin_root, root, harness, tier, session_model=None):
+    """The argv that runs the tier's model once, or None. A tier that inherits runs at the session's
+    model when the payload names it (Codex's does), else at the harness's default."""
+    conf = models_load(os.path.join(plugin_root, "config", "models.conf"),
+                       os.path.join(root, ".idleflow", "models.conf"))
+    if conf["errors"] or tier_of(conf, tier) is None:
+        return None
+    found = models_resolve(conf, harness, tier_of(conf, tier), models_default_cache())
+    line = conf["cleanup"].get(harness)
+    if not found or not line:
+        return None
+    model = found[0] if found[0] != "inherit" else session_model
+    if isinstance(model, str) and model:
+        return [model if w == "{model}" else w for w in line]
+    # the session's model: the harness's own default, so the model and the flag naming it are left out
+    at = line.index("{model}") if "{model}" in line else len(line)
+    return line[:max(at - 1, 0)] + line[at + 1:] if at < len(line) else list(line)
+
+
+def cleanup_run(argv, ask):
+    """The fast model's reply, stripped; '' on any failure or timeout. The message goes on stdin, never
+    in the command line, where other users' process lists and Windows' cmd.exe would see it."""
+    import shutil
+    import subprocess
+    import tempfile
+    # the command is looked up in absolute PATH folders only, never the current one: the hook runs in the
+    # project's folder, and on Windows a bare lookup tries that folder first (npm's .cmd shims are found)
+    here = os.path.realpath(os.getcwd())
+    found = None
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if not os.path.isabs(folder) or os.path.realpath(folder) == here:
+            continue
+        hit = shutil.which(argv[0], path=folder)
+        if hit and os.path.isabs(hit) and os.path.realpath(os.path.dirname(hit)) != here:
+            found = hit
+            break
+    if not found:
+        return ""
+    argv = [found] + argv[1:]
+    env = dict(os.environ, **{CLEANUP_ENV: "1"})
+    seconds = int(os.environ.get("IDLEFLOW_TEST_CLEANUP_SECONDS") or CLEANUP_SECONDS)
+    # its own process group, so a timeout ends a launcher's child too (npm's shims start one)
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    try:
+        # outside the repo: the call needs the message alone, not the project's instructions
+        with tempfile.TemporaryDirectory() as away:
+            settings = os.path.join(away, "settings.json")
+            with open(settings, "w", encoding="utf-8") as f:
+                f.write('{"disableAllHooks":true}\n')
+            argv = [settings if w == "{settings}" else w for w in argv]
+            child = subprocess.Popen(argv, cwd=away, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, **group)
+            try:
+                out, _ = child.communicate(ask.encode("utf-8"), timeout=seconds)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    os.killpg(child.pid, 9)
+                child.wait()
+                return ""
+    except Exception:
+        return ""
+    if child.returncode != 0:
+        return ""
+    return out.decode("utf-8", "replace").strip()
+
+
+def cleanup_result(payload, plugin_root, run=cleanup_run):
+    """(line for the human, context for the model): ('', '') when nothing is added."""
+    if cleanup_skip(payload):
+        return "", ""
+    cwd = payload.get("cwd") or os.getcwd()
+    root = repo_root(win_path(cwd)) if isinstance(cwd, str) else None
+    conf_path = os.path.join(root, ".idleflow", "idleflow.conf") if root else ""
+    if not root or not os.path.isfile(conf_path):
+        return "", ""
+    values = hint_conf(conf_path)
+    if values.get("PROMPT_CLEANUP") != "on":
+        return "", ""
+    harness = cleanup_harness(plugin_root)
+    if harness not in CLEANUP_HARNESSES:
+        return "", ""
+    argv = cleanup_command(plugin_root, root, harness, values.get("MODEL_PROMPT_CLEANUP") or "fast", payload.get("model"))
+    if argv is None:
+        return "", ""
+    prompt = payload["prompt"].strip()
+    found = hint_classify(prompt)
+    full = found is not None and found[0] in CLEANUP_FULL_KINDS and not prompt.endswith("?")
+    provider = models_load(os.path.join(plugin_root, "config", "models.conf"), "-")["provider"].get(harness)
+    how = CLEANUP_FULL % CLEANUP_SHAPES.get(provider, CLEANUP_PLAIN) if full else CLEANUP_LIGHT
+    # the message cannot close the tag it is quoted in
+    reply = run(argv, CLEANUP_ASK % (how, prompt.replace("</message>", "</ message>")))
+    if not reply:
+        return "", ""
+    if reply.strip(" .").upper() == "CLEAR":
+        return "cleanup: already clear", ""
+    lines = [l for l in reply.split("\n") if l.strip()]
+    if not full:
+        lines = lines[:1]
+    shown = "cleanup: " + lines[0].strip()
+    if len(lines) > 1:
+        shown += " (full prompt: %d lines)" % (len(lines) - 1)
+    context = ('<cleaned_restatement source="fast model, not the human">\n%s\n</cleaned_restatement>\n%s'
+               % ("\n".join(lines), CLEANUP_NOTE))
+    return shown, context
+
+
+def cleanup_output(harness, shown, context):
+    """The hook's output in the harness's own shape: a line the human sees, and context the model reads."""
+    out = {}
+    if shown:
+        out["systemMessage"] = shown
+    if context:
+        out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": context}
+    return out
+
+
+def cmd_cleanuphook(plugin_root):
+    try:
+        payload = read_payload()
+        shown, context = cleanup_result(payload, plugin_root)
+        if context or shown:
+            print(json.dumps(cleanup_output(cleanup_harness(plugin_root), shown, context), ensure_ascii=False))
+    except Exception:
+        pass
+    sys.exit(0)
+
+
 # --- context use ------------------------------------------------------------------------------
 # The context hook (UserPromptSubmit and Stop) measures how full the session's context window is
 # from its own transcript: the latest assistant turn's input, cache-read and cache-written tokens,
@@ -3024,7 +3238,7 @@ def main(argv):
         "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
         "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
-        "routeweights": cmd_routeweights, "routehint": cmd_routehint,
+        "routeweights": cmd_routeweights, "routehint": cmd_routehint, "cleanuphook": cmd_cleanuphook,
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
         "models": cmd_models,
         "conventionsslim": cmd_conventionsslim, "conventionslines": cmd_conventionslines,

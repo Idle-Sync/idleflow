@@ -1,6 +1,5 @@
 ---
 description: "Start a new project from an idea: brainstorm, market and stack research, PRD, project docs and the first commit."
-disable-model-invocation: true
 argument-hint: "[one-line idea]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---

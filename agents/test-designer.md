@@ -23,7 +23,7 @@ Inputs in your prompt: the issue path, `context.md`, the draft `plan.md`, the le
    - a task whose `invariants:` names any: for each invariant (its heading in `<folder>/invariants.md`), property-based, fuzz or deterministic-simulation cases that try to break it, whichever fits the code it guards (concurrency: simulated interleavings and crashes under a fixed seed; storage: generated operation sequences checked against a model; protocol: fuzzed and reordered messages);
    - a task with `api: true`: end-to-end cases across each real backend the interfaces in `<folder>/architecture.md` name, and a packaging case: pack the published package, install it in a clean folder, then import or run it.
 
-   An acceptance criterion no test or command can decide as written gets no case: it goes under "Criteria not checkable as written".
+   An acceptance criterion no test or command can decide as written gets no case: it goes under "Criteria to answer". So does a case that contradicts a criterion: it is written there, never as a plain case.
 
    Cover every class of case for what the task changes: the main behaviour, each boundary of its inputs and state, each way it can fail and what the end user or caller then sees, and recovery after a failure or an interruption. Leave out a case that only re-tests what an existing test already proves, and say which test proves it. A case for a file another task owns belongs to that task.
 5. **Strength.** Per task:
@@ -44,9 +44,10 @@ cases:
 coverage: <scoped command | none>
 mutation: <scoped command | sweep | none>
 
-## Criteria not checkable as written
-- <task-id> acceptance <n>: <why no test or command can decide it> → <a wording, no weaker, one can decide | none>
-<or the one line `none`, when every criterion can be decided>
+## Criteria to answer
+- <task-id> acceptance <n>: not checkable: <why no test or command can decide it> → <a wording, no weaker, one can decide | none>
+- <task-id> acceptance <n>: contradicted: <the case and what it expects> — <its source> → <the criterion as the case would have it>
+<or the one line `none`>
 
 ## Sources
 - <the research folder's failures-<class>.md, and the lessons, runs and debt entries used>
@@ -55,7 +56,7 @@ mutation: <scoped command | sweep | none>
 - <tool>: <what it would measure, for which stack, its source URL> | none
 ```
 
-Reply with only `test design: <n> cases across <k> tasks, <r> from lessons and findings, <s> from research, <u> criteria not checkable as written`.
+Reply with only `test design: <n> cases across <k> tasks, <r> from lessons and findings, <s> from research, <u> criteria not checkable, <c> contradicted`.
 
 ## Rules
 
