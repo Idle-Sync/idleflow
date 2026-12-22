@@ -3470,8 +3470,10 @@ JSON
     # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
     # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
+    # the wrapper's folder goes on PATH in the shell's own form: on Windows $ACTIVE can be C:/..., whose
+    # colon would split the entry in two
     container_shims "$ACTIVE/bin"
-    PATH="$ACTIVE/bin:$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" IDLEFLOW_CONTAINER_REPO="$(container_repo)" \
+    PATH="$(env_path "$ACTIVE/bin"):$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" IDLEFLOW_CONTAINER_REPO="$(container_repo)" \
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
       "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for

@@ -760,11 +760,13 @@ ckrun() { (cd "$ck/repo" && PATH="$ckb:$PATH" CK_DB="$ck/db" bash "$RUN" "$@"); 
 ckrun new containers >/dev/null 2>&1; ckrun wt add T1 >/dev/null 2>&1; ckrun wt add T2 >/dev/null 2>&1
 ckrun exec T1 -- docker run -d img >/dev/null 2>&1; ckrun exec T1 -- docker run -d db >/dev/null 2>&1; ckrun exec T2 -- docker run -d img >/dev/null 2>&1; ckrun exec T2 -- docker -H unix:///x run -d img >/dev/null 2>&1
 (PATH="$ckb:$PATH" CK_DB="$ck/db" docker run -d mine >/dev/null)
+# what a job sees, shown when the check fails: the docker it finds, its PATH, the labels' variables, the wrapper traced
+ckdbg="$(ckrun exec T1 -- bash -c 'w="$(command -v docker)"; echo "docker=$w"; echo "PATH=$PATH"; echo "JOB=${IDLEFLOW_CONTAINER_JOB:-unset} REPO=${IDLEFLOW_CONTAINER_REPO:-unset}"; bash -x "$w" ps 2>&1 | head -40' 2>&1)"
 # another repo's container under the same run id
 ckid="$(cd "$ck/repo" && bash "$RUN" get id)"; echo "cother idleflow.repo=0000000000000000 idleflow.run=$ckid idleflow.task=$ckid/T1 idleflow.job=$ckid/T1/1" >> "$ck/db"
 ck0="$(cat "$ck/db")"; ckrun stop T1 1 >/dev/null 2>&1; ck1="$(cat "$ck/db")"; ckrun wt rm T1 >/dev/null 2>&1; ck2="$(cat "$ck/db")"
 ckrun wt rm T2 >/dev/null 2>&1; ckrun finish "done" >/dev/null 2>&1; ck3="$(cat "$ck/db")"
-check "a job's containers carry its labels, past a global option too, and stop, wt rm and finish end only this repo's idleflow ones" '[ "$ckr" = ok ] && [ "$(echo "$ck0" | grep -c "idleflow.repo=[0-9a-f]\{16\} ")" = 5 ] && echo "$ck0" | has "idleflow.job=.*/T2/2$" && [ "$(echo "$ck1" | wc -l)" = 5 ] && ! echo "$ck1" | has "^c[0-9]* .*/T1/1$" && [ "$(echo "$ck2" | wc -l)" = 4 ] && ! echo "$ck2" | has "^c[0-9]* .*/T1/" && [ "$(printf "%s\n" "$ck3" | sort | tr "\n" " ")" = "$(printf "%s\n" "$ck0" | grep -E "^cother |^c[0-9]+$" | sort | tr "\n" " ")" ]'
+check "a job's containers carry its labels, past a global option too, and stop, wt rm and finish end only this repo's idleflow ones" '[ -n "${ckdbg+set}" ] && [ "$ckr" = ok ] && [ "$(echo "$ck0" | grep -c "idleflow.repo=[0-9a-f]\{16\} ")" = 5 ] && echo "$ck0" | has "idleflow.job=.*/T2/2$" && [ "$(echo "$ck1" | wc -l | tr -d " ")" = 5 ] && ! echo "$ck1" | has "^c[0-9]* .*/T1/1$" && [ "$(echo "$ck2" | wc -l | tr -d " ")" = 4 ] && ! echo "$ck2" | has "^c[0-9]* .*/T1/" && [ "$(printf "%s\n" "$ck3" | sort | tr "\n" " ")" = "$(printf "%s\n" "$ck0" | grep -E "^cother |^c[0-9]+$" | sort | tr "\n" " ")" ]'
 bash "$RUN" new isolation >/dev/null 2>&1
 wa="$(bash "$RUN" wt add TA 2>/dev/null)"; bash "$RUN" wt add TB >/dev/null 2>&1
 pa="$(bash "$RUN" get tasks.TA.port)"; pb="$(bash "$RUN" get tasks.TB.port)"
