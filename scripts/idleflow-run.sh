@@ -4396,13 +4396,13 @@ JSON
     un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$REPO")" "$obase")" \
       || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
     [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
-    # The subject follows the repo's style and says what merged, the task's title whole; the ids
-    # live in the body, as trailers (gen_runs reads them).
+    # The subject follows the repo's style and says what merged, the task's title whole unless the
+    # repo's commit tooling checks a length; the ids live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
     # the message's trailers.
     case "$(commit_style)" in
-      plain) subject="Merge $title";;
-      *) subject="chore: merge $title";;
+      plain) subject="$(idleflow_rt subject "$(native_path "$REPO")" "Merge $title")";;
+      *) subject="$(idleflow_rt subject "$(native_path "$REPO")" "chore: merge $title")";;
     esac
     commit_ids "Run: $id
 Task: $tid"

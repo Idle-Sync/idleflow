@@ -1804,6 +1804,13 @@ pass_task T7 >/dev/null; bash "$RUN" merge T7 >/dev/null 2>&1
 git config --unset merge.log
 check "a plain merge is a plain sentence with the ids in the body" '[ "$(git log -1 --format=%s HEAD)" = "Merge Keep the \`z\` line, not \$(z) or \$HOME" ] && git log -1 --format=%b HEAD | has -x "Task: T7" && git log -1 --format=%b HEAD | has "^Run: "'
 check "the ids stay trailers when merge.log is set" '[ "$(git log -1 --format="%(trailers:key=Run,valueonly,separator=)" HEAD)" = "$(bash "$RUN" get id)" ]'
+# a merge subject stays whole, unless the repo's commit tooling checks a length; then it is cut to it, by characters
+sjd="$(mktemp -d)"; sjl="Merge $(printf "é%.0s" $(seq 1 80))"; sj0="$(idleflow_rt subject "$sjd" "$sjl")"
+printf '%s\n' "module.exports = { rules: { 'header-max-length': [2, 'always', 50] } };" > "$sjd/commitlint.config.js"; sj1="$(LC_ALL=C idleflow_rt subject "$sjd" "$sjl")"
+printf '%s\n' "module.exports = { rules: { 'header-max-length': [0, 'always', 50] } };" > "$sjd/commitlint.config.js"; sj2="$(idleflow_rt subject "$sjd" "$sjl")"
+rm -f "$sjd/commitlint.config.js"; printf '[general]\n' > "$sjd/.gitlint"; sj3="$(idleflow_rt subject "$sjd" "$sjl")"
+printf '[general]\nignore-merge-commits=false\n' > "$sjd/.gitlint"; sj4="$(idleflow_rt subject "$sjd" "$sjl")"; rm -f "$sjd/.gitlint"; rmdir "$sjd"
+check "a merge subject is cut only to the length the repo's commitlint, or a gitlint that checks merges, refuses past" '[ "$sj0" = "$sjl" ] && [ "$sj1" = "Merge $(printf "é%.0s" $(seq 1 41))..." ] && [ "$sj2" = "$sjl" ] && [ "$sj3" = "$sjl" ] && [ "$sj4" = "Merge $(printf "é%.0s" $(seq 1 63))..." ]'
 bash "$RUN" wt rm T7; bash "$RUN" finish done >/dev/null
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"
 

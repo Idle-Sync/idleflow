@@ -15,6 +15,7 @@ Subcommands:
   attribution                             hook on Bash: payload on stdin; exit 2 blocks an assistant credit under co_author_claude: no
   detach <cwd> <log> <pidfile> <command>  runs the command in its own session, output to log; writes its pid
   entries <file> <key>                    one "name<TAB>value" line per entry of the object at that top-level key
+  subject <repo> <text>                   the text as a commit subject: cut, "..." marking it, only to a length the repo's commit tooling checks
   unowned <file> <task-id> [<repo> <base>] NUL-separated paths on stdin; prints those the task may not change,
                                           with a base also its tests that only a wildcard covers
   outside <globs-json> [<repo> <base> [<shared-json>]]  the same for a list of globs
@@ -628,6 +629,61 @@ def cmd_entries(path, key):
     for name, value in section.items():
         text = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"), ensure_ascii=False)
         print("%s\t%s" % (name, text.replace("\t", " ").replace("\n", " ")))
+
+
+def subject_limit(repo):
+    """The longest commit subject the repo's own tooling refuses past (commitlint at level 2, gitlint
+    when it checks merge commits), or None."""
+    found = []
+    def text(name):
+        try:
+            with open(os.path.join(repo, name), encoding="utf-8-sig", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return None
+    def uncommented(t):
+        t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
+        return re.sub(r"(?m)^\s*(#|//).*$", "", t)
+    names = ["commitlint.config.%s" % e for e in ("js", "cjs", "mjs", "ts", "cts", "mts")]
+    names += [".commitlintrc"] + [".commitlintrc.%s" % e for e in ("json", "yaml", "yml", "js", "cjs", "mjs", "ts")]
+    configs = [(n, uncommented(t)) for n, t in ((n, text(n)) for n in names) if t is not None]
+    pkg = text("package.json")
+    if pkg:
+        try:
+            obj = json.loads(pkg).get("commitlint")
+        except (ValueError, AttributeError):
+            obj = None
+        if obj is not None:
+            configs.append(("package.json", json.dumps(obj)))
+    levels = {"0": 0, "1": 1, "2": 2, "Disabled": 0, "Warning": 1, "Error": 2}
+    for name, t in configs:
+        at = t.find("header-max-length")
+        if at < 0:
+            if "config-conventional" in t:
+                found.append(100)  # that shared config's own header-max-length, an error
+            continue
+        # the rule's level, condition and length, in JS, JSON or YAML (a flow or a block list)
+        tokens = re.findall(r"RuleConfigSeverity\.(\w+)|\b(always|never)\b|\b(\d+)\b", t[at:at + 200])[:3]
+        flat = [a or b or c for a, b, c in tokens]
+        if len(flat) == 3 and flat[0] in levels and flat[1] in ("always", "never") and flat[2].isdigit():
+            if levels[flat[0]] == 2 and flat[1] == "always":
+                found.append(int(flat[2]))
+        else:
+            sys.stderr.write("idleflow.py: could not read header-max-length in %s; merge subjects are not cut for it\n" % name)
+    # gitlint passes merge commits unless told to check them
+    gl = uncommented(text(".gitlint") or "")
+    if re.search(r"(?m)^\s*ignore-merge-commits\s*=\s*(false|no|0)\s*$", gl):
+        m = re.search(r"(?ms)^\s*\[(?:title-max-length|T1)\]\s*$(?:(?!^\s*\[).)*?^\s*line-length\s*=\s*(\d+)", gl)
+        found.append(int(m.group(1)) if m else 72)  # gitlint checks 72 unless set
+    return min(found) if found else None
+
+
+def cmd_subject(repo, text):
+    n = subject_limit(repo)
+    if n is None or len(text) <= n:
+        print(text)
+    else:
+        print(text[: n - 3] + "..." if n > 3 else text[:n])
 
 
 def cmd_unowned(path, tid, repo=None, base=None):
@@ -3230,7 +3286,7 @@ def main(argv):
     table = {
         "get": cmd_get, "getmany": cmd_getmany, "runid": cmd_runid, "set": cmd_set, "setmany": cmd_setmany, "inc": cmd_inc, "finish": cmd_finish,
         "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
-        "unowned": cmd_unowned, "outside": cmd_outside, "port-free": cmd_port_free,
+        "subject": cmd_subject, "unowned": cmd_unowned, "outside": cmd_outside, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
         "routeweights": cmd_routeweights, "routehint": cmd_routehint, "cleanuphook": cmd_cleanuphook,
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,
