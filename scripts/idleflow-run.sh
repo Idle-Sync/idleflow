@@ -1734,7 +1734,13 @@ declared_resources() {
 }
 # Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
 gate_resources() {
-  local r out; out="$(declared_resources)"
+  local r out
+  # a malformed part of conventions' line declares nothing: the gate stops at it, as plan-check would
+  out="$(declared_resources --bad)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || { echo "shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none. Nothing ran" >&2; return 1; }
+  done <<< "$out"
+  out="$(declared_resources)"
   while IFS= read -r r; do
     [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
   done <<< "$out"
