@@ -2468,7 +2468,7 @@ Reply in English whatever language the message is in. Correct typos and finish h
 
 If the message is clear as written, reply with the single word CLEAR and nothing else.
 
-Otherwise the first line of your reply is the intent itself in one sentence, with no label before it. %s
+Otherwise the first line of your reply is the intent itself in one plain sentence, with no label, tag or markup. %s
 
 Add nothing the message does not say or plainly imply: no files, causes, steps or limits of your own.
 
@@ -2555,6 +2555,10 @@ def cleanup_run(argv, ask):
     try:
         # outside the repo: the call needs the message alone, not the project's instructions
         with tempfile.TemporaryDirectory() as away:
+            settings = os.path.join(away, "settings.json")
+            with open(settings, "w", encoding="utf-8") as f:
+                f.write('{"disableAllHooks":true}\n')
+            argv = [settings if w == "{settings}" else w for w in argv]
             child = subprocess.Popen(argv, cwd=away, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, **group)
             try:
