@@ -1947,8 +1947,8 @@ end_containers() { # end_containers <run|task|job> <value>: removes this repo's 
     ids="$("$tool" ps -aq --filter "label=idleflow.repo=$repo" --filter "label=idleflow.$1=$2" 2>/dev/null || true)"
     [ -n "$ids" ] || continue
     # shellcheck disable=SC2086 # one id per word
-    if "$tool" rm -f $ids >/dev/null 2>&1; then echo "[idleflow] removed the $tool containers of $1 $2: $(echo $ids)" >&2
-    else echo "[idleflow] could not remove the $tool containers of $1 $2: $(echo $ids)" >&2; fi
+    if "$tool" rm -f $ids >/dev/null 2>&1; then echo "[idleflow] removed the $tool containers of $1 $2: ${ids//$'\n'/ }" >&2
+    else echo "[idleflow] could not remove the $tool containers of $1 $2: ${ids//$'\n'/ }" >&2; fi
   done
   return 0
 }
