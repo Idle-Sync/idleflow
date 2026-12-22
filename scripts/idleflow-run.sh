@@ -1902,22 +1902,27 @@ ended_without_code() { # ended_without_code <job dir>: 0 when it wrote the statu
 # <task>/<n>. A container outlives the client that started it, so idleflow ends them itself: a job's
 # when the job is stopped, a task's when its worktree goes, the run's when it ends. A container a job
 # starts for later commands (a database) keeps running until then; one without the labels is never
-# touched.
+# touched. Only the docker and podman commands a job runs are labelled: compose, buildx and clients
+# that talk to the daemon directly are not, and on Windows a native program does not find the wrapper.
 container_shims() { # container_shims <folder>: writes the wrapper there, once
   local f
   for f in docker podman; do
     [ -x "$1/$f" ] && continue
     mkdir -p "$1"
-    cat > "$1/$f" <<'SHIM'
+    cat > "$1/$f.$$" <<'SHIM'
 #!/usr/bin/env bash
 # idleflow: the containers this job's commands start carry the job's labels
 self="${0##*/}"; here="$(cd "$(dirname "$0")" && pwd)"
-p=":$PATH:"; p="${p//:$here:/:}"; p="${p#:}"; PATH="${p%:}"
+p=":$PATH:"; while [[ "$p" == *":$here:"* ]]; do p="${p//:$here:/:}"; done; p="${p#:}"; PATH="${p%:}"
 real="$(command -v "$self")" || { echo "$self: command not found" >&2; exit 127; }
-args=(); state=""
+[ "$(cd "$(dirname "$real")" && pwd)" != "$here" ] || { echo "$self: command not found" >&2; exit 127; }
+args=(); state=""; value=""
 for a in "$@"; do
   args+=("$a")
   [ -z "$state" ] || continue
+  # a global option's value is no subcommand
+  if [ -n "$value" ]; then value=""; continue; fi
+  case "$a" in -H|--host|-c|--context|--config|-l|--log-level|--connection|--url|--root|--runroot|--storage-driver) value=1; continue;; esac
   case "$a" in
     run|create) [ -n "${IDLEFLOW_CONTAINER_JOB:-}" ] && args+=(--label "idleflow.run=${IDLEFLOW_CONTAINER_JOB%%/*}" --label "idleflow.task=${IDLEFLOW_CONTAINER_JOB%/*}" --label "idleflow.job=$IDLEFLOW_CONTAINER_JOB"); state=done;;
     container|-*) ;;
@@ -1926,11 +1931,14 @@ for a in "$@"; do
 done
 exec "$real" "${args[@]}"
 SHIM
-    chmod +x "$1/$f"
+    # written aside and moved in, so a job running the wrapper never reads half of it
+    chmod +x "$1/$f.$$" && mv -f "$1/$f.$$" "$1/$f"
   done
 }
 end_containers() { # end_containers <run|task|job> <value>: removes the containers that carry that label
   local tool ids
+  # a value with an empty part could match more than one run's labels (podman reads an empty value as any)
+  case "$2" in ""|-|null|/*|*/|*//*|-/*|null/*) return 0;; esac
   for tool in docker podman; do
     command -v "$tool" >/dev/null 2>&1 || continue
     ids="$("$tool" ps -aq --filter "label=idleflow.$1=$2" 2>/dev/null || true)"
@@ -1941,10 +1949,11 @@ end_containers() { # end_containers <run|task|job> <value>: removes the containe
   done
   return 0
 }
-stop_job() { # stop_job <job dir>: TERM to the whole group, KILL after 5 s; 143 if the command had not ended
+stop_job() { # stop_job <job dir> [nocontainers]: TERM to the whole group, KILL after 5 s; 143 if the command had not ended
   local pid n=0 jt
-  # its containers go with it, whether its command still runs or has ended
-  if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
+  # its containers go with it, whether its command still runs or has ended (unless the caller ends the
+  # task's or the run's itself)
+  if [ -z "${2:-}" ] && { command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; }; then
     jt="${1%/jobs/*}"; jt="${jt##*/}"
     end_containers job "$(idleflow_rt get "${1%/tasks/*}/run.json" id 2>/dev/null || echo -)/$jt/${1##*/}"
   fi
@@ -2680,7 +2689,7 @@ stop_run_processes() { # stop_run_processes [trust]
     if [ "$st" = unknown ] && [ -z "${1:-}" ] && group_alive "$jd"; then
       echo "[idleflow] job $(basename "$jd") in $(native_path "$jd") may still run; nothing could tell, so it was left as it is" >&2
     else
-      stop_job "$jd" || true
+      stop_job "$jd" nocontainers || true
     fi
   done
   for pf in "$ACTIVE"/tasks/*/preview.pid; do
@@ -3307,7 +3316,7 @@ JSON
           esac
         fi
         # the task's jobs go with its worktree, and every container they started
-        for jd in "$ACTIVE/tasks/$tid/jobs"/*/; do [ -d "$jd" ] && stop_job "${jd%/}"; done
+        for jd in "$ACTIVE/tasks/$tid/jobs"/*/; do [ -d "$jd" ] && stop_job "${jd%/}" nocontainers; done
         [ ! -f "$ACTIVE/run.json" ] || end_containers task "$(active_id)/$tid"
         if [ -d "$p" ]; then
           "${G[@]}" config --local --remove-section "idleflow.worktree.$("${G[@]}" -C "$p" rev-parse --show-toplevel)" 2>/dev/null || true

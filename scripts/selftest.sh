@@ -736,6 +736,7 @@ echo "--- parallel tasks share no port or temp folder"
 ck="$(mktemp -d)"; ckb="$ck/bin"; mkdir -p "$ckb"; : > "$ck/db"
 cat > "$ckb/docker" <<'EOF'
 #!/usr/bin/env bash
+[ "$1" != -H ] || shift 2
 case "$1" in
   run|create) id="c$RANDOM$RANDOM"; labels=""; while [ $# -gt 0 ]; do [ "$1" = --label ] && labels="$labels $2"; shift; done; echo "$id$labels" >> "$CK_DB"; echo "$id";;
   ps) f="${@: -1}"; f="${f#label=}"; grep -E " $f( |$)" "$CK_DB" | cut -d' ' -f1;;
@@ -746,11 +747,11 @@ chmod +x "$ckb/docker"
 ckr="$(cd "$ck" && git init -q repo && cd repo && mkdir -p .idleflow src && printf 'mode: balanced\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -m base && echo ok)"
 ckrun() { (cd "$ck/repo" && PATH="$ckb:$PATH" CK_DB="$ck/db" bash "$RUN" "$@"); }
 ckrun new containers >/dev/null 2>&1; ckrun wt add T1 >/dev/null 2>&1; ckrun wt add T2 >/dev/null 2>&1
-ckrun exec T1 -- docker run -d img >/dev/null 2>&1; ckrun exec T1 -- docker run -d db >/dev/null 2>&1; ckrun exec T2 -- docker run -d img >/dev/null 2>&1
+ckrun exec T1 -- docker run -d img >/dev/null 2>&1; ckrun exec T1 -- docker run -d db >/dev/null 2>&1; ckrun exec T2 -- docker run -d img >/dev/null 2>&1; ckrun exec T2 -- docker -H unix:///x run -d img >/dev/null 2>&1
 (PATH="$ckb:$PATH" CK_DB="$ck/db" docker run -d mine >/dev/null)
 ck0="$(cat "$ck/db")"; ckrun stop T1 1 >/dev/null 2>&1; ck1="$(cat "$ck/db")"; ckrun wt rm T1 >/dev/null 2>&1; ck2="$(cat "$ck/db")"
 ckrun wt rm T2 >/dev/null 2>&1; ckrun finish done >/dev/null 2>&1; ck3="$(cat "$ck/db")"
-check "a job's containers carry its labels, and stop, wt rm and finish end only idleflow's" '[ "$ckr" = ok ] && [ "$(echo "$ck0" | grep -c "idleflow.job=")" = 3 ] && [ "$(echo "$ck1" | wc -l)" = 3 ] && ! echo "$ck1" | has "/T1/1$" && [ "$(echo "$ck2" | wc -l)" = 2 ] && ! echo "$ck2" | has "/T1/" && [ "$(echo "$ck3" | wc -l)" = 1 ] && ! echo "$ck3" | has idleflow'
+check "a job's containers carry its labels, past a global option too, and stop, wt rm and finish end only idleflow's" '[ "$ckr" = ok ] && [ "$(echo "$ck0" | grep -c "idleflow.job=")" = 4 ] && echo "$ck0" | has "idleflow.job=.*/T2/2$" && [ "$(echo "$ck1" | wc -l)" = 4 ] && ! echo "$ck1" | has "/T1/1$" && [ "$(echo "$ck2" | wc -l)" = 3 ] && ! echo "$ck2" | has "/T1/" && [ "$(echo "$ck3" | wc -l)" = 1 ] && ! echo "$ck3" | has idleflow'
 bash "$RUN" new isolation >/dev/null 2>&1
 wa="$(bash "$RUN" wt add TA 2>/dev/null)"; bash "$RUN" wt add TB >/dev/null 2>&1
 pa="$(bash "$RUN" get tasks.TA.port)"; pb="$(bash "$RUN" get tasks.TB.port)"
