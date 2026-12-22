@@ -926,7 +926,9 @@ limit_job 3 child3.pid
 sh -c 'exit 0' & dead=$!; wait "$dead"
 took=""; mkdir ".idleflow/runs/active/tasks/TA/jobs/$job/stopping" && echo "$dead" > ".idleflow/runs/active/tasks/TA/jobs/$job/stopping/pid" && took=1
 for _ in $(seq 1 $(( lim + 5 ))); do bash "$RUN" wait TA "$job" >/dev/null 2> "$scratch/job.err"; rc=$?; [ "$rc" = 75 ] || break; done
-check "a stop lock left by a process that died is taken over" '[ "$took" = 1 ] && [ "$rc" = 124 ] && grep -q "passed its limit of $lim s" "$scratch/job.err" && ! kill -0 "$(cat "$wa/child3.pid")" 2>/dev/null'
+# what wait said and what the job folder holds, shown when the check fails (#541)
+sl_err="$(cat "$scratch/job.err")"; sl_dir=""; for sl_f in ".idleflow/runs/active/tasks/TA/jobs/$job"/*; do [ -e "$sl_f" ] && sl_dir="$sl_dir ${sl_f##*/}"; done
+check "a stop lock left by a process that died is taken over" '[ "$took" = 1 ] && [ "$rc" = 124 ] && echo "$sl_err" | has "passed its limit of $lim s" && [ -n "$sl_dir" ] && ! kill -0 "$(cat "$wa/child3.pid")" 2>/dev/null'
 # Windows cannot move a folder while a running job holds its log open, so the two checks below,
 # of a run folder moved away under a running job, cannot happen there
 if [ -z "$on_windows" ]; then
