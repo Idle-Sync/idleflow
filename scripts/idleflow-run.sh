@@ -65,7 +65,8 @@
 #                                            while the command itself runs (a server job holds it until stopped), not for
 #                                            processes it leaves behind
 #   idleflow-run.sh wait <task-id> <job>           -> waits for a job again, the same way
-#   idleflow-run.sh stop <task-id> <job>           -> ends a job and every process it started
+#   idleflow-run.sh stop <task-id> <job> [--interrupt] -> ends a job and every process it started; --interrupt sends
+#                                            INT first, as Ctrl+C would, and stops it only if it still runs 5 s later
 #   idleflow-run.sh get <key>                      -> prints a value from run.json (dotted keys ok)
 #   idleflow-run.sh modes [--asking <m>] [--care <m>] -> prints the run's asking mode (pair, normal, autopilot) and care mode
 #                                            (blitz, mvp, normal, strict; unset means mvp): conventions, or the options
@@ -2653,8 +2654,9 @@ preview_alive() { # preview_alive <pid file>
 # cannot judge is signalled only with <trust>: a stop asked for by name, or the run still active.
 stop_preview() { # stop_preview <pid file> [trust]
   local pid n=0
-  preview_alive "$1" || { rm -f "$1"; return 2; }
-  pid="$(cat "$1")"; signal_safe "$pid" || { rm -f "$1"; return 2; }
+  # the pid the runtime wrote goes with it, so a stopped or exited preview leaves nothing behind
+  preview_alive "$1" || { rm -f "$1" "$1.runtime"; return 2; }
+  pid="$(cat "$1")"; signal_safe "$pid" || { rm -f "$1" "$1.runtime"; return 2; }
   if [ "$(pid_state "$pid" "$1")" = ours ] || [ -n "${2:-}" ]; then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     while { kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; } && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
@@ -2663,7 +2665,7 @@ stop_preview() { # stop_preview <pid file> [trust]
     fi
   fi
   if kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; then return 1; fi
-  rm -f "$1"; return 0
+  rm -f "$1" "$1.runtime"; return 0
 }
 # A run another session may still be building: one of its jobs or previews still runs. A pid that
 # now names a later process counts as gone, and its stop is never suggested.
@@ -3384,10 +3386,11 @@ JSON
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
     date +%s > "$jd/started"
     if [ -n "$limit" ]; then echo "$limit" > "$jd/limit"; jdeadline=$(( $(cat "$jd/started") + limit + 1 )); echo "$jdeadline" > "$jd/deadline"; fi
-    # the exit code is written to a temp name and moved, so a reader never sees half of it
+    # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
+    # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
-      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
+      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
     echo "[idleflow] job $n of $tid started" >&2
     # The limit holds even when no one waits again: a watcher of its own waits up to the deadline,
@@ -3433,10 +3436,20 @@ JSON
     fi
     active_id >/dev/null
     if [ "$cmd" = wait ]; then if [ "${3:-}" = --watch ]; then await_job "$tid" "$job" watch; else await_job "$tid" "$job"; fi; fi
+    case "${3:-}" in ""|--interrupt) ;; *) echo "stop: '$3' is no option; stop <task-id> <job> [--interrupt]" >&2; exit 2;; esac
     d="$(job_dir "$tid" "$job")"
     [ -f "$d/pid" ] || { echo "no job $job for task $tid" >&2; exit 1; }
     if job_ended "$d" || ! group_alive "$d"; then
       stop_job "$d"; echo "job $job of $tid: had already ended; nothing was signalled"; exit 0
+    fi
+    if [ "${3:-}" = --interrupt ]; then
+      # as Ctrl+C in a terminal: INT to its group, and 5 s to end on it by itself before the usual stop
+      signal_job "$d" INT; n=0
+      while group_alive "$d" && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+      if ! group_alive "$d"; then
+        stop_job "$d"; echo "job $job of $tid: ended on the interrupt; its output and exit code: idleflow-run.sh wait $tid $job"; exit 0
+      fi
+      echo "job $job of $tid: still ran 5 s after the interrupt" >&2
     fi
     stop_job "$d" || exit 1
     echo "job $job of $tid: stopped"
