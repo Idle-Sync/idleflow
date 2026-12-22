@@ -559,7 +559,7 @@ rules_block_file() {
   for f in AGENTS.md CLAUDE.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
   if purpose_local && has_rules_block CLAUDE.local.md; then echo CLAUDE.local.md; fi
 }
-is_tracked() { "${G[@]}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
+is_tracked() { "${G[@]}" ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }  # a name, never a pattern
 # Whether a CLAUDE.local.md at the root keeps Claude Code from reading the team's AGENTS.md files: not when
 # a CLAUDE.md there already does, nor when the human chose in their own settings which files are read
 # (Project instructions in /config; read here, never written).
@@ -4424,7 +4424,13 @@ Task: $tid"
     # A file the human had changed before the run (new wrote the list) is theirs to commit: it is never
     # added, so their own staging of it stays as it was
     mine=(); ex=()
-    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do mine+=("${e:3}"); ex+=(":(exclude,literal)${e:3}"); done < "$ACTIVE/dirty-before"; fi
+    # an untracked one git now ignores can never be added, and git refuses a pathspec naming it, so it
+    # gets no exclude
+    if [ -f "$ACTIVE/dirty-before" ]; then while IFS= read -r -d '' e; do
+      mine+=("${e:3}")
+      if ! is_tracked "${e:3}" && "${G[@]}" check-ignore -q --no-index -- "${e:3}" 2>/dev/null; then continue; fi
+      ex+=(":(exclude,literal)${e:3}")
+    done < "$ACTIVE/dirty-before"; fi
     ensure_union_merge
     # every project's architecture, design and decision docs, wherever system_dir keeps them; the licence
     # only under the system track
