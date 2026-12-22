@@ -3234,9 +3234,10 @@ JSON
           "tasks.$tid.port_db" "$kpd" "tasks.$tid.t_start" "$(date +%s)"
         # a task built again from its base (a rebuild after a conflict or a blocked file) is reviewed again
         [ -n "$keep" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" null
-        # the commit the first tasks branch from is the base a later gate is compared against
+        # the commit the first tasks branch from is the base a later gate is compared against; a task a
+        # resume kept branches from the stopped run's base, which the resume left behind on purpose
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
-        [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
+        [ -n "$keep" ] || { [ -n "$gb" ] && [ "$gb" != null ]; } || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
         [ -n "$keep" ] || [ -z "$from" ] || bring_split "$tid" "$from" "$p" "$id"
         run_worktree_setup "$tid" "$p"
         native_path "$p"

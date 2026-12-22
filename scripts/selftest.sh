@@ -2145,6 +2145,7 @@ check "resume takes the base failures again" '[ "$(bash "$RUN" get gate_base)" =
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"
 check "wt add --keep gives a kept task its worktree on its branch as it is, from the base it records" '[ "$(git -C "$wr4b" rev-parse HEAD)" = "$(git rev-parse "idleflow/$rid/T4")" ] && [ -f "$wr4b/src/t4-new.py" ] && [ "$(bash "$RUN" get tasks.T4.base_sha)" = "$(git rev-parse HEAD)" ]'
 check "wt add --keep refuses a task with no branch of its own" '! bash "$RUN" wt add T3 --keep 2>/dev/null'
+check "a kept task leaves the gate's baseline to be taken on the moved base" '[ "$(bash "$RUN" get gate_base)" = null ]'
 check "a kept task claims its ports afresh, since resume gave back the stopped run's claims" '[ -n "$(bash "$RUN" get tasks.T4.port)" ] && [ "$(bash "$RUN" get tasks.T4.port)" != null ] && [ "$(bash "$RUN" get tasks.T4.port_db)" != null ]'
 bash "$RUN" wt rm T4
 wr2b="$(bash "$RUN" wt add T3 2>/dev/null)"
