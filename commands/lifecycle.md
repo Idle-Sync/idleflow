@@ -16,6 +16,8 @@ RUN="${CLAUDE_PLUGIN_ROOT}/scripts/idleflow-run.sh"     # keep the quotes: the p
 
 When `.idleflow/conventions.md` is missing, run R1 of `${CLAUDE_PLUGIN_ROOT}/procedures/repo-setup.md` first, then commit what it wrote (`chore: idleflow conventions`).
 
+`bash "$RUN" commands`; on an `uncommitted` line, the run would start without that command as it is on disk, since it takes its commands as committed: when `git check-ignore -q .idleflow/conventions.md` succeeds, say an ignore rule keeps the conventions out of git, so no run can use their commands, and stop; otherwise commit that file alone (`git commit -m "chore: idleflow conventions" -- .idleflow/conventions.md`, after `git add` of it) and run `bash "$RUN" commands` again.
+
 `bash "$RUN" new --audit lifecycle`; keep the id it prints. When it parks an active run, repeat its line and that `/idleflow:feature resume <id>` brings it back. When it refuses (a job or preview of that run still runs), show its message and stop.
 
 `bash "$RUN" commands`; for each `unapproved` line among `worktree_setup`, `gate` and `services`, ask as `procedures/feature-0-start.md` **Repo commands** says (step 0 of `commands/feature.md`). Then `WT=$(bash "$RUN" wt add HUNT)`. When it exits non-zero (no path printed): show the end of its message, run `bash "$RUN" wt rm HUNT`, `git branch -D idleflow/<the run id>/HUNT` (when the branch exists) and `bash "$RUN" finish needs-human`, and stop. Then `bash "$RUN" own HUNT '["**"]'` (the hunt may write probes anywhere in its worktree). When the repo has an approved `services:` check, run it as `procedures/feature-0-start.md` **The services the tests need** says before the hunt.
