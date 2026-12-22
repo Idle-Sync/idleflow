@@ -6028,7 +6028,7 @@ Task: $tid"
       cmd="$(repo_command "$key")"
       # one the conventions on disk hold and HEAD does not runs nowhere until it is committed
       disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
-      if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "uncommitted $key: $disk"; continue; fi
+      if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "uncommitted $key: $disk"; fi
       [ -n "$cmd" ] || continue
       if command_approved "$key" "$cmd"; then echo "approved $key: $cmd"; else echo "unapproved $key: $cmd"; fi
     done
@@ -6038,6 +6038,9 @@ Task: $tid"
     case " $REPO_COMMANDS " in *" $key "*) ;; *) echo "approve: unknown command key '$key'" >&2; exit 1;; esac
     cmd="$(repo_command "$key")"
     [ -n "$cmd" ] || { echo "approve: no committed $key in .idleflow/conventions.md" >&2; exit 1; }
+    # what the human read must be what runs: an edit on disk is committed first
+    disk="$(conventions_value "$key")"; case "$disk" in unset|none) disk="";; esac
+    if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "approve: $key on disk ($disk) differs from the committed one ($cmd); commit .idleflow/conventions.md first, so the one approved is the one that runs" >&2; exit 1; fi
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
     ;;
@@ -6600,6 +6603,7 @@ Task: $tid"
         approved\ *) check_line ok commands "${line#approved }";;
         unapproved\ *) key="${line#unapproved }"; key="${key%%:*}"
           check_line warn commands "not approved by you yet, so it never runs: ${line#unapproved }" "read the command, then idleflow-run.sh approve $key";;
+        uncommitted\ *) check_line warn commands "on disk but not committed, so no run uses it: ${line#uncommitted }" "commit .idleflow/conventions.md";;
       esac
     done <<< "$(bash "$0" commands 2>/dev/null || true)"
 
