@@ -1855,9 +1855,10 @@ job_dir() { echo "$ACTIVE/tasks/$1/jobs/$2"; }
 # (on Git Bash a runtime's pid is a Windows one). The job leads its own process group. Once the
 # command has ended and no process of the group is left, the job is marked ended and never
 # signalled again: its pid may since belong to someone else.
-# A pid read from a file or an argument is signalled only when it is a number above 1: kill -- -1
-# signals every process the user owns, and 0 or -0 the caller's own group.
-signal_safe() { [[ "${1:-}" =~ ^[0-9]+$ ]] && [ "$1" -gt 1 ]; }
+# A pid read from a file or an argument is signalled only when it is a number from 2 to 2^31-1:
+# kill -- -1 signals every process the user owns, 0 the caller's own group, and a longer number can
+# wrap to either.
+signal_safe() { [[ "${1:-}" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$1" -gt 1 ] && [ "$1" -le 2147483647 ]; }
 job_pid() { local p; p="$(cat "$1/pid" 2>/dev/null || true)"; if signal_safe "$p"; then echo "$p"; fi; }
 # Once the command has ended its own pid may be reused, so only the group is asked about then; the
 # bare pid stands in for the group only while the job's own shell still runs (where there are no

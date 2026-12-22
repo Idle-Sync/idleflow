@@ -1356,7 +1356,7 @@ check "preview stop ends it" '! kill -0 "$pid" 2>/dev/null && [ ! -f .idleflow/r
 # a pid file holding 0, 1, -1 or no number is never signalled: kill -- -1 would reach every process the
 # user owns. kill is a logging function here, so a broken guard still sends no signal.
 pk="$scratch/pid-kills"; : > "$pk"; mkdir -p .idleflow/runs/active/tasks/T2/jobs/99
-for bad in 1 0 -1 x; do
+for bad in 1 0 -1 x 01 4294967296 4294967297 2147483648; do
   printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/preview.pid; printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/jobs/99/pid
   ( kill() { printf '%s\n' "$*" >> "$pk"; return 0; }; export -f kill; export pk
     bash "$RUN" preview T2 stop; bash "$RUN" stop T2 99; bash "$RUN" wait T2 99 --watch "$(bash "$RUN" get id)" "$bad" "$(( $(date +%s) + 2 ))" ) >/dev/null 2>&1
