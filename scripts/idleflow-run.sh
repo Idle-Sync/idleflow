@@ -1706,10 +1706,11 @@ release_ports() { # release_ports [<task-id>]
 # plan's "## Shared resources" section, and each task's plan section names the ones its commands use
 # (`uses:`). While a command of a task that uses one runs, that task holds it: a command of another
 # task (or another run, or another repo on this machine naming the same resource) waits for it, and
-# every command of the holding task goes on, so a server a task started never blocks the task's own
-# tests. A gate holds every declared resource.
+# every command of the holding task in the same session goes on, so a server a task started never
+# blocks the task's own tests; that task's command from another session waits. A gate holds every
+# declared resource.
 # Each resource is a folder of the user's temp folder, resources/<name>, holding its owner
-# (`<repo>\t<run id>\t<task>`) and one file per process holding it, named by its pid, under the short
+# (`<repo>\t<run id>\t<task>\t<session>`) and one file per process holding it, named by its pid, under the short
 # lock resources/<name>.mutex. A holder that has died, or whose pid now names a later process, is
 # dropped, and a resource with no holder left is free.
 resource_name_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; }
@@ -1770,6 +1771,10 @@ resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <
     n=$((n + 1)); [ "$n" -lt 50 ] || return 1; sleep 0.1
   done
 }
+# Who holds a resource: the repo, the run, the task and the session. Commands of one task in one session
+# share what it holds (a server it started and the tests that use it); another session's job of the same
+# task waits, so two sessions never work one resource at once. Without a session id, the task alone.
+lock_owner() { printf '%s\t%s\t%s\t%s' "$REPO" "$1" "$2" "${CLAUDE_CODE_SESSION_ID:-}"; } # lock_owner <run id> <task>
 take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
   local d="$1/$2" rc=1
   resource_mutex "$d" || return 1
@@ -1792,10 +1797,10 @@ give_resource() { # give_resource <dir> <name>
 }
 # who holds a resource, for a message: its owner's run and task, and its repo
 resource_holder() { # resource_holder <dir> <name>
-  local o r i t; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
+  local o r i t sid; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
   [ -n "$o" ] || { echo "a command that has just ended"; return 0; }
-  IFS=$'\t' read -r r i t <<< "$o"
-  echo "$t of run $i in $(native_path "$r")"
+  IFS=$'\t' read -r r i t sid <<< "$o"
+  echo "$t of run $i in $(native_path "$r")${sid:+, session $sid}"
 }
 # Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
 # it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
@@ -3378,7 +3383,7 @@ JSON
     # what ran and where, so a job cited as evidence can be checked: "base <sha>" or "task"
     printf '%s\n' "$q" > "$jd/command"
     if [ "${#uses[@]}" -gt 0 ]; then
-      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(printf '%s\t%s\t%s' "$REPO" "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
+      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(lock_owner "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
     fi
     if [ -n "$on_base" ]; then echo "base $(task_base "$tid")" > "$jd/checkout"; else echo task > "$jd/checkout"; fi
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
@@ -3674,7 +3679,7 @@ JSON
     done
     [ "${1:-}" = -- ] && shift
     if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: idleflow-run.sh lock [--wait <seconds>] <resource>... -- <command...>" >&2; exit 2; fi
-    [ -n "$owner" ] || owner="$(printf '%s\t%s\t%s' "$REPO" "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
+    [ -n "$owner" ] || owner="$(lock_owner "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
     dir="$(resource_dir)" || exit 1; mkdir -p "$dir"
     # taken in one order, all or none at a time, so two holders never each wait on the other
     sorted=(); while IFS= read -r r; do sorted+=("$r"); done < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort -u); names=("${sorted[@]}")
@@ -5601,7 +5606,7 @@ Task: $tid"
     echo "repo $key ($target): $cmd" >&2
     # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
     NAMES_IN="$(gate_resources)" || exit 2
-    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
+    owner="$(lock_owner "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
     case "$target" in
@@ -5684,7 +5689,7 @@ Task: $tid"
       ( run_worktree_setup _group-gate "$tmp" )
     }
     NAMES_IN="$(gate_resources)" || exit 2
-    owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" _group-gate)"
+    owner="$(lock_owner "$(active_id)" _group-gate)"
     gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
       local grc=0
       ( cd "$tmp" && without_agent_markers && clear_bytecode . && MAIN="$REPO" with_resources "$owner" /dev/null bash -c "$cmd" ) > "$1" 2>&1 || grc=$?
