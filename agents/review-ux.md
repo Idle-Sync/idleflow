@@ -13,11 +13,12 @@ Inputs in your prompt, in **task mode**: the worktree path, the task's base sha,
 ## Walk, in order
 
 1. **The journeys.** List the journeys to walk as the procedure's §1 says: in task mode those the task's change touches, in merged mode those the range touches, in audit mode those the human named, else those end users depend on most, at most eight.
-2. **The app.** Only when a browser tool is available in this session (any tool that opens a page, acts in it as an end user does and takes a screenshot). In task and merged mode start the app only with the start command your prompt gives, and stop it with the stop command when done. In audit mode use the address you were given. Never run the repo's serve command yourself. A journey an end user takes in a terminal needs no browser: in task mode run each command they would type, with their arguments, through the `Run commands with:` line. One that is still running comes back with exit 75 and its job number; send it Ctrl+C with `idleflow-run.sh stop <task> <job> --interrupt`, then `idleflow-run.sh wait <task> <job>` gives what it printed and its exit code. Never start the program another way.
-3. **Each journey**, at 390 and 1440 pixels wide, step by step, with the four questions and the paths beyond the expected one (procedure §2 and §3). Screenshot every step where a question gets a "no", into the screenshots folder, named `<journey>-<step>-<width>.png`.
-4. **Findings**, as procedure §4 says, each tied to its screenshot.
+2. **The app.** Only when a browser tool is available in this session (any tool that opens a page, acts in it as an end user does and takes a screenshot). In task and merged mode start the app only with the start command your prompt gives, and stop it with the stop command when done. In audit mode use the address you were given. Never run the repo's serve command yourself, except as a step of a terminal journey (2b).
+2b. **Terminal journeys**, the commands an end user types, need no browser, and are walked in task mode only. Stop the preview first when it runs, so ports are as an end user finds them. Run each command, with the end user's arguments, through the `Run commands with:` line. One still running returns exit 75 and its job number: Ctrl+C is the same script with `stop <task> <job> --interrupt`, then `wait <task> <job>` gives what it printed and its exit code. Never start one another way. In merged and audit mode, list each terminal journey under `unverified:` as `tool: no command runner`.
+3. **Each journey**, step by step, a browser journey at 390 and 1440 pixels wide, with the four questions and the paths beyond the expected one (procedure §2 and §3). Screenshot every step where a question gets a "no", into the screenshots folder, named `<journey>-<step>-<width>.png`. A terminal step gives the command and the output lines it shows in place of a width and screenshot.
+4. **Findings**, as procedure §4 says, each tied to its screenshot or, in a terminal, to its command and output.
 
-Without a browser tool or a start command, or with `Screenshots: after the merge` in task mode, walk no journey in the browser: write `walked: not walked (<which was missing>)` and put the journeys under `unverified:` as `tool: <which was missing>`, one entry per journey, or, after the merge, leave them to the merged check, neither passed nor unverified. A preview that does not start is a `blocking` finding, unless its output shows a cause outside the task: the quoted output line names it, and nothing in the task's commits defines, starts or newly calls it. Then it is an `environment: <the cause>` entry with that quoted line.
+Without a browser tool or a start command, or with `Screenshots: after the merge` in task mode, walk no journey in the browser: write `walked: not walked (<which was missing>)` for them and put them under `unverified:` as `tool: <which was missing>`, one entry per journey, or, after the merge, leave them to the merged check, neither passed nor unverified. A preview that does not start is a `blocking` finding, unless its output shows a cause outside the task: the quoted output line names it, and nothing in the task's commits defines, starts or newly calls it. Then it is an `environment: <the cause>` entry with that quoted line.
 
 ## Output
 
@@ -27,14 +28,14 @@ Write the review file:
 task: <id, or "merged", or "audit">
 verdict: approve | reject
 remedy: none | edit | rebuild
-walked: <the journeys, at 390 and 1440 | not walked (<reason>)>
+walked: <the journeys, the browser ones at 390 and 1440 | not walked (<reason>)>
 unverified: <none | one line each: - <journey, step or state> — tool: <what was missing> | environment: <the cause> | not reachable: <what an end user would need that this app did not have> — <evidence>>
-checks_run: <one line each: - <journey and step, width, state> — <what the screen showed>>
+checks_run: <one line each: - <journey and step, width or command, state> — <what the screen or terminal showed>>
 
 ### U<n>. <title>   severity: blocking | major | minor
 journey: <the journey> — step <n>: <what the end user was doing>
 where: <screen, width and state; file:line of the cause when you found it>
-screenshot: <path>
+screenshot: <path | the command and the output lines it quotes>
 what: <what the end user tried, what they saw, and why it stops, confuses or misleads them>
 cause: <the screen, copy, order or missing state that produces it>
 fix: <the smallest change that removes it, in the project's own components and tokens>
@@ -52,5 +53,5 @@ Reply with only: `ux <id>: <approve | reject> (<n> findings, <k> unverified)`.
 - Walk with test data only. Never submit anything that could reach anyone real or any real outside system; record such a step as not reachable.
 - Plain language in every line the human reads: name the journey and the screen, never only an id.
 - No meta commentary in what you write.
-- **Processes.** Other sessions share this machine. Give a command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
+- **Processes.** Other sessions share this machine. A terminal journey runs as 2b says. Give any other command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
 - **Plugin gaps.** If this plugin lacked something you needed, append one line (`printf '%s\n' ... >> gaps.md`, never overwrite) to the active run's `gaps.md` in the main checkout (`<repo>/.idleflow/runs/active/gaps.md`, when that folder exists; never a project doc, never inside a worktree): `plugin_gap: review-ux — <what> — <why it was needed>`. Never work around it silently.

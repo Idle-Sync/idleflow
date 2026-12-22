@@ -3377,10 +3377,11 @@ JSON
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
     date +%s > "$jd/started"
     if [ -n "$limit" ]; then echo "$limit" > "$jd/limit"; jdeadline=$(( $(cat "$jd/started") + limit + 1 )); echo "$jdeadline" > "$jd/deadline"; fi
-    # the exit code is written to a temp name and moved, so a reader never sees half of it
+    # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
+    # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
-      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
+      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
     echo "[idleflow] job $n of $tid started" >&2
     # The limit holds even when no one waits again: a watcher of its own waits up to the deadline,
@@ -3426,6 +3427,7 @@ JSON
     fi
     active_id >/dev/null
     if [ "$cmd" = wait ]; then if [ "${3:-}" = --watch ]; then await_job "$tid" "$job" watch; else await_job "$tid" "$job"; fi; fi
+    case "${3:-}" in ""|--interrupt) ;; *) echo "stop: '$3' is no option; stop <task-id> <job> [--interrupt]" >&2; exit 2;; esac
     d="$(job_dir "$tid" "$job")"
     [ -f "$d/pid" ] || { echo "no job $job for task $tid" >&2; exit 1; }
     if job_ended "$d" || ! group_alive "$d"; then
