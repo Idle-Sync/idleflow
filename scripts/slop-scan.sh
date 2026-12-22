@@ -41,13 +41,16 @@ is_ui_file() {
     *node_modules/*|*/dist/*|dist/*|*/build/*|build/*|*/vendor/*|vendor/*|.idleflow/*|*.min.*) return 1 ;;
     *.test.*|*.spec.*|*.stories.*|*__tests__/*|*__mocks__/*|test/*|*/test/*|tests/*|*/tests/*|*fixtures/*|e2e/*|*/e2e/*) return 1 ;;
     *.html|*.htm|*.css|*.scss|*.sass|*.less|*.js|*.jsx|*.ts|*.tsx|*.vue|*.svelte|*.astro|*.mdx) return 0 ;;
+    # server-side templates are markup too
+    *.blade.php|*.erb|*.ejs|*.hbs|*.handlebars|*.mustache|*.njk|*.twig|*.liquid|*.html.jinja|*.html.jinja2|*.html.j2|*.cshtml|*.razor|*.eex|*.heex|*.leex|*.jsp|*.gohtml|*.html.tmpl) return 0 ;;
   esac
   return 1
 }
 
 files=()
 if [ "$#" -gt 0 ]; then
-  for f in "$@"; do [ -f "$f" ] && is_ui_file "$f" && files+=("$f"); done
+  unread=(); for f in "$@"; do [ -f "$f" ] || continue; if is_ui_file "$f"; then files+=("$f"); else unread+=("$f"); fi; done
+  [ "${#unread[@]}" = 0 ] || echo "slop-scan: not a file type it reads, so not scanned: ${unread[*]}" >&2
 else
   while IFS= read -r -d '' f; do is_ui_file "$f" && files+=("$f"); done < <(list_files)
 fi
@@ -229,7 +232,7 @@ function endrule() {
 FNR == 1 {
   headsel = 0
   css = (FILENAME ~ /\.(css|scss|sass|less)$/)
-  view = (FILENAME ~ /\.(html|htm|jsx|tsx|vue|svelte|astro|mdx)$/); markup = !css
+  view = (FILENAME ~ /\.(html|htm|jsx|tsx|vue|svelte|astro|mdx|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|html\.jinja|html\.jinja2|html\.j2|cshtml|razor|eex|heex|leex|jsp|gohtml|html\.tmpl)$/); markup = !css
   tokens = (FILENAME ~ /(^|\/)(tailwind|theme|tokens|design-tokens)[^\/]*$/) || (FILENAME ~ /(^|\/)_?(globals|variables|tokens|theme|colou?rs)\.(css|scss|sass|less)$/)
   inrule = 0
 }
