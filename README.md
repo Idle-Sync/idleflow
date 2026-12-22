@@ -166,6 +166,7 @@ For work an end user sees (the classifier reports `ui: true`, or `STEP_DESIGN=on
 | Disk fills up with build output and caches; parallel builds run out of memory | `/idleflow:doctor` and `/idleflow:endsession` report each checkout's size and how much of it git ignores, its largest ignored folders, free disk space, the package and build caches the repo's tools share, and memory per parallel task (`idleflow-run.sh space`). They offer to delete only folders a tool marks as rebuilt (a cache with `CACHEDIR.TAG`, a Python environment, an installed `node_modules`), each with what it frees and what the next build costs, and to lower `MAX_IMPLEMENTERS` when the machine's memory gives each task under 1 GB; nothing is deleted without a yes |
 | Prompts, `CLAUDE.md` and records grow until agents read more than they use | `idleflow-run.sh trim measure` weighs what agents read; doctor shows the growth since the last trim; `/idleflow:trim` proposes cuts with evidence, applies the ones picked and checks that the names they use still resolve and the repo's checks pass |
 | Settings differ from human to human | `/idleflow:customize` per repo, shared through git; `/idleflow:doctor` checks setup and updates |
+| A message typed in a hurry gets misread | With `PROMPT_CLEANUP=on`, the fast tier restates each message you type as a clear prompt, sent beside your own words, which stay the request; commands, short replies and text a program sends are left alone (Claude Code and Codex; Grok Build and Antigravity hooks cannot add it) |
 | Every request runs at one model and effort | With `ROUTING=on`, each agent and each of your messages runs at the model and effort its kind of work and its risk need, from a committed map that learns from the project's own evidence (Claude Code 2.1.332 or later for your messages) |
 
 ## Decisions baked in (and where to change them)
@@ -381,7 +382,7 @@ skills/session-start/SKILL.md   the start of a session: where the last ones left
 skills/reuse/SKILL.md           before building a capability: research already settled, a dependency the project has, then researched libraries
 skills/release/SKILL.md         the version, notes and commands for a completed milestone, proposed for the human to run
 agents/                         one file per role; frontmatter sets the model
-hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard; the routing mod
+hooks/hooks.json                PreToolUse → ownership-guard, kill-guard, attribution-guard; UserPromptSubmit → prompt-cleanup; the routing mod
 hooks/route.mjs                 the routing mod: under ROUTING=on, sends each of your turns at its route (Claude Code 2.1.332+)
 scripts/idleflow-run.sh                  run lifecycle: new / wt / own / get / set / inc / report / keep / gate / merge / snapshot / finish / history / loc /
                                 conf, plus path / migrate / doctor / update-check / detect / repo-gate / group-gate / commands / approve /
@@ -392,6 +393,7 @@ scripts/ownership-guard.sh      the hook; blocks edits outside a task's globs
 scripts/attribution-guard.sh    the hook; under co_author_claude: no, refuses a commit, tag, release or pull request that credits an assistant
 scripts/context-hook.sh         the context hook a repo's .idleflow/hooks/context.sh (from templates/context-hook.sh) runs: logs the session's context use
 scripts/route-classify.sh       the route of one message, for the routing mod (local classifier + routing map)
+scripts/prompt-cleanup.sh       the prompt hook: under PROMPT_CLEANUP=on, the fast tier's restatement of each typed message
 scripts/route-mod-check.mjs     drives the routing mod through a stand-in for the mod API, for the selftest
 scripts/rt.sh                   finds the Python (>= 3.8) the scripts run idleflow.py on
 scripts/conf.sh                 loads config/idleflow.conf, then a project's .idleflow/idleflow.conf (parsed, never run)

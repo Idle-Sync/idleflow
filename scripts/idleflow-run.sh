@@ -6217,7 +6217,8 @@ Task: $tid"
             for w in "${cmd[@]}"; do case "$w" in "{model}") run+=("$m");; "{prompt}") run+=("Reply with the single word ok.");; *) run+=("$w");; esac; done
             # a probe that hangs is cut off where timeout exists (macOS has none by default)
             if command -v timeout >/dev/null 2>&1; then run=(timeout 120 "${run[@]}"); fi
-            if out="$("${run[@]}" 2>&1 < /dev/null)"; then
+            # a headless call fires the prompt hook too: the cleanup leaves it alone
+            if out="$(IDLEFLOW_CLEANUP_CHILD=1 "${run[@]}" 2>&1 < /dev/null)"; then
               models_mark "$m" yes probe || exit 1
               echo "$tier: $m (available)"; break
             # only an answer that says the model is refused counts; a network error, a missing login
@@ -6288,6 +6289,7 @@ Task: $tid"
         key="${1:?KEY}"; val="${2:?value}"
         idleflow_conf_valid "$key" "$val" || { echo "custom set: '$key=$val' is not a setting this project may use (see scripts/conf.sh)" >&2; exit 1; }
         case "$key" in
+          MODEL_PROMPT_CLEANUP) ;;
           MODEL_*) known_agent "$(echo "${key#MODEL_}" | tr 'A-Z_' 'a-z-')";;
           REPLACED_*) echo "custom set: REPLACED_ keys are written by custom replace and custom merge" >&2; exit 1;;
         esac
@@ -6475,6 +6477,14 @@ Task: $tid"
       if [ -z "$ccv" ]; then check_line warn routing-messages "could not read the Claude Code version; your own messages are routed only on 2.1.332 or later"
       elif [ "$(printf '%s\n%s\n' 2.1.332 "$ccv" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = 2.1.332 ]; then check_line ok routing-messages "Claude Code $ccv routes your own messages"
       else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
+    fi
+    if [ "${PROMPT_CLEANUP:-off}" = on ]; then
+      case "$(harness)" in
+        claude|codex)
+          if ! grep -q "^cleanup $(harness) " "$MODELS_PLUGIN"; then check_line warn prompt-cleanup "on, but config/models.conf has no cleanup line for $(harness), so no message is cleaned"
+          else check_line ok prompt-cleanup "on; each message you type goes to the model with a restatement beside it"; fi;;
+        *) check_line warn prompt-cleanup "on, but $(harness)'s prompt hook cannot add a restatement, so no message is cleaned" "/idleflow:customize PROMPT_CLEANUP off";;
+      esac
     fi
 
     # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check

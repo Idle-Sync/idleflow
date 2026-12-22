@@ -383,7 +383,7 @@ kg_start=$(date +%s); kg_rc=$(kill_rc "$(printf "%099999d" 0 | tr 0 "(")"); kg_s
 check "the kill guard gives up on a run of 99999 '(' within its time" "[ $kg_rc = 2 ] && [ $kg_secs -lt 8 ]"
 check "the kill guard is a Bash hook" 'grep -q "kill-guard.sh" "$HERE/../hooks/hooks.json" && idleflow_rt get "$HERE/../hooks/hooks.json" hooks.PreToolUse | has "\"matcher\":\"Bash\""'
 old_rc() { printf '%s' "$2" | IDLEFLOW_TEST_BASH_MAJOR=3 bash "$HERE/$1" >/dev/null 2>&1; echo $?; }
-check "on a bash older than 4 every hook script allows instead of blocking" '( for h in kill-guard attribution-guard ownership-guard context-hook route-classify; do [ "$(old_rc $h.sh "{}")" = 0 ] || exit 1; done ) && [ "$(old_rc kill-guard.sh "{\"cwd\":\"$(native "$wt")\",\"tool_input\":{\"command\":\"pkill -f vite\"}}")" = 0 ]'
+check "on a bash older than 4 every hook script allows instead of blocking" '( for h in kill-guard attribution-guard ownership-guard context-hook route-classify prompt-cleanup; do [ "$(old_rc $h.sh "{}")" = 0 ] || exit 1; done ) && [ "$(old_rc kill-guard.sh "{\"cwd\":\"$(native "$wt")\",\"tool_input\":{\"command\":\"pkill -f vite\"}}")" = 0 ]'
 check "every script a hook runs marks itself a hook before it sources rt.sh" '( for h in $(grep -ho "scripts/[a-z-]*\.sh" "$HERE"/../hooks/hooks.json "$HERE"/../hooks/*.mjs | sort -u); do case "$h" in */rt.sh) continue;; esac; [ "$(grep -A2 -x "IDLEFLOW_HOOK=1" "$HERE/../$h" | grep -c "^source \"\$HERE/rt.sh\"")" = 1 ] || exit 1; done )'
 check "on a bash older than 4 idleflow-run.sh stops with what to do" 'out="$(IDLEFLOW_TEST_BASH_MAJOR=3 bash "$RUN" conf 2>&1)"; [ $? = 2 ] && case "$out" in *"needs bash 4 or newer"*) true;; *) false;; esac'
 # unpinned_actions <workflows dir>: prints each uses: line that is not pinned; exit 2 when there is no workflow.
@@ -3080,6 +3080,55 @@ CLAUDE_CODE_SESSION_ID=s-4 idleflow_rt usage "$scratch/us.json" open
 check "a resume ends the span of the session before it and starts its own" '[ "$(idleflow_rt get "$scratch/us.json" spans | grep -c "\[\"s-3\",\"2026-01-01T10:00:00Z\",\"20.*\[\"s-4\",\"20[^\"]*\",null\]")" = 1 ]'
 ( cd "$us" && bash "$RUN" new use-b >/dev/null 2>&1; CLAUDE_CONFIG_DIR="$usc" bash "$RUN" finish "done" ) > "$scratch/us.out" 2>&1
 check "a run whose transcripts are not there finishes as before" 'has "finished: done" "$scratch/us.out" && ! has "token use could not" "$scratch/us.out"'
+echo "--- prompt cleanup: the fast tier restates a typed message beside it (PROMPT_CLEANUP=on)"
+pq="$(mktemp -d)"; pqb="$pq/bin"; mkdir -p "$pqb" "$pq/repo/.idleflow" "$pq/cache"
+( cd "$pq/repo" && git init -q && echo PROMPT_CLEANUP=on > .idleflow/idleflow.conf )
+# a model command like the real ones: the request on stdin, Codex refusing a folder outside git unless told
+for h in claude codex; do cat > "$pqb/$h" <<'EOF'
+#!/bin/sh
+printf '%s|' "$(basename "$0")" "$@" | tr '\n' ' ' >> "$PQ_LOG"; echo >> "$PQ_LOG"
+prev=""; for a; do [ "$prev" != --settings ] || cat "$a" > "$PQ_LOG.settings" 2>/dev/null; prev="$a"; done
+ask="$(cat)"
+case "$(basename "$0") $*" in "codex "*) git rev-parse --git-dir >/dev/null 2>&1 || case " $* " in *" --skip-git-repo-check "*) ;; *) exit 1;; esac;; esac
+# a slow child: on Windows a native one, as node is behind the real CLI, its pid a Windows one
+if [ -n "${PQ_SLEEP:-}" ] && [ -n "${PQ_PY:-}" ]; then
+  "$PQ_PY" -c 'import subprocess, sys; c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%s)" % sys.argv[2]]); open(sys.argv[1], "w").write(str(c.pid)); c.wait()' "$PQ_LOG.pid" "$PQ_SLEEP"
+elif [ -n "${PQ_SLEEP:-}" ]; then sleep "$PQ_SLEEP" & echo $! > "$PQ_LOG.pid"; wait; fi
+[ -z "${PQ_FAIL:-}" ] || exit 1
+case "$ask" in *"tidy up the readme"*) echo CLEAR;; *"Write nothing after"*) printf 'Asks how the cache works.\nmore\n';; *) printf 'Find why the login failed.\n<goal>the cause</goal>\n';; esac
+EOF
+chmod +x "$pqb/$h"
+  # Windows' Python finds only a command with an extension, as npm's .cmd shims are
+  [ -z "$on_windows" ] || printf '@bash "%%~dp0%s" %%*\r\n' "$h" > "$pqb/$h.cmd"
+done
+pqrun() { local p="$1" x="${2:-}"; shift $(($# < 2 ? 1 : 2)); printf '{"prompt":"%s","cwd":"%s"%s}' "$p" "$(native "$pq/repo")" "$x" | (cd "$pq/repo" && env -u CLAUDE_CODE_ENTRYPOINT -u IDLEFLOW_CLEANUP_CHILD PATH="$pqb:$PATH" PQ_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PQ_H:-claude}" "$@" bash "$HERE/prompt-cleanup.sh"); }
+pqw="$(pqrun "fix the login thing from yesterday, check logs")"; pqq="$(pqrun "how does the cache work here?")"; pqc="$(pqrun "please tidy up the readme file")"
+check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request."'
+# what the stub logged, shown when a check fails: its arguments, and the settings file it was given
+pqlog="$(cat "$pq/log" 2>/dev/null)"; pqset="$(cat "$pq/log.settings" 2>/dev/null)"
+check "the model runs with no tools, MCP servers, hooks or saved session, and the message never goes in its command line" 'echo "$pqlog" | has -F "claude|-p|--model|haiku|--max-turns|1|--tools=|--strict-mcp-config|--settings|" && echo "$pqlog" | has -F "|--no-session-persistence|" && [ "$pqset" = "{\"disableAllHooks\":true}" ] && ! echo "$pqlog" | has -i "login"'
+check "a question gets the one-line intent only, and a clear message no restatement" 'echo "$pqq" | has -F "cleanup: Asks how the cache works.\"" && ! echo "$pqq" | has more && [ "$pqc" = "{\"systemMessage\": \"cleanup: already clear\"}" ]'
+pqv="$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=claude-vscode)"
+: > "$pq/log"
+pqs="$(pqrun "/idleflow:fix the login thing now")$(pqrun "yes do it")$(pqrun "<task-notification> the run has finished now </task-notification>")$(pqrun "fix the login thing from yesterday" ',"agent_id":"a1"')$(pqrun "fix the login thing from yesterday" "" IDLEFLOW_CLEANUP_CHILD=1)$(pqrun "fix the login thing from yesterday" "" CLAUDE_CODE_ENTRYPOINT=sdk-cli)"
+check "a command, a short reply, text a program sends, a subagent, a headless run and the cleanup's own call get nothing and start no model" '[ -z "$pqs" ] && [ ! -s "$pq/log" ]'
+check "a typed message that only starts with a tag, or one typed in an editor's extension, is still cleaned" 'pqrun "<Button> overlaps the footer, fix it" | has "additionalContext" && echo "$pqv" | has "additionalContext"'
+pqf="$(pqrun "fix the login thing from yesterday" "" PQ_FAIL=1)"; pqt0=$(date +%s); pqt="$(pqrun "fix the login thing from yesterday" "" PQ_SLEEP=5 IDLEFLOW_TEST_CLEANUP_SECONDS=1 ${on_windows:+PQ_PY=${_IDLEFLOW_PY:-python}})"; pqt1=$(date +%s)
+# the seconds it took and what became of the stub's own child, shown when the check fails
+pqel=$((pqt1 - pqt0)); pqps="no pid file"
+if [ -s "$pq/log.pid" ] && [ -n "$on_windows" ]; then
+  if tasklist //FI "PID eq $(cat "$pq/log.pid")" 2>/dev/null | has -w "$(cat "$pq/log.pid")"; then pqps="alive $(cat "$pq/log.pid")"; else pqps="gone"; fi
+elif [ -s "$pq/log.pid" ]; then if kill -0 "$(cat "$pq/log.pid")" 2>/dev/null; then pqps="alive $(cat "$pq/log.pid")"; else pqps="gone"; fi; fi
+check "a model call that fails or runs out of time adds nothing, within the timeout, and what it started ends with it" '[ -z "$pqf" ] && [ -z "$pqt" ] && [ "$pqel" -lt 4 ] && [ "$pqps" = gone ]'
+: > "$pq/log"; printf 'claude fast alias:sonnet\n' > "$pq/repo/.idleflow/models.conf"; pqrun "fix the login thing from yesterday" > /dev/null
+(cd "$pq/repo" && bash "$RUN" custom set MODEL_PROMPT_CLEANUP frontier) >/dev/null 2>&1; pqrun "fix the login thing from yesterday" > /dev/null
+check "the project's models.conf and MODEL_PROMPT_CLEANUP, set the usual way, change the model" '[ "$(cut -d"|" -f4 "$pq/log" | tr "\n" " ")" = "sonnet opus " ]'
+rm -f "$pq/repo/.idleflow/models.conf"; echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"
+pqx="$(PQ_H=codex pqrun "fix the login thing from yesterday")"; pqm="$(PQ_H=codex pqrun "fix the login thing from yesterday" ',"model":"gpt-test-sol"')"; pqg="$(PQ_H=grok pqrun "fix the login thing from yesterday")"; pqa="$(PQ_H=antigravity pqrun "fix the login thing from yesterday")"
+check "on Codex the hook reads the same payload and runs outside git, read-only, with no saved session, and with no model list at the session's model, named in the payload or the default; Grok Build and Antigravity get nothing" 'echo "$pqx" | has "additionalContext" && has "^codex|exec|-s|read-only|.*--ephemeral|--skip-git-repo-check|-|" "$pq/log" && [ "$(grep -c -F "|-m|" "$pq/log")" = 1 ] && has -F "|-m|gpt-test-sol|" "$pq/log" && echo "$pqm" | has additionalContext && [ -z "$pqg$pqa" ]'
+pqd="$(cd "$pq/repo" && IDLEFLOW_HARNESS=grok bash "$RUN" doctor 2>/dev/null; true)"
+echo PROMPT_CLEANUP=off > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"; pqo="$(pqrun "fix the login thing from yesterday")"
+check "doctor names a harness that cannot clean, and with PROMPT_CLEANUP off nothing runs" 'echo "$pqd" | has "^warn prompt-cleanup: on, but grok.s prompt hook cannot" && [ -z "$pqo" ] && [ ! -s "$pq/log" ]'
 echo "--- context use: measured by a hook in idleflow repos only"
 cx="$(mktemp -d)"; cxh="$(mktemp -d)"
 mkdir -p "$cxh/.claude/plugins"
@@ -3670,7 +3719,7 @@ for ph in grok antigravity; do
   ( cd "$scratch/cxrepo" && bash "$pk/scripts/idleflow-run.sh" agent planner; bash "$pk/scripts/idleflow-run.sh" models ) > "$scratch/port.out" 2>/dev/null
   check "$ph: idleflow runs from its package, knows the harness, and finds an agent and its tier" 'has -F "(tier planner, from its definition)" "$scratch/port.out" && has -xF "harness: $ph" "$scratch/port.out"'
 done
-check "Grok Build's hooks find the guards in its own variable" '[ "$(grep -c "GROK_PLUGIN_ROOT}/scripts/.*-guard.sh" "$scratch/pk-grok/hooks/hooks.json")" = 3 ] && ! has -F modules "$scratch/pk-grok/hooks/hooks.json"'
+check "Grok Build's hooks find the guards in its own variable, and leave out the prompt cleanup it cannot show" '[ "$(grep -c "GROK_PLUGIN_ROOT}/scripts/.*-guard.sh" "$scratch/pk-grok/hooks/hooks.json")" = 3 ] && ! has -F modules "$scratch/pk-grok/hooks/hooks.json" && ! has -F prompt-cleanup "$scratch/pk-grok/hooks/hooks.json" && has -F prompt-cleanup.sh "$cxp/hooks/hooks.json"'
 check "each of Antigravity's agents names one of its models and its tools" '[ "$(grep -hcE "^model: (pro|flash)$" "$scratch"/pk-antigravity/agents/*.md | sort -u)" = 1 ] && [ "$(grep -hc "^tools: " "$scratch"/pk-antigravity/agents/*.md | sort -u)" = 1 ] && ! grep -hE "^(model|tools):" "$scratch"/pk-antigravity/agents/*.md | grep -vE "^model: (pro|flash)$|^tools: \[(\"(edit_file|manage_task|read_file|run_command|search_web|write_file)\"(, )?)+\]$" | has .'
 # each guard as Antigravity starts it: in the plugin's folder, by its own hooks file's command
 pg="$(cd "$scratch/pk-antigravity" && "$cxpy" -c 'import json; [print(h["command"]) for g in json.load(open("hooks.json"))["idleflow"]["PreToolUse"] for h in g["hooks"]]' | tr -d '\r' | while IFS= read -r c; do printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":"/"}' | bash -c "$c"; echo "$?"; done | tr -d '\r' | tr '\n' ' ')"
