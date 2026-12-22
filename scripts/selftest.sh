@@ -1352,7 +1352,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do bash "$RUN" exec T2 -- sh -c 'test -s "$IDLEFL
 pstack="$(bash "$RUN" exec T2 -- sh -c 'cat "$IDLEFLOW_TMP/stack.txt"')"
 check "a task's preview gets its whole stack's ports and database name" 'read -r ps_api ps_db ps_name <<< "$pstack"; [ "$ps_api" = "$(bash "$RUN" get tasks.T2.port_api)" ] && [ "$ps_db" = "$(bash "$RUN" get tasks.T2.port_db)" ] && echo "$ps_name" | has -x "idleflow_[0-9]*_[0-9]*_t2"'
 bash "$RUN" preview T2 stop >/dev/null; sleep 1
-check "preview stop ends it" '! kill -0 "$pid" 2>/dev/null && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ]'
+check "preview stop ends it, and leaves no pid file behind" '! kill -0 "$pid" 2>/dev/null && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ] && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid.runtime ]'
 check "preview main is refused while tasks preview their worktrees" '! bash "$RUN" preview main start >/dev/null 2>&1 && [ ! -f .idleflow/runs/active/tasks/main/preview.pid ]'
 printf 'preview_in: main\n' >> .idleflow/conventions.md
 check "under preview_in: main a task preview is refused" '! bash "$RUN" preview T2 start >/dev/null 2>&1 && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ]'
@@ -1361,6 +1361,12 @@ git add .idleflow/conventions.md && commit -q -m "preview from main"; bash "$RUN
 # a job still running and a task preview still serving end with the run, before its folder moves
 [ ! -f .idleflow/idleflow.conf ] || cp .idleflow/idleflow.conf "$scratch/conf.bak"
 printf 'EXEC_WAIT_SECONDS=1\n' >> .idleflow/idleflow.conf
+# Ctrl+C as a terminal sends it: a program that ends on it gives its own output and code, one that ignores it is stopped
+ij="$(bash "$RUN" exec T2 -- sh -c 'trap "echo bye; exit 130" INT; while :; do sleep 0.1; done' 2>&1 | sed -n 's/.*job \([0-9]*\) of T2 started.*/\1/p')"
+iso="$(bash "$RUN" stop T2 "$ij" --interrupt 2>&1)"; iw="$(bash "$RUN" wait T2 "$ij" 2>&1)"; iwc=$?
+ik="$(bash "$RUN" exec T2 -- sh -c 'trap "" INT; sleep 30' 2>&1 | sed -n 's/.*job \([0-9]*\) of T2 started.*/\1/p')"
+iko="$(bash "$RUN" stop T2 "$ik" --interrupt 2>&1)"
+check "stop --interrupt gives a program Ctrl+C: one that ends on it keeps its output and code, one that ignores it is stopped" 'echo "$iso" | has "ended on the interrupt" && echo "$iw" | has -x bye && [ "$iwc" = 130 ] && echo "$iko" | has "still ran 5 s after the interrupt" && echo "$iko" | has "stopped$"'
 # a task preview still serving, as preview starts one: in a session of its own
 idleflow_rt detach "$PWD" /dev/null .idleflow/runs/active/tasks/T2/preview.pid "sleep 60"; tpid="$(cat .idleflow/runs/active/tasks/T2/preview.pid 2>/dev/null)"
 w3="$(bash "$RUN" wt add T3 2>/dev/null)"; bash "$RUN" exec T3 -- sh -c 'sleep 60 & echo "$!" > child.pid; wait' >/dev/null 2>&1
