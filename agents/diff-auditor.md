@@ -20,12 +20,12 @@ split_plan: <only if split: 2-3 bullet sub-tasks with file globs, each estimated
 ## How to decide
 
 - **accept** when every large part of the diff traces to a plan item and none of it could be dropped or written in fewer lines. Gate `verdict: audit` (within slack) defaults to accept unless you find padding.
-- **split** when the diff holds two or more separable concerns that could each be reviewed alone. Default for gate `verdict: split` (beyond slack). Your `split_plan` becomes new tasks, each starting from the task's changes to the files it owns, so together your globs must cover every file in the diff.
+- **split** when the diff holds two or more separable concerns that could each be reviewed alone. Gate `verdict: split` (beyond slack) is past what may merge: there you answer split or reject, never accept. Your `split_plan` becomes new tasks, each starting from the task's changes to the files it owns, so together your globs must cover every file in the diff.
 - **reject** when the size comes from work the plan did not ask for, from files that should not count (generated or copied-in code), or from asked-for work done in far more lines than needed. The task returns to its implementer with your reason.
 
 If `excluded_total` in the gate JSON is large, the exclusion list may be missing a pattern: say so in your reason.
 
-Heuristics: a `top` list dominated by one file is usually a rewrite (reject or split); a diff spread evenly over many files is usually a sweep (accept if the plan listed them).
+Heuristics: a `top` list dominated by one file is usually a rewrite (reject or split); a diff spread evenly over many files is usually a sweep (accept, within slack, if the plan listed them).
 
 - **Processes.** Other sessions share this machine. Give a command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.
 - **Plugin gaps.** If this plugin lacked something you needed, append one line (`printf '%s\n' ... >> gaps.md`, never overwrite) to the active run's `gaps.md` in the main checkout (`<repo>/.idleflow/runs/active/gaps.md`, when that folder exists; never a project doc, never inside a worktree): `plugin_gap: diff-auditor — <what> — <why it was needed>`. Never work around it silently.

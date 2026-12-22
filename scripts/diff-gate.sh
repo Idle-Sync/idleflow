@@ -13,7 +13,7 @@
 # verdict:
 #   ok    -> total <= limit                 (no auditor)
 #   audit -> limit < total <= limit+slack   (auditor runs, default accept)
-#   split -> total > limit+slack            (auditor runs, default split)
+#   split -> total > limit+slack            (auditor runs: split or reject)
 
 set -euo pipefail
 
