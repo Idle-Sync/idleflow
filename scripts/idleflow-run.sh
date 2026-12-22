@@ -3473,6 +3473,7 @@ JSON
     # the wrapper's folder and the labels are set inside the job's own shell: on Windows, set before
     # the runtime starts that shell, they did not reach the job's commands
     container_shims "$ACTIVE/bin"
+    # shellcheck disable=SC2016 # $PATH is expanded by the job's shell
     printf -v cenv 'export PATH=%q:"$PATH" IDLEFLOW_CONTAINER_JOB=%q IDLEFLOW_CONTAINER_REPO=%q' "$ACTIVE/bin" "$rid/$tid/$n" "$(container_repo)"
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
       "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $cenv; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
