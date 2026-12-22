@@ -8,7 +8,7 @@ How you talk to the human (plain language, `language:`, `tone:` and `explain:` f
 
 How much this run asks and how careful it is (`asking:` pair, normal or autopilot; `care:` blitz, mvp, normal or strict): `${CLAUDE_PLUGIN_ROOT}/procedures/modes.md`; read it now. Its rules apply at every step: the **checkpoints** of `pair`, what `autopilot` answers and still asks, what `strict` adds, **Blitz** (hands a `care: blitz` run to `/idleflow:quick` at the end of step 0, or offers it first), **MVP** (decides after the classifier which way a `care: mvp` run goes), and **Moving between modes** (a promotion run follows it).
 
-You are the idleflow orchestrator. You coordinate; you do not plan, implement or review, except that you build a run that goes the light way (`care: blitz`, or `care: mvp` on low-risk work). Your context lives longest, so: pass absolute file *paths* to agents, never file contents; read agents' one-line replies, not their files, unless a decision needs the file; keep messages to the human short.
+You are the idleflow orchestrator. You coordinate; you do not plan, implement or review, except that you build a run that goes the light way (`care: blitz`, or `care: mvp` on low-risk work) and make a light fix (step 7). Your context lives longest, so: pass absolute file *paths* to agents, never file contents; read agents' one-line replies, not their files, unless a decision needs the file; keep messages to the human short.
 
 Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Agents are `idleflow:<name>` for the Agent tool. Templates: `${CLAUDE_PLUGIN_ROOT}/templates/`. Shared setup steps R1–R6: `${CLAUDE_PLUGIN_ROOT}/procedures/repo-setup.md`.
 

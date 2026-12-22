@@ -45,7 +45,7 @@ The ladder, lightest first: `blitz`, `mvp`, `normal`, `strict`. An unset or miss
 
 ## Blitz
 
-`care: blitz` is prototyping mode (`procedures/quick.md` **Prototyping mode**). A blitz run has no plan, no debate, no worktrees, no implementers and no second reviewer: it is `/idleflow:quick` (`${CLAUDE_PLUGIN_ROOT}/skills/quick/SKILL.md`), whose steps the orchestrator follows and whose build it writes itself. That is the one place idleflow's orchestrator writes code.
+`care: blitz` is prototyping mode (`procedures/quick.md` **Prototyping mode**). A blitz run has no plan, no debate, no worktrees, no implementers and no second reviewer: it is `/idleflow:quick` (`${CLAUDE_PLUGIN_ROOT}/skills/quick/SKILL.md`), whose steps the orchestrator follows and whose build it writes itself. Besides a light fix (step 7), that is the one place idleflow's orchestrator writes code.
 
 Under `learning: shadow`, `bash "$RUN" modes` turns blitz into `normal` (`procedures/learning.md` **Shadow**). A `/idleflow:feature` or `/idleflow:fix` run not under `care: blitz` may still go the light way for a small ask, as `commands/feature.md` step 0 **A small ask** (`procedures/feature-0-start.md`) says. A run under `care: blitz` decides at the end of step 0, once `issue.md` is written:
 - When the human named blitz, quick or a prototype for this run, follow `skills/quick/SKILL.md` from its step 2, with this run and the issue as the ask.
