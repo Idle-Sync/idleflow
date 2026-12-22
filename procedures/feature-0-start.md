@@ -19,6 +19,8 @@ bash "$RUN" modes                    # add --asking <mode> and --care <mode> whe
 LESSONS=$(bash "$RUN" path lessons)  # .idleflow/lessons.md, or docs/lessons.md under lessons_in: docs
 ```
 
+The run records its modes there, and a later `modes` keeps them: when setup writes `care:` or `asking:` into the conventions after this (R1 on a repo with none), run `bash "$RUN" modes --care <that care> --asking <that asking>` then.
+
 When `conf` printed `ROUTING=on`, read `${CLAUDE_PLUGIN_ROOT}/procedures/feature-routing.md` now, before any spawn.
 
 `new` parks a run left active, and refuses, changing nothing, while another session may still be building it: show its message and stop. Run `new --park` only when the human says that run is over.
