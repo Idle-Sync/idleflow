@@ -558,7 +558,7 @@ rules_block_file() {
   for f in AGENTS.md CLAUDE.md; do if has_rules_block "$f"; then echo "$f"; return 0; fi; done
   if purpose_local && has_rules_block CLAUDE.local.md; then echo CLAUDE.local.md; fi
 }
-is_tracked() { "${G[@]}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
+is_tracked() { "${G[@]}" ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }  # a name, never a pattern
 # Whether a CLAUDE.local.md at the root keeps Claude Code from reading the team's AGENTS.md files: not when
 # a CLAUDE.md there already does, nor when the human chose in their own settings which files are read
 # (Project instructions in /config; read here, never written).
