@@ -2720,6 +2720,9 @@ copy_report() {
   mkdir -p "$ACTIVE/tasks/$tid"
   cp "$src" "$dst"
   idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_report" "$(date +%s)"
+  # the first report ends the build and starts the reviews, which every fix round adds to
+  case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.t_first_report" 2>/dev/null || true)" in
+    ""|null) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" "$(date +%s)";; esac
   native_path "$dst"
 }
 
@@ -3229,6 +3232,8 @@ JSON
         # epoch seconds, so the retro's time log can subtract them without date parsing
         idleflow_rt setmany "$ACTIVE/run.json" "tasks.$tid.port" "$port" "tasks.$tid.port_api" "$kpa" \
           "tasks.$tid.port_db" "$kpd" "tasks.$tid.t_start" "$(date +%s)"
+        # a task built again from its base (a rebuild after a conflict or a blocked file) is reviewed again
+        [ -n "$keep" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" null
         # the commit the first tasks branch from is the base a later gate is compared against
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
         [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""

@@ -17,7 +17,7 @@ issue: <link or one-line reference>
 **Risks:** <each risk, and how the plan handles it>
 **Invariants and budgets:** <track: system only: each invariant and budget the tasks name, by id with its rule or measure in plain words, and the change that touches it; `none` when no task names one>
 
-**Size and time:** <the estimated lines and minutes for the whole plan, the number of groups, and whether any work waits on outside evidence such as a CI job or a deploy>
+**Size and time:** <the estimated lines and minutes for the whole plan, the reviewer runs and their minutes apart, the number of groups, and whether any work waits on outside evidence such as a CI job or a deploy>
 
 **What happens next:** <the groups in order, the reviews each task gets, the merge, and when the human is next asked something>
 
