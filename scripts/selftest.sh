@@ -3938,8 +3938,12 @@ check "a third fix round is refused, and the rejection goes to a rebuild" '[ "$o
 # a task no review rejects gets a fix round only when the human asks for one, counted as a fix
 rm -f "$ga/review/T2-correct.md"; (cd "$gq" && bash "$RUN" set tasks.T2.fixes 0 >/dev/null)
 o2="$(cd "$gq" && bash "$RUN" round T2 edit 2>&1)"; o2c=$?; o3="$(cd "$gq" && bash "$RUN" round T2 rebuild --asked 2>&1)"; o3c=$?
-o4="$(cd "$gq" && bash "$RUN" round T2 edit --asked 2>&1)"; o4c=$?
+o4="$(cd "$gq" && bash "$RUN" round T2 edit --asked design 2>&1)"; o4c=$?
 check "a fix round on an approved task is the human's to ask for, and counts as a fix" '[ "$o2c" = 1 ] && echo "$o2" | has "round T2 edit --asked" && [ "$o3c" = 1 ] && [ "$o4c" = 0 ] && echo "$o4" | has "answering: what the human asked for" && [ "$(cd "$gq" && bash "$RUN" get tasks.T2.fixes)" = 1 ]'
+printf 'verdict: approve\n' > "$ga/review/T2-correct.md"; ap="$(cd "$gq" && bash "$RUN" approved T2 2>&1)"; apc=$?
+check "no approval is recorded while an asked round is still fixing" '[ "$apc" = 4 ] && echo "$ap" | has "fix round under way" && [ "$(cd "$gq" && bash "$RUN" get tasks.T2.status)" != approved ]'
+printf 'verdict: approve\n' > "$ga/review/T2-design.md"; (cd "$gq" && bash "$RUN" round T2 --review >/dev/null 2>&1)
+check "the review whose finding the human asked about looks again, whatever files the fix touched" '[ ! -e "$ga/review/T2-design.md" ]'
 for k in scope_tasks0:2 scope_tasks:4 scope_minutes0:10 scope_minutes:10 scope_changes:0; do (cd "$gq" && bash "$RUN" set "${k%%:*}" "${k##*:}" >/dev/null); done
 s1="$(cd "$gq" && bash "$RUN" wt add T3 HEAD 2>&1)"; s1c=$?
 (cd "$gq" && bash "$RUN" set scope_tasks 2 >/dev/null); s2="$(cd "$gq" && bash "$RUN" wt add T3 HEAD 2>&1)"; s2c=$?

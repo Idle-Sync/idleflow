@@ -950,6 +950,8 @@ resume_task() {
   fi
   # a round whose reviewers were running again: its fix was done before --review, whatever the report says
   [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != reviewing ] || { echo gate; return 0; }
+  # a round the human asked for, on a task no review rejects, goes on as that round too
+  [ "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" != fixing ] || { echo fix; return 0; }
   if [ -f "$ACTIVE/tasks/$tid/report.md" ] && grep -qE '^status: *done *$' "$ACTIVE/tasks/$tid/report.md"; then
     echo gate
   else
@@ -3663,6 +3665,9 @@ JSON
     [ "$cv" = approve ] || { echo "approved: $tid has no approving correctness review (review/$tid-correct.md: ${cv:-none})" >&2; exit 4; }
     rj="$(rejecting_reviews "$tid")"
     [ -z "$rj" ] || { echo "approved: $tid's reviews still reject: ${rj% }" >&2; exit 4; }
+    # a fix round under way has reviews still to run again, whatever the ones on file say
+    case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)" in
+      fixing|moving) echo "approved: $tid has a fix round under way; its reviews run again first (idleflow-run.sh round $tid --review)" >&2; exit 4;; esac
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.status" '"approved"'
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.approved_sha" "\"$sha\""
     echo "approved $tid at ${sha:0:12}"
@@ -4027,7 +4032,11 @@ JSON
     # `edit --asked` is the human's own fix round on a task no review rejects (a finding below a reject
     # threshold, or a change asked for at a checkpoint): counted as a fix, its reviews chosen by rereview
     tid="${1:?task-id}"; kind="${2:-}"; asked=""; check_task_id "$tid"; active_id >/dev/null
-    [ "${3:-}" != --asked ] || { [ "$kind" = edit ] || { echo "round: --asked goes with edit only" >&2; exit 1; }; asked=1; }
+    # with --asked, the review kinds whose findings the human asked about follow; they always look again
+    if [ "${3:-}" = --asked ]; then
+      [ "$kind" = edit ] || { echo "round: --asked goes with edit only" >&2; exit 1; }
+      asked=1; shift 3; for k in "$@"; do case "$k" in correct|conform|design|api|security|ux) asked="$asked $k";; *) echo "round: '$k' is no review kind" >&2; exit 1;; esac; done
+    fi
     case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: idleflow-run.sh round <task-id> rebuild|report|edit|message|--review, or round <task-id> edit --asked" >&2; exit 1;; esac
     state="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     rej="$(rejecting_reviews "$tid")"
@@ -4036,7 +4045,7 @@ JSON
       if [ "$state" = fixing ]; then
         # what runs again: the rejecting reviews; after an edit, every reviewer rereview says to run (all
         # of them when it cannot tell); after a rebuild, every review, since none saw the rebuilt code
-        aside="$rej"
+        aside="$rej $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.asked" 2>/dev/null | sed 's/^null$//')"
         case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true)" in
           rebuild) aside="correct conform design api security ux";;
           edit)
@@ -4066,7 +4075,7 @@ JSON
     fi
     # the round is recorded before it is counted: a stop between the two counts one round too few, never two
     idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.fix_base" "\"$(git -C "$p" rev-parse HEAD)\""
-    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\"}"
+    idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.round" "{\"kind\":\"$kind\",\"state\":\"fixing\",\"asked\":$(json_str "${asked#1}")}"
     if [ "$kind" = rebuild ]; then
       idleflow_rt inc "$ACTIVE/run.json" "tasks.$tid.retries" 1; idleflow_rt inc "$ACTIVE/run.json" retries 1
     else
