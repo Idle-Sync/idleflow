@@ -1735,7 +1735,13 @@ declared_resources() {
 }
 # Every declared resource, for a gate; a name that is not a resource name stops it (exit 1, said why).
 gate_resources() {
-  local r out; out="$(declared_resources)"
+  local r out
+  # a malformed part of conventions' line declares nothing: the gate stops at it, as plan-check would
+  out="$(declared_resources --bad)"
+  while IFS= read -r r; do
+    [ -z "$r" ] || { echo "shared_resources in conventions has a part that is not <name> — <what uses it>: '$r'; parts are separated by ;, so a description holds none. Nothing ran" >&2; return 1; }
+  done <<< "$out"
+  out="$(declared_resources)"
   while IFS= read -r r; do
     [ -z "$r" ] || resource_name_ok "$r" || { echo "the shared resource '$r' (shared_resources in conventions, or the plan's ## Shared resources) is not a resource name; nothing ran" >&2; return 1; }
   done <<< "$out"
@@ -5589,6 +5595,9 @@ Task: $tid"
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "repo $key: none"; exit 0;; esac
     command_approved "$key" "$cmd" || { echo "$key is not approved on this clone; nothing ran. The command is: $cmd" >&2; exit 7; }
+    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare;
+    # they are read before anything is prepared, so a malformed one stops it with nothing run
+    NAMES_IN="$(gate_resources)" || exit 2
     tmp_base=""
     case "$target" in
       main) dir="$REPO"; log="$ACTIVE/repo-$key-main.log";;
@@ -5618,8 +5627,6 @@ Task: $tid"
          [ -d "$dir" ] || { echo "repo-gate: no worktree for $target" >&2; exit 1; };;
     esac
     echo "repo $key ($target): $cmd" >&2
-    # the gate runs the repo's tests, so it holds every shared resource the repo and the plan declare
-    NAMES_IN="$(gate_resources)" || exit 2
     owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" "$target")"; waited="$ACTIVE/repo-$key-$target.waited"; rm -f "$waited"
     started="$(date +%s)"
     set +e
@@ -5661,6 +5668,7 @@ Task: $tid"
     if [ "$#" -lt 2 ]; then echo "group-gate: skipped, the group has one task, which its own gate checked"; exit 0; fi
     cmd="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
     case "$cmd" in ""|null) echo "group-gate: skipped, the run has no $key"; exit 0;; esac
+    NAMES_IN="$(gate_resources)" || exit 2
     if [ "$(idleflow_rt get "$ACTIVE/run.json" baseline_red 2>/dev/null || true)" = true ]; then
       echo "group-gate: skipped, the gate already fails on the base, so a failure of the group could not be told from it"; exit 0
     fi
@@ -5702,7 +5710,6 @@ Task: $tid"
       done
       ( run_worktree_setup _group-gate "$tmp" )
     }
-    NAMES_IN="$(gate_resources)" || exit 2
     owner="$(printf '%s\t%s\t%s' "$REPO" "$(active_id)" _group-gate)"
     gg_run() { # gg_run <log>: a shared resource that stayed held ends the check with LOCK_BUSY, not a failure
       local grc=0

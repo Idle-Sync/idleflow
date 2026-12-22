@@ -1218,6 +1218,9 @@ for t in T1 T2 T3; do bash "$RUN" wt rm "$t" >/dev/null 2>&1; done
 bash "$RUN" finish "done" >/dev/null 2>&1
 printf 'gate: echo gate-ran\n' >> .idleflow/conventions.md; git add -u && commit -q -m "gate"
 bash "$RUN" new shared-gate >/dev/null 2>&1; bash "$RUN" approve gate >/dev/null
+gbad="$(bash "$RUN" repo-gate base 2>&1)"; gbadc=$?
+check "a gate refuses a malformed part of shared_resources when it reads the line, before it runs" '[ "$gbadc" = 2 ] && echo "$gbad" | has -F "shared_resources in conventions has a part that is not <name> — <what uses it>: '"'"'they reset it'"'"'" && [ ! -s .idleflow/runs/active/repo-gate-base.log ]'
+sed -i.bak 's/; they reset it$//' .idleflow/conventions.md && rm -f .idleflow/conventions.md.bak; git add -u && commit -q -m "resources fixed"
 rm -f "$rel"; bash "$RUN" lock scratch-dir -- sh -c "$(hold_until "$rel")" & lk=$!
 for _ in $(seq 1 600); do [ -d "$utmp/resources/scratch-dir/pids" ] && break; sleep 0.1; done
 ( seen .idleflow/runs/active/repo-gate-base.log "waiting for the shared resource" && sleep 10; touch "$rel" ) & rl=$!
