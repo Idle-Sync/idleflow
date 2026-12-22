@@ -1752,7 +1752,7 @@ resource_prune() { # resource_prune <resource folder>
     p="${f##*/}"
     if ! kill -0 "$p" 2>/dev/null || [ "$(pid_state "$p" "$f")" = later ]; then rm -f "$f"; fi
   done
-  if [ -z "$(ls -A "$1/pids" 2>/dev/null)" ]; then rm -f "$1/owner" "$1/token"; rmdir "$1/pids" "$1" 2>/dev/null || true; fi
+  if [ -z "$(ls -A "$1/pids" 2>/dev/null)" ]; then rm -f "$1/owner"; rmdir "$1/pids" "$1" 2>/dev/null || true; fi
 }
 # The mutex is held for a few file operations. One that names no holder and is older than that (its
 # taker was killed between the mkdir and writing its pid, or between removing the pid and the
@@ -1770,18 +1770,13 @@ resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <
     n=$((n + 1)); [ "$n" -lt 50 ] || return 1; sleep 0.1
   done
 }
-# A holder is let in again only from inside the command that holds it (a gate's own commands): the
-# holder's token, which the lock passes to its command in IDLEFLOW_LOCK_HELD, proves that. Another job
-# of the same task, from any session, has no token and waits like any other holder.
 take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
   local d="$1/$2" rc=1
   resource_mutex "$d" || return 1
   resource_prune "$d"
   if [ ! -d "$d" ]; then
-    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && printf '%s\n' "$(date +%s)-${BASHPID:-$$}-$RANDOM$RANDOM" > "$d/token" \
-      && : > "$d/pids/${BASHPID:-$$}" && rc=0
-  elif [ "$(cat "$d/owner" 2>/dev/null || true)" = "$3" ] \
-    && case " ${IDLEFLOW_LOCK_HELD:-} " in *" $2=$(cat "$d/token" 2>/dev/null || echo none) "*) true;; *) false;; esac; then
+    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && : > "$d/pids/${BASHPID:-$$}" && rc=0
+  elif [ "$(cat "$d/owner" 2>/dev/null || true)" = "$3" ]; then
     : > "$d/pids/${BASHPID:-$$}" && rc=0
   fi
   unlock_dir "$d.mutex"
@@ -3714,9 +3709,6 @@ JSON
     [ -z "$waited_file" ] || echo "$(( $(date +%s) - started ))" > "$waited_file"
     # the release on exit changes the folders too
     trap 'LOCK_BUSY_FILES=1; lock_release' EXIT
-    # what the command runs may take the same resources again; nothing else may
-    for r in "${names[@]}"; do IDLEFLOW_LOCK_HELD="${IDLEFLOW_LOCK_HELD:-} $r=$(cat "$dir/$r/token" 2>/dev/null || echo none)"; done
-    export IDLEFLOW_LOCK_HELD
     rc=0; "$@" || rc=$?
     exit "$rc"
     ;;

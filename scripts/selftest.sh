@@ -1193,14 +1193,13 @@ seen() { local n=0; while ! grep -q "$2" "$1" 2>/dev/null && [ "$n" -lt 600 ]; d
 sr="$d-tmp/shared-order"; : > "$sr"; rel="$d-tmp/shared-release"; rm -f "$rel"
 bash "$RUN" exec T1 -- sh -c "echo T1-start >> '$sr'; $(hold_until "$rel"); echo T1-end >> '$sr'" > /dev/null 2>&1 & e1=$!
 seen "$sr" T1-start
-bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1 & e1b=$!
+bash "$RUN" exec T1 -- sh -c "echo T1-again >> '$sr'" > /dev/null 2>&1
 bash "$RUN" exec T3 -- sh -c "echo T3 >> '$sr'" > /dev/null 2>&1
 bash "$RUN" exec T2 -- sh -c "echo T2 >> '$sr'" > /dev/null 2>&1 & e2=$!
 t2seen=0; seen .idleflow/runs/active/tasks/T2/jobs/1/log "waiting for the shared resource" && t2seen=1
-touch "$rel"; wait "$e2"; wait "$e1"; wait "$e1b"
+touch "$rel"; wait "$e2"; wait "$e1"
 order="$(paste -sd" " - < "$sr")"; t2log="$(cat .idleflow/runs/active/tasks/T2/jobs/1/log)"
-# a second job of T1 waits like any other holder; it and T2 then run in either order
-check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$t2seen" = 1 ] && case "$order" in "T1-start T3 T1-end T1-again T2"|"T1-start T3 T1-end T2 T1-again") true;; *) false;; esac && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
+check "a task that uses a resource waits for the task holding it, and says who holds it" '[ "$t2seen" = 1 ] && [ "$order" = "T1-start T1-again T3 T1-end T2" ] && echo "$t2log" | has "waiting for the shared resource integration-db, held by T1 of run $(bash "$RUN" get id)"'
 check "a job's command file keeps the command as asked, without the hold" '! grep -q " lock " .idleflow/runs/active/tasks/T2/jobs/1/command'
 check "the resources are free once their commands end" '[ -z "$(ls -A "$utmp/resources" 2>/dev/null)" ]'
 mkdir -p "$utmp/resources/device/pids"; printf 'elsewhere\tr0\tT9\n' > "$utmp/resources/device/owner"; : > "$utmp/resources/device/pids/999999"
@@ -1212,14 +1211,6 @@ for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0
 lkout="$(bash "$RUN" lock --wait 1 device -- sh -c "echo ran > '$d-tmp/lock-ran'" 2>&1)"; lkrc=$?
 touch "$rel"; wait "$lk"
 check "lock gives up after its wait without running the command, with an exit code of its own" '[ "$lkrc" = 69 ] && [ ! -e "$d-tmp/lock-ran" ] && echo "$lkout" | has "gave up after 1s waiting for the shared resource device, held by pid [0-9]* of run"'
-# two jobs of one task, as two sessions start them, take turns; the holder's own command gets in at once
-sto="$(printf '%s\t%s\t%s' "$PWD" same T9)"
-rm -f "$rel"; bash "$RUN" lock --owner "$sto" device -- sh -c "$(hold_until "$rel")" & lk=$!
-for _ in $(seq 1 600); do [ -d "$utmp/resources/device/pids" ] && break; sleep 0.1; done
-sto2="$(bash "$RUN" lock --owner "$sto" --wait 1 device -- true 2>&1)"; sto2rc=$?
-touch "$rel"; wait "$lk"
-stn="$(bash "$RUN" lock --owner "$sto" --wait 2 device -- bash "$RUN" lock --owner "$sto" --wait 2 device -- echo nested-ran 2>&1)"; stnrc=$?
-check "a second job of the same task waits for the first, while what a holder runs takes it again" '[ "$sto2rc" = 69 ] && [ "$stnrc" = 0 ] && echo "$stn" | has -x nested-ran && ! echo "$stn" | has "waiting for"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
 check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
