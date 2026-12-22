@@ -422,6 +422,9 @@ check "report fails when none written"  '! bash "$RUN" report T1 2>/dev/null'
 ( cd "$wt" && printf 'x\ny\nz\n' > src/code.py && printf '%s\n' $(seq 1 50) > README.md && printf 'task: T1\nstatus: done\n' > .idleflow-run/result.md && git add src/code.py README.md && commit -m "T1: code" )
 r="$(bash "$RUN" report T1)"
 check "report copied into the run folder" '[ -f .idleflow/runs/active/tasks/T1/report.md ] && grep -q "status: done" "$r"'
+tfr="$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_first_report)"; idleflow_rt set .idleflow/runs/active/run.json tasks.T1.t_first_report 5; bash "$RUN" report T1 >/dev/null
+check "a later report keeps the first report's time, which ends the build" '[ -n "$tfr" ] && [ "$tfr" != null ] && [ "$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_first_report)" = 5 ] && [ "$(idleflow_rt get .idleflow/runs/active/run.json tasks.T1.t_report)" -gt 5 ]'
+idleflow_rt set .idleflow/runs/active/run.json tasks.T1.t_first_report "$tfr"
 touch -t 200001010000 "$wt/.idleflow-run/result.md"; echo "edited: yes" >> "$r"
 g="$(bash "$RUN" gate T1)"
 check "gate keeps a newer run copy"    'grep -q "edited: yes" "$r"'

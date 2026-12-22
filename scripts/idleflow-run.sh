@@ -2720,6 +2720,9 @@ copy_report() {
   mkdir -p "$ACTIVE/tasks/$tid"
   cp "$src" "$dst"
   idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_report" "$(date +%s)"
+  # the first report ends the build and starts the reviews, which every fix round adds to
+  case "$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.t_first_report" 2>/dev/null || true)" in
+    ""|null) idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" "$(date +%s)";; esac
   native_path "$dst"
 }
 
