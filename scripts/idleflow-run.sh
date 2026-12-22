@@ -4553,8 +4553,9 @@ Task: $tid"
     release_ports
     # the repo commands and shared files as committed now, which the approvals check
     conventions_to_run
-    # the base has moved, so the gate's baseline and the base's known failures are taken again
-    idleflow_rt set "$ACTIVE/run.json" gate_base null
+    # the base has moved, so the gate's baseline and the base's known failures are taken again, on
+    # the commit the run goes on from, fixed now, before any task can merge onto it
+    idleflow_rt set "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\""
     idleflow_rt set "$ACTIVE/run.json" baseline_red null
     [ ! -f "$ACTIVE/known-failures.md" ] || bash "$0" keep --move known-failures.md >/dev/null
     [ "$st" = building ] || idleflow_rt set "$ACTIVE/run.json" resumed_from "$(json_str "${st:-unknown}")"
