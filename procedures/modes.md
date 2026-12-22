@@ -14,7 +14,7 @@ Two independent settings change what a `/idleflow:feature` or `/idleflow:fix` ru
   **Change something** takes the human's words as they are:
   - At the plan: they go to `decisions.md` and the planner revises the plan, its brief included, as **The brief** in `commands/feature.md` step 4 (`procedures/feature-4-brief.md`) says; the plan check runs again and the brief is shown again, for at most two changes.
   - At other checkpoints: they are appended to `.idleflow/runs/active/steer.md` under a `## <checkpoint>` heading.
-  - At a task: the task's implementer runs a fix round with its original prompt, `Fix mode: edit` and the `steer.md` path, then its report, its gate and every reviewer of the task again; the round counts as a fix, not a retry.
+  - At a task: before its gate or its reviews, the task's implementer runs a fix round with its original prompt, `Fix mode: edit` and the `steer.md` path, then its report, its gate and every reviewer of the task again; once its reviews approve, the round is the one `procedures/feature-7-review.md` gives for a change the human asks for on an approved task. Either counts as a fix, not a retry.
   - After the verification: the words become an entry of `after-merge.md` with its `/idleflow:fix` command; a run never edits merged code.
 
   **Stop the run** stops as a `needs-human` stop does at that step.

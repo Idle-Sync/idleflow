@@ -4024,8 +4024,11 @@ JSON
     # The round that answers a task's rejecting reviews, chosen by step 7: rebuild is a retry, the others
     # a fix. It is counted here and only here, so a resume that finds the round under way goes on with
     # it instead of counting it again or throwing its commits away.
-    tid="${1:?task-id}"; kind="${2:-}"; check_task_id "$tid"; active_id >/dev/null
-    case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: idleflow-run.sh round <task-id> rebuild|report|edit|message|--review" >&2; exit 1;; esac
+    # `edit --asked` is the human's own fix round on a task no review rejects (a finding below a reject
+    # threshold, or a change asked for at a checkpoint): counted as a fix, its reviews chosen by rereview
+    tid="${1:?task-id}"; kind="${2:-}"; asked=""; check_task_id "$tid"; active_id >/dev/null
+    [ "${3:-}" != --asked ] || { [ "$kind" = edit ] || { echo "round: --asked goes with edit only" >&2; exit 1; }; asked=1; }
+    case "$kind" in rebuild|report|edit|message|--review) ;; *) echo "usage: idleflow-run.sh round <task-id> rebuild|report|edit|message|--review, or round <task-id> edit --asked" >&2; exit 1;; esac
     state="$(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.state" 2>/dev/null || true)"
     rej="$(rejecting_reviews "$tid")"
     if [ "$kind" = --review ]; then
@@ -4048,7 +4051,7 @@ JSON
       echo "round: $tid's fix is done; reviews moved aside: $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.aside" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"; exit 0
     fi
     case "$state" in fixing|moving) echo "round: a $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.round.kind" 2>/dev/null || true) round of $tid is still fixing and already counted; go on with it" >&2; exit 5;; esac
-    [ -n "$rej" ] || { echo "round: $tid has no rejecting review for a round to answer" >&2; exit 1; }
+    [ -n "$rej" ] || [ -n "$asked" ] || { echo "round: $tid has no rejecting review for a round to answer; a fix the human asks for is round $tid edit --asked" >&2; exit 1; }
     p="$(wt_path "$tid")"
     [ -d "$p" ] || { echo "round: $tid has no worktree to fix in" >&2; exit 1; }
     if [ "$kind" = rebuild ]; then
@@ -4071,9 +4074,11 @@ JSON
     fi
     # the attempt the reviews rejected stays on record, with what they found and the commit they saw
     nr="$(( $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.retries" 2>/dev/null || echo 0) + $(idleflow_rt get "$ACTIVE/run.json" "tasks.$tid.fixes" 2>/dev/null || echo 0) ))"
-    history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
-      echo "round: $tid's rejected attempt could not be written to the work history" >&2
-    echo "round: $kind for $tid, answering: ${rej% }"
+    if [ -n "$rej" ]; then
+      history_put "$(active_id)" "- $tid round $nr:" "$(history_bad_line "$tid" "round $nr" "rejected by ${rej% } ($kind next): $(history_findings "$tid" "$rej")" "$(git -C "$p" rev-parse HEAD)")" ||
+        echo "round: $tid's rejected attempt could not be written to the work history" >&2
+    fi
+    rej="${rej% }"; [ -n "$rej" ] || rej="what the human asked for"; echo "round: $kind for $tid, answering: $rej"
     ;;
   rereview)
     # After a fix round that changed code: which of the task's reviewers look again. Those that rejected
