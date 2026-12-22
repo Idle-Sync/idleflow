@@ -3470,10 +3470,12 @@ JSON
     # the exit code is written to a temp name and moved, so a reader never sees half of it; the shell that
     # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
+    # the wrapper's folder and the labels are set inside the job's own shell: on Windows, set before
+    # the runtime starts that shell, they did not reach the job's commands
     container_shims "$ACTIVE/bin"
-    PATH="$ACTIVE/bin:$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" IDLEFLOW_CONTAINER_REPO="$(container_repo)" \
+    printf -v cenv 'export PATH=%q:"$PATH" IDLEFLOW_CONTAINER_JOB=%q IDLEFLOW_CONTAINER_REPO=%q' "$ACTIVE/bin" "$rid/$tid/$n" "$(container_repo)"
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
-      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
+      "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $cenv; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
     echo "[idleflow] job $n of $tid started" >&2
     # The limit holds even when no one waits again: a watcher of its own waits up to the deadline,
