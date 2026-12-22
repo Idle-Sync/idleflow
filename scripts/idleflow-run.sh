@@ -3234,10 +3234,9 @@ JSON
           "tasks.$tid.port_db" "$kpd" "tasks.$tid.t_start" "$(date +%s)"
         # a task built again from its base (a rebuild after a conflict or a blocked file) is reviewed again
         [ -n "$keep" ] || idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_first_report" null
-        # the commit the first tasks branch from is the base a later gate is compared against; a task a
-        # resume kept branches from the stopped run's base, which the resume left behind on purpose
+        # the commit the first tasks branch from is the base a later gate is compared against
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"
-        [ -n "$keep" ] || { [ -n "$gb" ] && [ "$gb" != null ]; } || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
+        [ -n "$gb" ] && [ "$gb" != null ] || idleflow_rt set "$ACTIVE/run.json" gate_base "\"$bsha\""
         [ -n "$keep" ] || [ -z "$from" ] || bring_split "$tid" "$from" "$p" "$id"
         run_worktree_setup "$tid" "$p"
         native_path "$p"
@@ -5579,7 +5578,12 @@ Task: $tid"
       base)
         log="$ACTIVE/repo-$key-base.log"
         gb="$(idleflow_rt get "$ACTIVE/run.json" gate_base 2>/dev/null || true)"; head="$("${G[@]}" rev-parse HEAD)"
-        if [ -z "$gb" ] || [ "$gb" = null ]; then gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""; fi
+        if [ -z "$gb" ] || [ "$gb" = null ]; then
+          # HEAD is the base only while none of the run's own code is on it
+          case "$(idleflow_rt get "$ACTIVE/run.json" tasks 2>/dev/null || true)" in *'"t_merge"'*)
+            echo "repo-gate base: no baseline was taken before this run's tasks merged, and HEAD holds their code; set gate_base to the commit before the first merge (idleflow-run.sh set gate_base '\"<sha>\"')" >&2; exit 1;; esac
+          gb="$head"; idleflow_rt set "$ACTIVE/run.json" gate_base "\"$gb\""
+        fi
         if [ "$gb" = "$head" ]; then
           if [ -n "$("${G[@]}" status --porcelain --untracked-files=no -- ':/' "${HISTORY_OUT[@]}")" ]; then
             echo "repo-gate base: the main checkout has uncommitted changes, so it is not the base; commit or stash them first" >&2; exit 1

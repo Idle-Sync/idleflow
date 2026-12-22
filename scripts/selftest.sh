@@ -2145,7 +2145,9 @@ check "resume takes the base failures again, on the commit it goes on from" '[ "
 wr4b="$(bash "$RUN" wt add T4 --keep 2>/dev/null)"
 check "wt add --keep gives a kept task its worktree on its branch as it is, from the base it records" '[ "$(git -C "$wr4b" rev-parse HEAD)" = "$(git rev-parse "idleflow/$rid/T4")" ] && [ -f "$wr4b/src/t4-new.py" ] && [ "$(bash "$RUN" get tasks.T4.base_sha)" = "$(git rev-parse HEAD)" ]'
 check "wt add --keep refuses a task with no branch of its own" '! bash "$RUN" wt add T3 --keep 2>/dev/null'
-check "a kept task leaves the gate's baseline on the moved base" '[ "$(bash "$RUN" get gate_base)" = "$(git rev-parse HEAD)" ]'
+gbr="$(mktemp -d)"; ( cd "$gbr" && git init -q && mkdir -p .idleflow src && printf 'gate: true\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -m base && bash "$RUN" new gb && bash "$RUN" approve gate && bash "$RUN" wt add T1 && bash "$RUN" set tasks.T1.t_merge 1 && bash "$RUN" set gate_base null ) >/dev/null 2>&1
+gbn="$(cd "$gbr" && bash "$RUN" repo-gate base 2>&1)"; gbc=$?
+check "with no baseline once a task has merged, the base gate refuses to take HEAD for it" '[ "$gbc" = 1 ] && echo "$gbn" | has "no baseline was taken before this run.s tasks merged"'
 check "a kept task claims its ports afresh, since resume gave back the stopped run's claims" '[ -n "$(bash "$RUN" get tasks.T4.port)" ] && [ "$(bash "$RUN" get tasks.T4.port)" != null ] && [ "$(bash "$RUN" get tasks.T4.port_db)" != null ]'
 bash "$RUN" wt rm T4
 wr2b="$(bash "$RUN" wt add T3 2>/dev/null)"
