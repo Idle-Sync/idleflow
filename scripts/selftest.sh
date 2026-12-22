@@ -1249,6 +1249,15 @@ cp .idleflow/conventions.md "$d-conv.bak"
 printf 'gate: grep -q x src/keep.py && echo "gate-ok${CLAUDECODE:+ under an agent}"\n' >> .idleflow/conventions.md
 git add .idleflow/conventions.md && commit -q -m "gate"
 bash "$RUN" new gated >/dev/null 2>&1
+# commands approved while a run is active, in a repo of their own: a gate the run had none of reaches
+# it with its baseline taken anew; one it runs, one it skipped and a worktree setup stay as they were
+gl="$(mktemp -d)"; ( cd "$gl" && git init -q && mkdir -p .idleflow src && printf 'gate: unset\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -q -m base ) >/dev/null 2>&1
+glo="$(cd "$gl" && bash "$RUN" new gate-later >/dev/null 2>&1; bash "$RUN" wt add T1 >/dev/null 2>&1; bash "$RUN" set gate_base '"abc"' >/dev/null; bash "$RUN" skip gate_quick
+  printf 'gate: true\ngate_quick: true\nworktree_setup: true\n' > .idleflow/conventions.md && commit -a -m cmds
+  bash "$RUN" approve gate; bash "$RUN" get gate; bash "$RUN" get gate_base
+  printf 'gate: echo other\ngate_quick: true\nworktree_setup: true\n' > .idleflow/conventions.md && commit -a -m other
+  bash "$RUN" approve gate; bash "$RUN" get gate; bash "$RUN" approve gate_quick; bash "$RUN" approve worktree_setup; bash "$RUN" get worktree_setup; echo end)"
+check "a gate approved mid-run reaches a run that had none with its baseline on the merged code; one it runs, one it skipped and a worktree setup stay" 'printf "%s\n" "$glo" | tr "\n" "|" | has -x "approved gate: true|the active run uses it from now on|true|[0-9a-f]\{40\}|approved gate: echo other|the active run keeps its own gate until it ends: true|true|approved gate_quick: true|the active run goes on without gate_quick, as chosen, until it ends|approved worktree_setup: true|the active run.s worktrees are made without it until the run ends||end|"'
 printf 'dirty\n' >> src/keep.py; bash "$RUN" approve gate >/dev/null
 check "the base gate refuses a dirty checkout" '! bash "$RUN" repo-gate base >/dev/null 2>&1'
 git checkout -q -- src/keep.py; git config --local --unset idleflow.approved-gate

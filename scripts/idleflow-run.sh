@@ -6069,6 +6069,25 @@ Task: $tid"
     if [ -n "$disk" ] && [ "$disk" != "$cmd" ]; then echo "approve: $key on disk ($disk) differs from the committed one ($cmd); commit .idleflow/conventions.md first, so the one approved is the one that runs" >&2; exit 1; fi
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
+    # the active run took its copy of the commands at its start: one it had none of (a greenfield run's
+    # gate, agreed once there is code) reaches it now; one it already runs is kept until the next run.
+    # worktree_setup is not taken mid-run: the worktrees of one group would be prepared differently.
+    if [ -f "$ACTIVE/run.json" ]; then
+      had="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
+      case "$(idleflow_rt get "$ACTIVE/run.json" skipped 2>/dev/null || true)" in *"\"$key\""*) had=skipped;; esac
+      if [ "$key" = worktree_setup ] && run_has_tasks; then had=setup; fi
+      case "$had" in
+        ""|null)
+          idleflow_rt set "$ACTIVE/run.json" "$key" "$(json_str "$cmd")"
+          # its baseline is the code merged so far, fixed now, never the commit before the run's first task
+          if [ "$key" = gate ] && run_has_tasks; then idleflow_rt setmany "$ACTIVE/run.json" gate_base "\"$("${G[@]}" rev-parse HEAD)\"" baseline_red null; fi
+          echo "the active run uses it from now on";;
+        "$cmd") ;;
+        skipped) echo "the active run goes on without $key, as chosen, until it ends";;
+        setup) echo "the active run's worktrees are made without it until the run ends";;
+        *) echo "the active run keeps its own $key until it ends: $had";;
+      esac
+    fi
     ;;
   route)
     # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
