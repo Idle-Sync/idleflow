@@ -1,6 +1,5 @@
 ---
 description: "Find bugs that appear only over time by playing each lifecycle out with a controlled clock in the project's tests."
-disable-model-invocation: true
 argument-hint: "[the part of the code to hunt]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob, Agent, AskUserQuestion
 ---
