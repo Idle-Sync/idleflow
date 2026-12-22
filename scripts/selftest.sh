@@ -1356,6 +1356,16 @@ pstack="$(bash "$RUN" exec T2 -- sh -c 'cat "$IDLEFLOW_TMP/stack.txt"')"
 check "a task's preview gets its whole stack's ports and database name" 'read -r ps_api ps_db ps_name <<< "$pstack"; [ "$ps_api" = "$(bash "$RUN" get tasks.T2.port_api)" ] && [ "$ps_db" = "$(bash "$RUN" get tasks.T2.port_db)" ] && echo "$ps_name" | has -x "idleflow_[0-9]*_[0-9]*_t2"'
 bash "$RUN" preview T2 stop >/dev/null; sleep 1
 check "preview stop ends it" '! kill -0 "$pid" 2>/dev/null && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ]'
+# a pid file holding 0, 1, -1 or no number is never signalled: kill -- -1 would reach every process the
+# user owns. kill is a logging function here, so a broken guard still sends no signal.
+pk="$scratch/pid-kills"; : > "$pk"; mkdir -p .idleflow/runs/active/tasks/T2/jobs/99
+for bad in 1 0 -1 x 01 4294967296 4294967297 2147483648; do
+  printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/preview.pid; printf '%s\n' "$bad" > .idleflow/runs/active/tasks/T2/jobs/99/pid
+  ( kill() { printf '%s\n' "$*" >> "$pk"; return 0; }; export -f kill; export pk
+    bash "$RUN" preview T2 stop; bash "$RUN" stop T2 99; bash "$RUN" wait T2 99 --watch "$(bash "$RUN" get id)" "$bad" "$(( $(date +%s) + 2 ))" ) >/dev/null 2>&1
+done
+rm -f .idleflow/runs/active/tasks/T2/preview.pid; rm -f .idleflow/runs/active/tasks/T2/jobs/99/pid; rmdir .idleflow/runs/active/tasks/T2/jobs/99
+check "no pid of 0, 1 or a non-number is ever signalled, from a preview, a job or a watcher" '[ ! -s "$pk" ]'
 check "preview main is refused while tasks preview their worktrees" '! bash "$RUN" preview main start >/dev/null 2>&1 && [ ! -f .idleflow/runs/active/tasks/main/preview.pid ]'
 printf 'preview_in: main\n' >> .idleflow/conventions.md
 check "under preview_in: main a task preview is refused" '! bash "$RUN" preview T2 start >/dev/null 2>&1 && [ ! -f .idleflow/runs/active/tasks/T2/preview.pid ]'
