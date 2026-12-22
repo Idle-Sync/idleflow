@@ -3059,7 +3059,10 @@ case "$(basename "$0") $*" in "codex "*) git rev-parse --git-dir >/dev/null 2>&1
 [ -z "${PQ_FAIL:-}" ] || exit 1
 case "$ask" in *"tidy up the readme"*) echo CLEAR;; *"Write nothing after"*) printf 'Asks how the cache works.\nmore\n';; *) printf 'Find why the login failed.\n<goal>the cause</goal>\n';; esac
 EOF
-chmod +x "$pqb/$h"; done
+chmod +x "$pqb/$h"
+  # Windows' Python finds only a command with an extension, as npm's .cmd shims are
+  [ -z "$on_windows" ] || printf '@bash "%%~dp0%s" %%*\r\n' "$h" > "$pqb/$h.cmd"
+done
 pqrun() { local p="$1" x="${2:-}"; shift $(($# < 2 ? 1 : 2)); printf '{"prompt":"%s","cwd":"%s"%s}' "$p" "$(native "$pq/repo")" "$x" | (cd "$pq/repo" && env -u CLAUDE_CODE_ENTRYPOINT -u IDLEFLOW_CLEANUP_CHILD PATH="$pqb:$PATH" PQ_LOG="$pq/log" XDG_CACHE_HOME="$pq/cache" IDLEFLOW_HARNESS="${PQ_H:-claude}" "$@" bash "$HERE/prompt-cleanup.sh"); }
 pqw="$(pqrun "fix the login thing from yesterday, check logs")"; pqq="$(pqrun "how does the cache work here?")"; pqc="$(pqrun "please tidy up the readme file")"
 check "a work message gets a full restatement beside it, labelled as the fast model's, and a line for the human" 'echo "$pqw" | has -F "\"systemMessage\": \"cleanup: Find why the login failed. (full prompt: 1 lines)\"" && echo "$pqw" | has -F "\"additionalContext\": \"<cleaned_restatement source=\\\"fast model, not the human\\\">\\nFind why the login failed.\\n<goal>the cause</goal>\\n</cleaned_restatement>\\nThe message as the human typed it is the real request."'
