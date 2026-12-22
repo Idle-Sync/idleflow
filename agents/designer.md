@@ -24,7 +24,7 @@ Inputs in your prompt (in revision mode: `Revision mode`, `plan.md`, `decisions.
 
 ## Output
 
-- The design-system file: write or extend it in the template's sections, keeping any section the file already has where it is. With `Design brief`, its Brief section holds the brief's answers. Keep it under 200 lines.
+- The design-system file: write or extend it in the template's sections, keeping any section the file already has where it is. With `Design brief`, its Brief section holds the brief's answers. Aim for about 200 lines.
 - `design-preview.html` beside `design.md`, per **Preview pages** in Rules: the palette with each role's contrast, the type at every step, and each screen of `design.md` as a layout sketch at phone and desktop width built from the tokens.
 - `design.md` at the output path: the screens for this run, "Not on a screen" (one line per step 6 requirement: `- <requirement> — <surface> — <what it asks of that surface>`, or `none`), "Token work" (tokens not yet in code), "Libraries to propose" (or `none`), "Rules from installed skills" (one line each, `- <skill> — <rule> — <design-system section it would go in>`, or `none`), "Open questions" (or `none`).
 - Reply with only: `design: <N> screens, <P> not on a screen, tokens <new | extended | unchanged>, <M> libraries to propose, <K> open questions`.

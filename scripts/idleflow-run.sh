@@ -114,7 +114,7 @@
 #   idleflow-run.sh report <task-id>               -> copies the task's .idleflow-run/result.md into the run folder as report.md, prints its path
 #   idleflow-run.sh keep [--move] <run file>       -> sets a run file's current version aside as <name>.<n>.<ext> (n past the highest), prints
 #                                            that path; copies (plan.md before a revision) or, with --move, moves (a review)
-#   idleflow-run.sh gate <task-id> [limit]         -> runs diff-gate against the task's own base, writes tasks/<id>/gate.json, prints it;
+#   idleflow-run.sh gate <task-id> [limit]         -> runs diff-gate against the task's own base (limit: the larger of [limit] and the plan's estimate_lines), writes tasks/<id>/gate.json, prints it;
 #                                            refreshes the run's report.md when the worktree copy is newer
 #   idleflow-run.sh reword <task-id> <sha> <file>... -> gives each named commit of the task the message in its file; from the oldest on,
 #                                            the task's commits are re-created on the same trees, so no file changes
@@ -4355,7 +4355,9 @@ JSON
   gate)
     tid="${1:?task-id}"; check_task_id "$tid"; active_id >/dev/null
     base="$(task_base "$tid")" || exit 1
-    out="$(bash "$HERE/diff-gate.sh" "$(wt_path "$tid")" "$base" ${2:+"$2"})" || { echo "gate $tid failed: $out" >&2; exit 1; }
+    # the plan's estimate raises the task's own limit: a task sized large is held to that size
+    est="$(plan_field "$tid" estimate_lines)"; est="${est%%[[:space:]#]*}"
+    out="$(bash "$HERE/diff-gate.sh" "$(wt_path "$tid")" "$base" "${2:-}" "" "$est")" || { echo "gate $tid failed: $out" >&2; exit 1; }
     mkdir -p "$ACTIVE/tasks/$tid"
     echo "$out" > "$ACTIVE/tasks/$tid/gate.json"
     # an auditor's accept answers one gate: a new gate asks again
@@ -4394,13 +4396,13 @@ JSON
     un="$("${G[@]}" diff -z --no-renames --name-only "$obase" "$asha" | idleflow_rt unowned "$ACTIVE/ownership.json" "$tid" "$(native_path "$REPO")" "$obase")" \
       || { echo "refusing to merge $tid: its ownership check failed" >&2; exit 4; }
     [ -z "$un" ] || { echo "refusing to merge $tid: it changes files it does not own: $(printf '%s\n' "$un" | paste -sd' ' -)" >&2; exit 4; }
-    # The subject follows the repo's style and says what merged, in at most 72 characters (repos
-    # often check every subject in CI); the ids live in the body, as trailers (gen_runs reads them).
+    # The subject follows the repo's style and says what merged, the task's title whole; the ids
+    # live in the body, as trailers (gen_runs reads them).
     # --no-log: a merge.log setting would append a shortlog after them, and they would stop being
     # the message's trailers.
     case "$(commit_style)" in
-      plain) subject="$(idleflow_rt clip 72 "Merge $title")";;
-      *) subject="$(idleflow_rt clip 72 "chore: merge $title")";;
+      plain) subject="Merge $title";;
+      *) subject="chore: merge $title";;
     esac
     commit_ids "Run: $id
 Task: $tid"
@@ -6884,7 +6886,7 @@ Task: $tid"
       if [ -z "$cm" ] || [ ! -f "$REPO/$cm" ]; then continue; fi
       cm_found=1
       n="$(wc -l < "$REPO/$cm" | tr -d ' ')"
-      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; it stays under 200, with procedures in skills" "/idleflow:doctor audit $cm"; }
+      [ "$n" -le 200 ] || { cm_warn=1; check_line warn claude-md "$cm has $n lines; about 200 is the aim, with procedures in skills" "/idleflow:doctor audit $cm"; }
       caps="$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && /(^|[^A-Za-z])(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|DO NOT)([^A-Za-z]|$)/ { n++ } END { print n + 0 }' "$REPO/$cm")"
       [ "$caps" = 0 ] || { cm_warn=1; check_line warn claude-md "$cm has $caps lines of emphasis in capitals; a plain, specific rule is followed as well" "/idleflow:doctor audit $cm"; }
       if awk '{ sub(/\r$/, "") } /<!-- idleflow start -->/ { b = 1 } /<!-- idleflow end -->/ { b = 0 } b && /^## (Start of every session|Do not reinvent the wheel)$/ { found = 1 } END { exit !found }' "$REPO/$cm"; then

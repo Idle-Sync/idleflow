@@ -244,7 +244,7 @@ without.
   only from the main checkout (a dev stack whose containers mount it): screens are checked once, from
   the main checkout, after the last merge, and the plan writes a browser criterion as
   `verify: browser after merge`.
-- `commit_format`: `conventional` (Conventional Commits subjects of at most 72 characters, merges
+- `commit_format`: `conventional` (Conventional Commits subjects, merges
   `chore: merge <task title>`) or `plain` (plain-sentence subjects, no prefix, merges `Merge
   <task title>`). Either way the subject says what changed and reads on its own in `git log`; run and
   task ids go in the body (`Run:`, `Task:`), never the subject, and nowhere under a purpose `solo` or `oneoff`. `unset`, and the retired `idleflow`

@@ -61,7 +61,7 @@ When `docs: yes`:
    - "Done" covers the whole session: each run (id, title, what merged, with paths) and the work outside runs.
    - "Next" is the handoff: a numbered list in the order the next session should do it, one line each, with the exact command where there is one. Order: uncommitted changes and unpushed commits, CI, restarts, release and deploy steps, `needs-human` runs and open deviations, then the first open box of the first unfinished milestone in `progress.md`. Put the human's notes from `$ARGUMENTS` where they belong.
    - "Open questions" holds what the human still has to decide.
-2. `progress.md`: one entry at the top, under `<!-- progress start -->`: `## <date> — session end`, at most four bullets: what landed this session, and the first two items of the handoff. Skip it when a run's retro already wrote an entry today and nothing landed since.
+2. `progress.md`: one entry at the top, under `<!-- progress start -->`: `## <date> — session end`, in about four bullets: what landed this session, and the first two items of the handoff. Skip it when a run's retro already wrote an entry today and nothing landed since.
 3. Stage only those two files, plus any `idleflow-run.sh docs` regenerated, and commit: `docs: session handoff`. Follow `AGENTS.md` or `CLAUDE.md` for the `Co-Authored-By` trailer. `git add` refuses an ignored path: skip it, never `git add -f`, and say the note stays local.
 
 No meta commentary in the note or the commit.

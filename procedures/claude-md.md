@@ -4,7 +4,7 @@ Read by `/idleflow:setup` and `/idleflow:init` when they write a project's rules
 
 ## What belongs, and where everything else goes
 
-`CLAUDE.md` holds only what every session needs and cannot derive from the repo: build, test and lint commands, conventions and decisions written nowhere else, and checkable rules. Short and specific; the whole file under 200 lines.
+`CLAUDE.md` holds only what every session needs and cannot derive from the repo: build, test and lint commands, conventions and decisions written nowhere else, and checkable rules. Short and specific; aim for about 200 lines in the whole file.
 
 | What a line holds | Where it goes |
 |---|---|

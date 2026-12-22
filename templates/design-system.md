@@ -1,6 +1,6 @@
 # <Project name> — design system
 
-How this product looks and behaves on screen. Every run that touches a screen follows it; the designer extends it; only a redesign replaces it. Under 200 lines. A value here is a deliberate choice: reviewers and cleanups treat it as intended.
+How this product looks and behaves on screen. Every run that touches a screen follows it; the designer extends it; only a redesign replaces it. Aim for about 200 lines. A value here is a deliberate choice: reviewers and cleanups treat it as intended.
 
 ## Direction
 

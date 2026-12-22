@@ -37,7 +37,7 @@ install: `<exact command>`   source: <official docs URL>   (or: "no install comm
 maintained: yes|no — <last release/commit date>   source: <repo URL>
 adoption: <one line with a number or a named adopter>   source: <independent URL, dated>
 fits_this_repo: <one line tying it to the scan's languages / gaps>
-caveats: <≤2 lines: whatever limits or costs adopting it>
+caveats: <whatever limits or costs adopting it>
 sources:
 - <URL> — <kind: docs | repo | independent> — <date>
 - ...
