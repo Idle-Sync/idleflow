@@ -736,6 +736,28 @@ bash "$RUN" wt rm T8; bash "$RUN" finish done >/dev/null
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idleflow/conventions.md && commit -q -m "restore conventions"
 
 echo "--- parallel tasks share no port or temp folder"
+# containers a job starts carry its labels; stop, wt rm and finish end them, never another's (a fake docker)
+ck="$(mktemp -d)"; ckb="$ck/bin"; mkdir -p "$ckb"; : > "$ck/db"
+cat > "$ckb/docker" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" != -H ] || shift 2
+case "$1" in
+  run|create) id="c$RANDOM$RANDOM"; labels=""; while [ $# -gt 0 ]; do [ "$1" = --label ] && labels="$labels $2"; shift; done; echo "$id$labels" >> "$CK_DB"; echo "$id";;
+  ps) m="$(cat "$CK_DB")"; while [ $# -gt 0 ]; do [ "$1" = --filter ] && { f="${2#label=}"; m="$(echo "$m" | grep -E " $f( |$)")"; }; shift; done; [ -z "$m" ] || echo "$m" | cut -d' ' -f1;;
+  rm) shift; [ "$1" = -f ] && shift; for i; do grep -v "^$i\( \|$\)" "$CK_DB" > "$CK_DB.n"; mv "$CK_DB.n" "$CK_DB"; done;;
+esac
+EOF
+chmod +x "$ckb/docker"
+ckr="$(cd "$ck" && git init -q repo && cd repo && mkdir -p .idleflow src && printf 'mode: balanced\n' > .idleflow/conventions.md && echo a > src/a && git add -A && commit -m base && echo ok)"
+ckrun() { (cd "$ck/repo" && PATH="$ckb:$PATH" CK_DB="$ck/db" bash "$RUN" "$@"); }
+ckrun new containers >/dev/null 2>&1; ckrun wt add T1 >/dev/null 2>&1; ckrun wt add T2 >/dev/null 2>&1
+ckrun exec T1 -- docker run -d img >/dev/null 2>&1; ckrun exec T1 -- docker run -d db >/dev/null 2>&1; ckrun exec T2 -- docker run -d img >/dev/null 2>&1; ckrun exec T2 -- docker -H unix:///x run -d img >/dev/null 2>&1
+(PATH="$ckb:$PATH" CK_DB="$ck/db" docker run -d mine >/dev/null)
+# another repo's container under the same run id
+ckid="$(cd "$ck/repo" && bash "$RUN" get id)"; echo "cother idleflow.repo=0000000000000000 idleflow.run=$ckid idleflow.task=$ckid/T1 idleflow.job=$ckid/T1/1" >> "$ck/db"
+ck0="$(cat "$ck/db")"; ckrun stop T1 1 >/dev/null 2>&1; ck1="$(cat "$ck/db")"; ckrun wt rm T1 >/dev/null 2>&1; ck2="$(cat "$ck/db")"
+ckrun wt rm T2 >/dev/null 2>&1; ckrun finish "done" >/dev/null 2>&1; ck3="$(cat "$ck/db")"
+check "a job's containers carry its labels, past a global option too, and stop, wt rm and finish end only this repo's idleflow ones" '[ "$ckr" = ok ] && [ "$(echo "$ck0" | grep -c "idleflow.repo=[0-9a-f]\{16\} ")" = 5 ] && echo "$ck0" | has "idleflow.job=.*/T2/2$" && [ "$(echo "$ck1" | wc -l)" = 5 ] && ! echo "$ck1" | has "^c[0-9]* .*/T1/1$" && [ "$(echo "$ck2" | wc -l)" = 4 ] && ! echo "$ck2" | has "^c[0-9]* .*/T1/" && [ "$(printf "%s\n" "$ck3" | sort | tr "\n" " ")" = "$(printf "%s\n" "$ck0" | grep -E "^cother |^c[0-9]+$" | sort | tr "\n" " ")" ]'
 bash "$RUN" new isolation >/dev/null 2>&1
 wa="$(bash "$RUN" wt add TA 2>/dev/null)"; bash "$RUN" wt add TB >/dev/null 2>&1
 pa="$(bash "$RUN" get tasks.TA.port)"; pb="$(bash "$RUN" get tasks.TB.port)"
@@ -2504,7 +2526,7 @@ check "implementer-hard is the implementer with only its frontmatter changed" '[
 check "the conventions template keeps the defaults idleflow-run.sh and the agents rely on, each key once" 'cv="$HERE/../templates/conventions.md"; ( for kv in "api_docs: unset" "code_map: none" "explain: unset" "kept_data: unset" "release: unset" "services_start: unset" "services: unset" "shared_resources: unset" "topology: unset" "vocabulary_file: idleflow-docs/vocabulary.md" "while_waiting: work"; do has -x "$kv" "$cv" || exit 1; done ) && [ -z "$(grep -oE "^[a-z_]+:" "$cv" | sort | uniq -d)" ]'
 check "nothing names idleflow's script by its old name" '! git -C "$HERE/.." grep -n -e "scripts/run\.sh" -- . ":!scripts/selftest.sh" && ! grep -rnE "(^|[^-[:alnum:]_])run\.sh" "$HERE"/../agents "$HERE"/../commands "$HERE"/../procedures "$HERE"/../skills "$HERE"/../templates'
 check "prompt text states rules, not examples" '! grep -n -i -E "\\be\\.g\\.|for example|for instance|such as" "$HERE"/../agents/*.md "$HERE"/../commands/*.md "$HERE"/../procedures/*.md'
-check "no command labels the idleflow issues it opens" '! grep -rn --exclude=selftest.sh "add-label\|--label" "$HERE/../commands" "$HERE/../procedures" "$HERE/../agents" "$HERE/../templates" "$HERE" | grep -v "/commands/skills-feedback\.md:[0-9]*:.*add-label skill-request"'
+check "no command labels the idleflow issues it opens" '! grep -rn --exclude=selftest.sh --exclude=".sec-*" "gh \(issue\|pr\) .*\(add-label\|--label\)" "$HERE/../commands" "$HERE/../procedures" "$HERE/../agents" "$HERE/../templates" "$HERE" | grep -v "/commands/skills-feedback\.md:[0-9]*:.*add-label skill-request"'
 check "plan_review is a conventions setting idleflow-run.sh reads" 'has -F " asking plan_review care " "$HERE/idleflow-run.sh"'
 check "the attribution guard hook is registered" 'grep -q "attribution-guard.sh" "$HERE/../hooks/hooks.json"'
 # the attribution guard: under co_author_claude: no, a commit, tag, release or pull request never credits an assistant
