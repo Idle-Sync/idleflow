@@ -36,14 +36,14 @@ ASK_NOTE = "- AskUserQuestion: ask in a message, with the options numbered and t
 INSIDE_NOTE = "where `worktrees_in:` in `.idleflow/conventions.md` is not `inside`, offer to set it before the first worktree.\n"
 
 CODEX_NOTES = NOTES % ("Codex", (
-    "- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts from `/skills`, or with `$` and its name. `$ARGUMENTS`: what the human typed after it.\n"
+    "- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts from `/skills`, or with `$` and its name, or an agent starts when the human asks for it. `$ARGUMENTS`: what the human typed after it.\n"
     "- `idleflow:<name>` as an agent: the custom agent `idleflow-<name>`. When it is not there, stop and tell the human to copy `<plugin root>/codex-agents/*.toml` to `~/.codex/agents/`. "
     + AGENTS_NOTE % "A `model:` or `effort:` idleflow names for a spawn is passed on only when the spawn takes one."
     + ASK_NOTE +
     "- The sandbox keeps `.git` read-only and the network off, so a commit, a worktree, a merge, a push or a download needs the human's approval. Ask for it; never work around a refusal. It also refuses a folder beside the repo: " + INSIDE_NOTE +
     "- The guards are hooks, which run only once the human has trusted them (`/hooks`).\n"))
 GROK_NOTES = NOTES % ("Grok Build", (
-    "- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts with `/` and its name. `$ARGUMENTS`: what the human typed after it.\n"
+    "- `/idleflow:<name>`: the skill `<name>` of this plugin, which the human starts with `/` and its name, or an agent starts when the human asks for it. `$ARGUMENTS`: what the human typed after it.\n"
     "- `idleflow:<name>` as an agent: this plugin's agent `<name>`, never another of that name. When it is not there, stop and say so. "
     + AGENTS_NOTE % "A `model:` or `effort:` idleflow names for a spawn is passed on only when the spawn takes one."
     + ASK_NOTE))

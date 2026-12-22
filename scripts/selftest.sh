@@ -3645,7 +3645,7 @@ check "a package never overwrites a folder, nor lands in idleflow's own" 'echo "
 for ph in grok antigravity; do
   pk="$scratch/pk-$ph"; "$cxpy" "$HERE/port.py" "$ph" "$pk" > "$scratch/port.out" 2>&1; pc=$?
   check "$ph: every command is a skill, every agent is there, and no prompt names what only another tool has" '[ "$pc" = 0 ] && [ "$(find "$pk/skills" -name SKILL.md | wc -l)" -eq "$(find "$cxp/skills" -name SKILL.md | wc -l)" ] && [ "$(find "$pk/agents" -name "*.md" | wc -l)" -eq "$(find "$HERE/../agents" -name "*.md" | wc -l)" ] && ! grep -rqE "CLAUDE_PLUGIN_ROOT|codex-agents|(^|[^a-z])commands/[a-z<>-]+[.]md" "$pk/skills" "$pk/procedures" "$pk/agents" "$pk/ISSUES.md" "$pk/config"'
-  check "$ph: no skill is closed to an agent" '! grep -l "^disable-model-invocation:" "$pk"/skills/*/SKILL.md >/dev/null 2>&1'
+  check "$ph: no skill is closed to an agent: its header names it and describes it, nothing else" '[ -z "$(for f in "$pk"/skills/*/SKILL.md; do sed -n "2,/^---$/p" "$f" | grep -v "^---$" | grep -vE "^(name|description):"; done)" ]'
   ( cd "$scratch/cxrepo" && bash "$pk/scripts/idleflow-run.sh" agent planner; bash "$pk/scripts/idleflow-run.sh" models ) > "$scratch/port.out" 2>/dev/null
   check "$ph: idleflow runs from its package, knows the harness, and finds an agent and its tier" 'has -F "(tier planner, from its definition)" "$scratch/port.out" && has -xF "harness: $ph" "$scratch/port.out"'
 done
