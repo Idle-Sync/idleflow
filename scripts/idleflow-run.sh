@@ -1707,7 +1707,8 @@ release_ports() { # release_ports [<task-id>]
 # (`uses:`). While a command of a task that uses one runs, that task holds it: a command of another
 # task (or another run, or another repo on this machine naming the same resource) waits for it, and
 # every command of the holding task in the same session goes on, so a server a task started never
-# blocks the task's own tests; that task's command from another session waits. A gate holds every
+# blocks the task's own tests; that task's command from another session waits, and so does any taker
+# while a holder an older idleflow wrote (no session in its owner) still runs. A gate holds every
 # declared resource.
 # Each resource is a folder of the user's temp folder, resources/<name>, holding its owner
 # (`<repo>\t<run id>\t<task>\t<session>`) and one file per process holding it, named by its pid, under the short
@@ -1796,11 +1797,15 @@ give_resource() { # give_resource <dir> <name>
   unlock_dir "$d.mutex"
 }
 # who holds a resource, for a message: its owner's run and task, and its repo
-resource_holder() { # resource_holder <dir> <name>
+resource_holder() { # resource_holder <dir> <name> [<asking owner>]
   local o r i t sid; o="$(cat "$1/$2/owner" 2>/dev/null || true)"
   [ -n "$o" ] || { echo "a command that has just ended"; return 0; }
   IFS=$'\t' read -r r i t sid <<< "$o"
   echo "$t of run $i in $(native_path "$r")${sid:+, session $sid}"
+  # the same task from a session that has ended (a cleared or restarted one): its job runs on
+  if [ -n "$sid" ] && [ -n "${3:-}" ] && [ "${o%$'\t'*}" = "${3%$'\t'*}" ] && [ "$sid" != "${3##*$'\t'}" ]; then
+    echo "  (this task's own job from another session; when that session is gone, end the job with idleflow-run.sh stop $t <job>)"
+  fi
 }
 # Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
 # it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
@@ -3703,9 +3708,9 @@ JSON
       [ -z "$busy" ] || lock_release
       lock_sig_check
       [ -n "$busy" ] || break
-      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy")" >&2; waited=1; fi
+      if [ -z "$waited" ]; then echo "[idleflow] waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy" "$owner")" >&2; waited=1; fi
       if [ $(( $(date +%s) - started )) -ge "$wait_s" ]; then
-        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
+        echo "[idleflow] gave up after ${wait_s}s waiting for the shared resource $busy, held by $(resource_holder "$dir" "$busy" "$owner"); the command did not run (exit $LOCK_BUSY, LOCK_WAIT_SECONDS): it is not a failure of the command" >&2
         trap - EXIT; exit "$LOCK_BUSY"
       fi
       sleep 1
