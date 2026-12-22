@@ -15,7 +15,6 @@ Subcommands:
   attribution                             hook on Bash: payload on stdin; exit 2 blocks an assistant credit under co_author_claude: no
   detach <cwd> <log> <pidfile> <command>  runs the command in its own session, output to log; writes its pid
   entries <file> <key>                    one "name<TAB>value" line per entry of the object at that top-level key
-  clip   <n> <text>                       the text cut to at most n characters (not bytes), "..." marking a cut
   unowned <file> <task-id> [<repo> <base>] NUL-separated paths on stdin; prints those the task may not change,
                                           with a base also its tests that only a wildcard covers
   outside <globs-json> [<repo> <base> [<shared-json>]]  the same for a list of globs
@@ -1389,11 +1388,6 @@ def cmd_port_free(port):
             continue
         sys.exit(1)
     sys.exit(0)
-
-
-def cmd_clip(n, text):
-    n = int(n)
-    print(text if len(text) <= n else text[: n - 3] + "...")
 
 
 # --- model tiers ------------------------------------------------------------
@@ -3236,7 +3230,7 @@ def main(argv):
     table = {
         "get": cmd_get, "getmany": cmd_getmany, "runid": cmd_runid, "set": cmd_set, "setmany": cmd_setmany, "inc": cmd_inc, "finish": cmd_finish,
         "own": cmd_own, "gate": cmd_gate, "guard": cmd_guard, "killguard": cmd_killguard, "attribution": cmd_attribution, "detach": cmd_detach, "entries": cmd_entries,
-        "unowned": cmd_unowned, "outside": cmd_outside, "clip": cmd_clip, "port-free": cmd_port_free,
+        "unowned": cmd_unowned, "outside": cmd_outside, "port-free": cmd_port_free,
         "routemap": cmd_routemap, "routelearn": cmd_routelearn, "routereport": cmd_routereport,
         "routeweights": cmd_routeweights, "routehint": cmd_routehint, "cleanuphook": cmd_cleanuphook,
         "contexthook": cmd_contexthook, "settingshook": cmd_settingshook,

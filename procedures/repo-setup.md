@@ -33,7 +33,7 @@ Write `exclude` or `gitignore` into `ignore_in:`, then run `bash "$RUN" ignore .
 
 **Commit subjects.** How a run's commit subjects read in `git log` and the pull request. Mark Recommended the one `bash "$RUN" commit-style` prints, with the evidence from `bash "$RUN" detect`'s `suggest commit_format:` line in its description when there is one:
 
-- **Conventional Commits** — a type and what changed (`feat: ...`, `fix: ...`), at most 72 characters; merges read `chore: merge <task title>`. Pros: what most tools and CI subject checks expect. Cons: the prefix reads oddly in a repo of plain sentences.
+- **Conventional Commits** — a type and what changed (`feat: ...`, `fix: ...`); merges read `chore: merge <task title>`. Pros: what most tools and CI subject checks expect. Cons: the prefix reads oddly in a repo of plain sentences.
 - **Plain sentences** — what changed, capitalised, no prefix; merges read `Merge <task title>`. Pros: matches a history of sentences. Cons: nothing a changelog or CI check can parse.
 
 Task and run ids go in the commit body (`Task:`, `Run:`), never the subject. Write `conventional` or `plain` into `commit_format:` (replacing a retired `idleflow`). Human not present: what `commit-style` printed, and say so.

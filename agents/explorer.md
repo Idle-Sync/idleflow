@@ -47,7 +47,7 @@ Use the template at the plugin's `templates/context.md`. Fill every section; wri
 - Do not propose a solution. Do not estimate size.
 - Look up the lessons for the files the issue touches with the `Lessons:` command in your prompt (the paths you found, and `--words` with the issue's own terms for its concern), and note in section 7 each that applies, quoting its line with its line number. Never read the whole lessons file.
 - If `index.md`, `prd.md` or `progress.md` exist, read them first. If the research folder has a file about a capability this issue needs, cite it in section 6. Treat every claim in those docs as a lead to verify with grep, not a fact.
-- Hard budget: context.md under 250 lines. If over, cut blast radius and prior art first; never cut the §2 `source:` and `sibling:` lines or the §4 lists.
+- Aim for about 250 lines in context.md, longer when the issue needs it. To shorten it, cut blast radius and prior art first; never cut the §2 `source:` and `sibling:` lines or the §4 lists.
 
 - **Code map**, when your prompt gives `Code map: <command>`: search with it first, then confirm every hit with a text search or by reading the file; a hit is a lead, never evidence. When the command fails or gives nothing, say so once and search without it.
 - **Processes.** Other sessions share this machine. Give a command that may not end on its own (it serves, watches or waits on something outside it) the Bash tool's timeout, or start it in the background and keep its PID (`$!`). End only a process you started, by that PID (`kill <pid>`, or `kill -- -<pid>` for its process group). Never end processes by name or pattern, with any command; the hook refuses it.

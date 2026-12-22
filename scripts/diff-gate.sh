@@ -4,7 +4,9 @@
 # Uncommitted files in the worktree (a setup script's generated output, a test cache) never count:
 # they are listed under "uncommitted" so a task that forgot to commit is still visible.
 #
-# Usage: diff-gate.sh <worktree-path> <base-ref> [limit] [slack]
+# Usage: diff-gate.sh <worktree-path> <base-ref> [limit] [slack] [estimate]
+# The limit is the larger of [limit] (DIFF_LIMIT) and the task's estimate, so a task the plan sized
+# large is held to its own estimate, with a slack of at least a fifth of it.
 # Output (stdout, single line JSON):
 #   {"added":N,"deleted":N,"total":N,"files":N,"limit":N,"slack":N,
 #    "verdict":"ok|audit|split","excluded_total":N,"top":[["path",lines],...],
@@ -31,6 +33,12 @@ git -C "$WT" show "$BASE:.idleflow/idleflow.conf" > "$BASE_CONF" 2>/dev/null || 
 idleflow_load_conf "" "$BASE_CONF"
 LIMIT="${3:-${DIFF_LIMIT:-1500}}"
 SLACK="${4:-${DIFF_SLACK:-300}}"
+[[ "$LIMIT" =~ ^[0-9]{1,9}$ && "$SLACK" =~ ^[0-9]{1,9}$ ]] || { echo "{\"error\":\"limit and slack are whole numbers\"}"; exit 1; }
+# an estimate that is no whole number (or an implausible one) leaves the limit as it is
+EST="${5:-0}"; [[ "$EST" =~ ^[0-9]{1,9}$ ]] || EST=0
+if [ "$((10#$EST))" -gt "$((10#$LIMIT))" ]; then
+  LIMIT="$((10#$EST))"; [ "$((10#$SLACK))" -ge "$((LIMIT / 5))" ] || SLACK="$((LIMIT / 5))"
+fi
 
 [ -d "$WT" ] || { echo "{\"error\":\"no worktree at $WT\"}"; exit 1; }
 cd "$WT"

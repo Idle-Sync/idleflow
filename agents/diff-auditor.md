@@ -13,8 +13,8 @@ Reply with exactly:
 
 ```
 verdict: split | accept | reject
-reason: <one paragraph, max 6 lines>
-split_plan: <only if split: 2-3 bullet sub-tasks with file globs, each estimated under the limit>
+reason: <one paragraph>
+split_plan: <only if split: 2-3 bullet sub-tasks with file globs, each one change a reviewer can follow alone>
 ```
 
 ## How to decide

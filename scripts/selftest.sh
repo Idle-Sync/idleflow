@@ -447,6 +447,13 @@ g2="$(bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 2>/dev/null)"
 check "gate ignores settings the task wrote"  'echo "$g2" | has "\"limit\":1500"'
 rm -rf "$wt/.idleflow"
 check "gate verdict split past slack"  'bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 10 5 | has "\"verdict\":\"split\""'
+# a task the plan sized larger is held to its own estimate, with a slack of at least a fifth of it
+gt="$(bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" | sed -n 's/^{"added":[0-9]*,"deleted":[0-9]*,"total":\([0-9]*\),.*/\1/p')"
+check "a larger estimate raises the task's limit and its slack; a bad limit stops the gate"  '[ "${gt:-0}" -gt 15 ] && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 1 0 "$((gt + 1))" | has "\"verdict\":\"ok\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 1 0 "$((gt - 1))" | has "\"limit\":$((gt - 1)),\"slack\":$(((gt - 1) / 5)),\"verdict\":\"audit\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 4500 | has "\"slack\":300," && ! bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" abc >/dev/null 2>&1'
+pl=.idleflow/runs/active/plan.md; [ ! -f "$pl" ] || cp "$pl" "$scratch/plan.bak"
+printf '%s\n' '## Tasks' '### T1: work' 'estimate_lines: 60   # lines' > "$pl"
+check "gate takes the estimate from the plan"  'bash "$RUN" gate T1 10 | has "\"limit\":60,"'
+if [ -f "$scratch/plan.bak" ]; then mv "$scratch/plan.bak" "$pl"; else rm -f "$pl"; fi
 check "gate with no exclude list"      'IDLEFLOW_CONF=/nonexistent bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" | has "\"excluded_total\":0"'
 check "gate rejects a bad base"        '! bash "$HERE/diff-gate.sh" "$wt" deadbeef >/dev/null 2>&1'
 bash "$RUN" set tasks.T1.base_sha null
@@ -1782,7 +1789,7 @@ printf '## Tasks\n\n### T6: keep the y line\n' > .idleflow/runs/active/plan.md
 pass_task T6 >/dev/null; bash "$RUN" merge T6 >/dev/null 2>&1
 subjects="$(git log -1 --format=%s HEAD)"; bodies="$(git log -1 --format=%b HEAD)"
 cc_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([A-Za-z0-9_./-]+\))?!?: [^ ]'
-check "the merge commit is a Conventional Commit" '[ "$(echo "$subjects" | grep -Ec "$cc_re")" = 1 ] && [ "$(echo "$subjects" | awk "length > 72" | wc -l | tr -d " ")" = 0 ]'
+check "the merge commit is a Conventional Commit" '[ "$(echo "$subjects" | grep -Ec "$cc_re")" = 1 ]'
 check "the run id moves to the commit body" '[ "$(echo "$bodies" | grep -c "^Run: ")" = 1 ] && echo "$bodies" | has -x "Task: T6"'
 check "a conventional merge says what merged, not the tool" '[ "$subjects" = "chore: merge keep the y line" ]'
 bash "$RUN" wt rm T6; bash "$RUN" finish done >/dev/null
@@ -1797,8 +1804,6 @@ pass_task T7 >/dev/null; bash "$RUN" merge T7 >/dev/null 2>&1
 git config --unset merge.log
 check "a plain merge is a plain sentence with the ids in the body" '[ "$(git log -1 --format=%s HEAD)" = "Merge Keep the \`z\` line, not \$(z) or \$HOME" ] && git log -1 --format=%b HEAD | has -x "Task: T7" && git log -1 --format=%b HEAD | has "^Run: "'
 check "the ids stay trailers when merge.log is set" '[ "$(git log -1 --format="%(trailers:key=Run,valueonly,separator=)" HEAD)" = "$(bash "$RUN" get id)" ]'
-long="$(printf "é%.0s" $(seq 1 80))"
-check "a long title is cut by characters, never inside one" '[ "$(LC_ALL=C idleflow_rt clip 72 "Merge $long")" = "Merge $(printf "é%.0s" $(seq 1 63))..." ]'
 bash "$RUN" wt rm T7; bash "$RUN" finish done >/dev/null
 cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"
 

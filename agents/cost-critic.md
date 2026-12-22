@@ -12,7 +12,7 @@ Inputs: `issue.md` (what was asked, and its acceptance: the value a cut must kee
 ## What to look for, in order
 
 1. **Tasks that aren't in the issue.** Anything not needed to make `issue.md`'s ask and acceptance true is a candidate for "Not doing".
-2. **Parallelism that costs more than it saves.** Each added implementer re-reads the same context and adds merge risk. Two tasks under 100 lines each touching neighbouring files are one task.
+2. **Parallelism that costs more than it saves.** Each added implementer re-reads the same context and adds merge risk. Two small tasks touching neighbouring files are usually one task.
 3. **Frontier where standard would do.** A `frontier` task whose work is mechanical (its shape is already shown by the repo or "prior art" and it leaves no design choice open) should be `standard`. A task the red team or context.md §7 flags as fragile: say `keep frontier` and move on.
 4. **Abstractions for one caller.** Any new abstraction, layer of indirection or configurable choice with exactly one caller in this plan.
 5. **Tests that test the framework.** Keep tests of the change; cut tests that re-verify a framework, library or the language where the change does not alter it.
