@@ -35,13 +35,15 @@ is_ui_file() {
     *node_modules/*|*/dist/*|dist/*|*/build/*|build/*|*/vendor/*|vendor/*|.idleflow/*|*.min.*) return 1 ;;
     *.test.*|*.spec.*|*.stories.*|*__tests__/*|*__mocks__/*|test/*|*/test/*|tests/*|*/tests/*|*fixtures/*|e2e/*|*/e2e/*) return 1 ;;
     *.html|*.htm|*.jsx|*.tsx|*.vue|*.svelte|*.css|*.scss|*.sass|*.less) return 0 ;;
+    # server-side templates are markup too
+    *.blade.php|*.erb|*.ejs|*.hbs|*.handlebars|*.mustache|*.njk|*.twig|*.liquid|*.jinja|*.jinja2|*.j2|*.cshtml|*.razor|*.eex|*.heex|*.leex|*.jsp|*.gohtml|*.tmpl) return 0 ;;
   esac
   return 1
 }
 
 files=()
 if [ "$#" -gt 0 ]; then
-  for f in "$@"; do [ -f "$f" ] && is_ui_file "$f" && files+=("$f"); done
+  for f in "$@"; do [ -f "$f" ] || continue; if is_ui_file "$f"; then files+=("$f"); else echo "ui-rules-scan: not a file type it reads, so not scanned: $f" >&2; fi; done
 else
   while IFS= read -r -d '' f; do [ -f "$f" ] && is_ui_file "$f" && files+=("$f"); done < <(git ls-files -z 2>/dev/null)
 fi
@@ -89,7 +91,7 @@ function selstar(s,   n, seg, i, sel) {
 FNR == 1 {
   if (kname != "") flush()
   rmwin = 0; instyle = 0
-  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte)$/)
+  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|jinja|jinja2|j2|cshtml|razor|eex|heex|leex|jsp|gohtml|tmpl)$/)
 }
 {
   line = $0
@@ -238,7 +240,7 @@ function scancont(s, ln,   t, e) {
   }
 }
 FNR == 1 {
-  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte)$/)
+  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|jinja|jinja2|j2|cshtml|razor|eex|heex|leex|jsp|gohtml|tmpl)$/)
   inscript = 0; instyle = 0; ldepth = 0; pv = ""; pc = ""; animated = 0; split("", labelled)
   scanned[FILENAME] = 1
   if (FILENAME in headat && !headwhere) headwhere = FILENAME ":" headat[FILENAME]
