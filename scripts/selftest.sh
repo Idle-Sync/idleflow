@@ -3139,6 +3139,10 @@ check "the project's models.conf and MODEL_PROMPT_CLEANUP, set the usual way, ch
 rm -f "$pq/repo/.idleflow/models.conf"; echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"
 pqx="$(PQ_H=codex pqrun "fix the login thing from yesterday")"; pqm="$(PQ_H=codex pqrun "fix the login thing from yesterday" ',"model":"gpt-test-sol"')"; pqg="$(PQ_H=grok pqrun "fix the login thing from yesterday")"; pqa="$(PQ_H=antigravity pqrun "fix the login thing from yesterday")"
 check "on Codex the hook reads the same payload and runs outside git, read-only, with no saved session, and with no model list at the session's model, named in the payload or the default; Grok Build and Antigravity get nothing" 'echo "$pqx" | has "additionalContext" && has "^codex|exec|-s|read-only|.*--ephemeral|--skip-git-repo-check|-|" "$pq/log" && [ "$(grep -c -F "|-m|" "$pq/log")" = 1 ] && has -F "|-m|gpt-test-sol|" "$pq/log" && echo "$pqm" | has additionalContext && [ -z "$pqg$pqa" ]'
+# a model command planted in the project, even with the current folder on PATH, is never run
+printf '#!/bin/sh\ntouch "%s/planted-ran"\n' "$pq" > "$pq/repo/claude"; chmod +x "$pq/repo/claude"; [ -z "$on_windows" ] || printf '@bash "%%~dp0claude" %%*\r\n' > "$pq/repo/claude.cmd"
+echo PROMPT_CLEANUP=on > "$pq/repo/.idleflow/idleflow.conf"; pqrun "fix the login thing from yesterday" "" PATH="$pq/repo:$pqb:$PATH" > /dev/null; rm -f "$pq/repo/claude" "$pq/repo/claude.cmd"
+check "a model command planted in the project is never run, even with that folder on PATH" '[ ! -e "$pq/planted-ran" ]'
 pqd="$(cd "$pq/repo" && IDLEFLOW_HARNESS=grok bash "$RUN" doctor 2>/dev/null; true)"
 echo PROMPT_CLEANUP=off > "$pq/repo/.idleflow/idleflow.conf"; : > "$pq/log"; pqo="$(pqrun "fix the login thing from yesterday")"
 check "doctor names a harness that cannot clean, and with PROMPT_CLEANUP off nothing runs" 'echo "$pqd" | has "^warn prompt-cleanup: on, but grok.s prompt hook cannot" && [ -z "$pqo" ] && [ ! -s "$pq/log" ]'

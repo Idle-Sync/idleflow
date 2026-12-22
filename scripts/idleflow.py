@@ -2544,7 +2544,17 @@ def cleanup_run(argv, ask):
     import shutil
     import subprocess
     import tempfile
-    found = shutil.which(argv[0])  # on Windows npm's .cmd shims too
+    # the command is looked up in absolute PATH folders only, never the current one: the hook runs in the
+    # project's folder, and on Windows a bare lookup tries that folder first (npm's .cmd shims are found)
+    here = os.path.realpath(os.getcwd())
+    found = None
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if not os.path.isabs(folder) or os.path.realpath(folder) == here:
+            continue
+        hit = shutil.which(argv[0], path=folder)
+        if hit and os.path.isabs(hit) and os.path.realpath(os.path.dirname(hit)) != here:
+            found = hit
+            break
     if not found:
         return ""
     argv = [found] + argv[1:]
