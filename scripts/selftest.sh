@@ -448,7 +448,8 @@ check "gate ignores settings the task wrote"  'echo "$g2" | has "\"limit\":1500"
 rm -rf "$wt/.idleflow"
 check "gate verdict split past slack"  'bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 10 5 | has "\"verdict\":\"split\""'
 # a task the plan sized larger is held to its own estimate, with a slack of at least a fifth of it
-check "a larger estimate raises the task's limit and its slack; a bad limit stops the gate"  'bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 10 5 60 | has "\"verdict\":\"ok\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 10 1 40 | has "\"limit\":40,\"slack\":8,\"verdict\":\"audit\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 4500 | has "\"slack\":300," && ! bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" abc >/dev/null 2>&1'
+gt="$(bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" | sed -n 's/^{"added":[0-9]*,"deleted":[0-9]*,"total":\([0-9]*\),.*/\1/p')"
+check "a larger estimate raises the task's limit and its slack; a bad limit stops the gate"  '[ "${gt:-0}" -gt 15 ] && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 1 0 "$((gt + 1))" | has "\"verdict\":\"ok\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 1 0 "$((gt - 1))" | has "\"limit\":$((gt - 1)),\"slack\":$(((gt - 1) / 5)),\"verdict\":\"audit\"" && bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" 4500 | has "\"slack\":300," && ! bash "$HERE/diff-gate.sh" "$wt" "$(git rev-parse HEAD)" abc >/dev/null 2>&1'
 pl=.idleflow/runs/active/plan.md; [ ! -f "$pl" ] || cp "$pl" "$scratch/plan.bak"
 printf '%s\n' '## Tasks' '### T1: work' 'estimate_lines: 60   # lines' > "$pl"
 check "gate takes the estimate from the plan"  'bash "$RUN" gate T1 10 | has "\"limit\":60,"'
