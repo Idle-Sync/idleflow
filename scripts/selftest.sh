@@ -1236,8 +1236,12 @@ cp "$d-conv.bak" .idleflow/conventions.md && rm -f "$d-conv.bak"; git add .idlef
 echo "--- the repo's gate"
 git add -u && commit -q -m "tidy before the gate"
 cp .idleflow/conventions.md "$d-conv.bak"
+bash "$RUN" new gate-later >/dev/null 2>&1; gl0="$(bash "$RUN" get gate)"
 printf 'gate: grep -q x src/keep.py && echo "gate-ok${CLAUDECODE:+ under an agent}"\n' >> .idleflow/conventions.md
 git add .idleflow/conventions.md && commit -q -m "gate"
+glo="$(bash "$RUN" approve gate)"; gl1="$(bash "$RUN" get gate)"
+check "a gate approved while a run that had none is active reaches that run" '[ -z "$gl0" ] && echo "$glo" | has "^the active run uses it from now on$" && [ "$gl1" = "grep -q x src/keep.py && echo \"gate-ok\${CLAUDECODE:+ under an agent}\"" ]'
+bash "$RUN" finish done >/dev/null 2>&1; git config --local --unset idleflow.approved-gate
 bash "$RUN" new gated >/dev/null 2>&1
 printf 'dirty\n' >> src/keep.py; bash "$RUN" approve gate >/dev/null
 check "the base gate refuses a dirty checkout" '! bash "$RUN" repo-gate base >/dev/null 2>&1'

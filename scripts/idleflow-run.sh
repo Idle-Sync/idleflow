@@ -6028,6 +6028,17 @@ Task: $tid"
     [ -n "$cmd" ] || { echo "approve: no committed $key in .idleflow/conventions.md" >&2; exit 1; }
     "${G[@]}" config --local "$(approval_key "$key")" "$(command_hash "$cmd")"
     echo "approved $key: $cmd"
+    # the active run took its copy of the commands at its start: one it had none of (a greenfield run's
+    # gate, agreed once there is code) reaches it now; one it already runs is kept until the next run
+    if [ -f "$ACTIVE/run.json" ]; then
+      had="$(idleflow_rt get "$ACTIVE/run.json" "$key" 2>/dev/null || true)"
+      case "$(idleflow_rt get "$ACTIVE/run.json" skipped 2>/dev/null || true)" in *"\"$key\""*) had=skipped;; esac
+      case "$had" in
+        ""|null) idleflow_rt set "$ACTIVE/run.json" "$key" "$(json_str "$cmd")"; echo "the active run uses it from now on";;
+        "$cmd"|skipped) ;;
+        *) echo "the active run keeps its own $key until it ends: $had";;
+      esac
+    fi
     ;;
   route)
     # parallel spawns route at once: every read-modify-write of the spawn records holds this lock
