@@ -6435,6 +6435,14 @@ Task: $tid"
       elif [ "$(printf '%s\n%s\n' 2.1.332 "$ccv" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = 2.1.332 ]; then check_line ok routing-messages "Claude Code $ccv routes your own messages"
       else check_line warn routing-messages "Claude Code $ccv cannot route your own messages (2.1.332 or later can); agents are still routed" "claude update"; fi
     fi
+    if [ "${PROMPT_CLEANUP:-off}" = on ]; then
+      case "$(harness)" in
+        claude|codex)
+          if [ "$(models_rt probe "$(harness)")" = - ]; then check_line warn prompt-cleanup "on, but config/models.conf has no probe line for $(harness), so no message is cleaned"
+          else check_line ok prompt-cleanup "on; each message you type goes to the model with a restatement beside it"; fi;;
+        *) check_line warn prompt-cleanup "on, but $(harness)'s prompt hook cannot add a restatement, so no message is cleaned" "/idleflow:customize PROMPT_CLEANUP off";;
+      esac
+    fi
 
     # a repo idleflow only visits (one-off fixes, or one person's use with no setup) has no setup to check
     unset_ok=""; if [ ! -f "$CONVENTIONS" ] && [ "$(purpose_value)" = oneoff ]; then unset_ok=1; fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runtime picker. Sourced by idleflow-run.sh, diff-gate.sh, selftest.sh and the hook scripts
-# (kill-guard, attribution-guard, ownership-guard, context-hook, route-classify).
+# (kill-guard, attribution-guard, ownership-guard, context-hook, route-classify, prompt-cleanup).
 #
 #   idleflow_rt <subcommand> [args...]
 #

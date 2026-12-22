@@ -188,6 +188,8 @@ def grok(top):
     # it reads Claude Code's agents and hooks, but no model of theirs, and documents its own name for the folder
     agent_files(top, lambda fields: "tools: %s\n" % fields["tools"] if "tools" in fields else "")
     hooks = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
+    # it drops what an allowing prompt-submit hook prints, so the prompt cleanup could only add a wait
+    hooks["hooks"].pop("UserPromptSubmit", None)
     write(os.path.join(top, "hooks", "hooks.json"),
           json.dumps({"hooks": hooks["hooks"]}, indent=2).replace("${CLAUDE_PLUGIN_ROOT}", "${GROK_PLUGIN_ROOT}") + "\n")
     write(os.path.join(top, ".claude-plugin", "plugin.json"), json.dumps(about(plugin, "grok"), indent=2) + "\n")
