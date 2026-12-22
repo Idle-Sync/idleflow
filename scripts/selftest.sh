@@ -3891,6 +3891,10 @@ mkdir -p "$rq/.idleflow"; printf 'mode: repo\n' > "$rq/.idleflow/conventions.md"
 rsn="$(cd "$rq" && bash "$RUN" snapshot 2>&1)"; rhead="$(git -C "$rq" show --name-only --format= HEAD)"
 check "snapshot leaves out a file the human changed before the run, says so, and commits idleflow's" 'echo "$rsn" | has "README.md had changes of yours before this run" && ! echo "$rhead" | has -x README.md && ! git -C "$rq" diff --quiet HEAD -- README.md && echo "$rhead" | has -x .idleflow/conventions.md'
 check "under purpose team the union merge rule is committed, so every clone has it" 'echo "$rhead" | has -x .gitattributes && grep -qxF ".idleflow/lessons.md merge=union" "$rq/.gitattributes"'
+# a file of the human's untracked at the start, then kept out of git, is no pathspec git would refuse
+printf 'docs/research/draft.md\n' >> "$rq/.git/info/exclude"; printf 'a lesson\n' >> "$rq/.idleflow/lessons.md"
+rsi="$(cd "$rq" && bash "$RUN" snapshot 2>&1)"; rsic=$?
+check "snapshot still commits once a file the human had before the run is ignored" '[ "$rsic" = 0 ] && git -C "$rq" show HEAD:.idleflow/lessons.md | has -x "a lesson"'
 git -C "$rq" remote add origin "$rq/no-such-remote"; git -C "$rq" update-ref refs/remotes/origin/main HEAD; git -C "$rq" branch -q -u origin/main 2>/dev/null
 rbh="$(cd "$rq" && bash "$RUN" behind 2>&1)"
 check "behind says so when the fetch fails, instead of reading as up to date" 'echo "$rbh" | has "^behind: the fetch failed"'
