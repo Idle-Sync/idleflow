@@ -17,7 +17,7 @@ Inputs in your prompt: the issue path, `context.md`, the draft `plan.md`, the le
 4. **The cases**, per task. For each acceptance criterion and each source above, the cases it needs, each in one line:
    - **what**: the behaviour, the boundary, the failure path or the recovery path, stated so a test can decide it;
    - **level**: unit, integration, end to end, a property test, or, under `System:`, fuzz, simulation or packaging, the lowest level that can catch it in this repo's test setup;
-   - **from**: `acceptance <n>`, `lesson <its heading>`, `finding <run id>/<file>`, `debt <its heading>`, or `research <file>#<section>`.
+   - **from**: `acceptance <n>`, `lesson [<the first entry in its brackets>] "<its first words>"`, `finding <run id>/<file>`, `debt <its heading>`, or `research <file>#<section>`.
 
    When your prompt gives `System: <folder>`, also:
    - a task whose `invariants:` names any: for each invariant (its heading in `<folder>/invariants.md`), property-based, fuzz or deterministic-simulation cases that try to break it, whichever fits the code it guards (concurrency: simulated interleavings and crashes under a fixed seed; storage: generated operation sequences checked against a model; protocol: fuzzed and reordered messages);
