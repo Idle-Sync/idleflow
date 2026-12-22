@@ -1899,7 +1899,7 @@ ended_without_code() { # ended_without_code <job dir>: 0 when it wrote the statu
 }
 # Containers a job's commands start (docker or podman run/create) carry idleflow's labels, added by a
 # wrapper first on the job's PATH: idleflow.run=<run>, idleflow.task=<run>/<task>, idleflow.job=<run>/
-# <task>/<n>. A container outlives the client that started it, so idleflow ends them itself: a job's
+# <task>/<n>, and idleflow.repo=<a hash of the repo's path>. A container outlives the client that started it, so idleflow ends them itself: a job's
 # when the job is stopped, a task's when its worktree goes, the run's when it ends. A container a job
 # starts for later commands (a database) keeps running until then; one without the labels is never
 # touched. Only the docker and podman commands a job runs are labelled: compose, buildx and clients
@@ -1924,7 +1924,7 @@ for a in "$@"; do
   if [ -n "$value" ]; then value=""; continue; fi
   case "$a" in -H|--host|-c|--context|--config|-l|--log-level|--connection|--url|--root|--runroot|--storage-driver) value=1; continue;; esac
   case "$a" in
-    run|create) [ -n "${IDLEFLOW_CONTAINER_JOB:-}" ] && args+=(--label "idleflow.run=${IDLEFLOW_CONTAINER_JOB%%/*}" --label "idleflow.task=${IDLEFLOW_CONTAINER_JOB%/*}" --label "idleflow.job=$IDLEFLOW_CONTAINER_JOB"); state=done;;
+    run|create) [ -n "${IDLEFLOW_CONTAINER_JOB:-}" ] && [ -n "${IDLEFLOW_CONTAINER_REPO:-}" ] && args+=(--label "idleflow.repo=$IDLEFLOW_CONTAINER_REPO" --label "idleflow.run=${IDLEFLOW_CONTAINER_JOB%%/*}" --label "idleflow.task=${IDLEFLOW_CONTAINER_JOB%/*}" --label "idleflow.job=$IDLEFLOW_CONTAINER_JOB"); state=done;;
     container|-*) ;;
     *) state=other;;
   esac
@@ -1935,13 +1935,16 @@ SHIM
     chmod +x "$1/$f.$$" && mv -f "$1/$f.$$" "$1/$f"
   done
 }
-end_containers() { # end_containers <run|task|job> <value>: removes the containers that carry that label
-  local tool ids
+# a run id is unique within a repo only, so every label filter also names the repo
+container_repo() { printf '%s' "$REPO" | git hash-object --stdin | cut -c1-16; }
+end_containers() { # end_containers <run|task|job> <value>: removes this repo's containers that carry that label
+  local tool ids repo
+  repo="$(container_repo)"; [ -n "$repo" ] || return 0
   # a value with an empty part could match more than one run's labels (podman reads an empty value as any)
   case "$2" in ""|-|null|/*|*/|*//*|-/*|null/*) return 0;; esac
   for tool in docker podman; do
     command -v "$tool" >/dev/null 2>&1 || continue
-    ids="$("$tool" ps -aq --filter "label=idleflow.$1=$2" 2>/dev/null || true)"
+    ids="$("$tool" ps -aq --filter "label=idleflow.repo=$repo" --filter "label=idleflow.$1=$2" 2>/dev/null || true)"
     [ -n "$ids" ] || continue
     # shellcheck disable=SC2086 # one id per word
     if "$tool" rm -f $ids >/dev/null 2>&1; then echo "[idleflow] removed the $tool containers of $1 $2: $(echo $ids)" >&2
@@ -3450,7 +3453,7 @@ JSON
     # writes it outlives a Ctrl+C to the group (stop --interrupt), which the command itself gets as usual
     printf -v pf '%q' "$jd/pid"; printf -v fin '%q' "$jd/finished"
     container_shims "$ACTIVE/bin"
-    PATH="$ACTIVE/bin:$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" \
+    PATH="$ACTIVE/bin:$PATH" IDLEFLOW_CONTAINER_JOB="$rid/$tid/$n" IDLEFLOW_CONTAINER_REPO="$(container_repo)" \
     in_task "$tid" "$dir" idleflow_rt detach "$dir" "$jd/log" "$jd/pid.runtime" \
       "echo \$\$ > $pf.tmp && mv $pf.tmp $pf; trap : INT; $q; rc=\$?; date +%s > $fin; echo \$rc > $st.tmp && mv $st.tmp $st" || { echo "exec: could not start the command" >&2; exit 1; }
     # the number first, so an agent whose call is cut short still knows which job to wait for
