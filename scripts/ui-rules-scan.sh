@@ -36,14 +36,15 @@ is_ui_file() {
     *.test.*|*.spec.*|*.stories.*|*__tests__/*|*__mocks__/*|test/*|*/test/*|tests/*|*/tests/*|*fixtures/*|e2e/*|*/e2e/*) return 1 ;;
     *.html|*.htm|*.jsx|*.tsx|*.vue|*.svelte|*.css|*.scss|*.sass|*.less) return 0 ;;
     # server-side templates are markup too
-    *.blade.php|*.erb|*.ejs|*.hbs|*.handlebars|*.mustache|*.njk|*.twig|*.liquid|*.jinja|*.jinja2|*.j2|*.cshtml|*.razor|*.eex|*.heex|*.leex|*.jsp|*.gohtml|*.tmpl) return 0 ;;
+    *.blade.php|*.erb|*.ejs|*.hbs|*.handlebars|*.mustache|*.njk|*.twig|*.liquid|*.html.jinja|*.html.jinja2|*.html.j2|*.cshtml|*.razor|*.eex|*.heex|*.leex|*.jsp|*.gohtml|*.html.tmpl) return 0 ;;
   esac
   return 1
 }
 
 files=()
 if [ "$#" -gt 0 ]; then
-  for f in "$@"; do [ -f "$f" ] || continue; if is_ui_file "$f"; then files+=("$f"); else echo "ui-rules-scan: not a file type it reads, so not scanned: $f" >&2; fi; done
+  unread=(); for f in "$@"; do [ -f "$f" ] || continue; if is_ui_file "$f"; then files+=("$f"); else unread+=("$f"); fi; done
+  [ "${#unread[@]}" = 0 ] || echo "ui-rules-scan: not a file type it reads, so not scanned: ${unread[*]}" >&2
 else
   while IFS= read -r -d '' f; do [ -f "$f" ] && is_ui_file "$f" && files+=("$f"); done < <(git ls-files -z 2>/dev/null)
 fi
@@ -91,7 +92,7 @@ function selstar(s,   n, seg, i, sel) {
 FNR == 1 {
   if (kname != "") flush()
   rmwin = 0; instyle = 0
-  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|jinja|jinja2|j2|cshtml|razor|eex|heex|leex|jsp|gohtml|tmpl)$/)
+  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|html\.jinja|html\.jinja2|html\.j2|cshtml|razor|eex|heex|leex|jsp|gohtml|html\.tmpl)$/)
 }
 {
   line = $0
@@ -175,7 +176,8 @@ function val(tag, name,   s, c, e) {
   s = substr(s, 2); e = index(s, c); if (!e) return "{}"
   return substr(s, 1, e - 1)
 }
-function spread(tag) { return tag ~ /\{\.\.\.|v-bind=|\$\$restProps|\$attrs/ }
+# attributes a template adds when it renders (a splat, an output tag, a tag helper) may carry what is checked
+function spread(tag) { return tag ~ /\{\.\.\.|v-bind=|\$\$restProps|\$attrs|\{\{|\{%|<%|\{@|asp-for=/ }
 function voidtag(t, ln,   nm, ty, id, v, k, where) {
   where = FILENAME ":" ln
   match(t, /^<[a-z]+/); nm = substr(t, 2, RLENGTH - 1)
@@ -240,7 +242,7 @@ function scancont(s, ln,   t, e) {
   }
 }
 FNR == 1 {
-  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|jinja|jinja2|j2|cshtml|razor|eex|heex|leex|jsp|gohtml|tmpl)$/)
+  css = (FILENAME ~ /\.(css|scss|sass|less)$/); sfc = (FILENAME ~ /\.(html|htm|vue|svelte|blade\.php|erb|ejs|hbs|handlebars|mustache|njk|twig|liquid|html\.jinja|html\.jinja2|html\.j2|cshtml|razor|eex|heex|leex|jsp|gohtml|html\.tmpl)$/)
   inscript = 0; instyle = 0; ldepth = 0; pv = ""; pc = ""; animated = 0; split("", labelled)
   scanned[FILENAME] = 1
   if (FILENAME in headat && !headwhere) headwhere = FILENAME ":" headat[FILENAME]
@@ -313,7 +315,8 @@ FNR == 1 {
     s = line; done = 0
     while (!done && match(s, /[^ =-]>[^<>{}]*<[\/A-Za-z]/)) {
       seg = substr(s, RSTART + 2, RLENGTH - 4); s = substr(s, RSTART + RLENGTH - 1)
-      if (seg !~ /[A-Za-z]/ || seg ~ /=|;|&&|\|\||`/) continue
+      # a segment that is a template call, not text, is skipped
+      if (seg !~ /[A-Za-z]/ || seg ~ /=|;|&&|\|\||`/ || seg ~ /^[ \t]*@/) continue
       if (seg ~ /\.\.\./) { hit("typography", where, "three dots where an ellipsis belongs"); done = 1 }
       else if (seg ~ /["'"'"']/) { hit("typography", where, "a straight quote where a typographic one belongs"); done = 1 }
     }
