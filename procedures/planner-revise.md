@@ -16,8 +16,6 @@ When your prompt gives `decisions.md`, every line in it is decided. Never overru
 
 **A split.** When the diff gate splits a task, your prompt gives the auditor's sub-tasks and the files the split task changed; its work is finished and its branch kept. Write each sub-task with `from: <the split task's id>`. Give every file the split task changed, shared files included, to exactly one sub-task's `owns:`, a test from before the split task by its full path (`idleflow-run.sh wt add` starts each sub-task with the split task's changes to the files it owns; `idleflow-run.sh plan-check` refuses a split that leaves a changed file unowned). A sub-task's `estimate_lines` counts the lines it brings over plus what it still adds. Say in its `notes` what it brings over.
 
-**The test design follows the plan.** When a revision merges, splits, renames or removes tasks, or moves work from one task to another, and the run folder holds `test-design.md`, move each case there under the heading of the task that now owns its criterion, and drop a heading no task has any more, so the two files never name different owners.
-
 Every earlier version of the plan is kept beside it as `plan.<n>.md`; the highest number is the plan before this revision. When a decision takes back one the plan already applied, never rebuild the earlier plan from memory or from the resolution lines: start from the newest kept version written before the taken-back decision was applied (its `Q<n>` not yet answered, or its item not yet in "Debate resolution"), then apply every decision made since, the new one included.
 
 ## Test design (plan item 5c)
