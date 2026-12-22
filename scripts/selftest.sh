@@ -1835,8 +1835,12 @@ check "mvp under learning: shadow runs as normal, as blitz does" 'echo "$out" | 
 out="$(bash "$RUN" modes --care fast 2>"$scratch/modes.err")"
 check "a care not on the ladder is normal, with a warning that names the ladder" 'echo "$out" | has -x "care: normal" && has -F "is not blitz, mvp, normal or strict; using normal" "$scratch/modes.err"'
 printf 'asking: sideways\ncare: strict\n' >> .idleflow/conventions.md
-out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
+# a run that has not recorded its modes yet reads them from the conventions
+bash "$RUN" set asking null; bash "$RUN" set care null; out="$(bash "$RUN" modes 2>"$scratch/modes.err")"
 check "conventions set the modes, and an unknown one is normal with a warning" 'echo "$out" | has -x "care: strict" && echo "$out" | has -x "asking: normal" && has -F "is not pair, normal or autopilot; using normal" "$scratch/modes.err"'
+# once recorded, a care the run stepped up to stays: modes with no option prints it and changes nothing
+bash "$RUN" modes --care normal >/dev/null 2>&1; mk="$(bash "$RUN" modes 2>&1)"
+check "modes with no option keeps the modes a run recorded, a step-up included" '[ "$mk" = "$(printf "asking: normal\ncare: normal")" ] && [ "$(bash "$RUN" get care)" = normal ]'
 out="$(bash "$RUN" modes --care blitz --asking autopilot)"
 check "a run takes other modes for itself alone" 'echo "$out" | has -x "care: blitz" && echo "$out" | has -x "asking: autopilot" && [ "$(bash "$RUN" get care)" = blitz ] && has -x "care: strict" .idleflow/conventions.md && ! bash "$RUN" modes --fast 2>/dev/null'
 bash "$RUN" set learning '"shadow"'; out="$(bash "$RUN" modes --care blitz 2>"$scratch/modes.err")"; bash "$RUN" set learning null
