@@ -35,6 +35,7 @@ outside services: <each, or none>
 
 ## Bugs
 ### L<n>. <title>   severity: blocking | major | minor
+rarity: <common | occasional | rare>: <the conditions that must all hold for it to occur>
 lifecycle: <the lifecycle>
 scenario: <the starting state, then each step with its simulated time>
 rule: <the rule that fails>
