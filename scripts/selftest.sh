@@ -2100,6 +2100,7 @@ rid="$(bash "$RUN" new resume-me 2>/dev/null)"
 wr1="$(bash "$RUN" wt add T1 2>/dev/null)"; ( cd "$wr1" && echo r1 >> src/keep.py && git add src/keep.py && commit -m "keep r1" )
 printf '## Tasks\n\n### T1: keep r1\n\n### T2: keep r2\n\n### T3: keep r3\n\n### T4: four\n\n### T5: five\n\n### T6: six\n\n### T7: seven\n\n### T8: eight\n\n### T9: nine\n\n### T10: ten\n\n### T11: eleven\n\n### T12: twelve\n\n### T13: thirteen\n\n### T14: fourteen\n\n### T15: fifteen\n\n### T16: sixteen\n\n### T17: seventeen\n\n### T18: eighteen\n' > .idleflow/runs/active/plan.md
 pass_task T1 >/dev/null; bash "$RUN" merge T1 >/dev/null 2>&1
+check "a merge moves the commit the plan counts as checked on, so a resume never names the run's own merges" '[ "$(bash "$RUN" get plan_base)" = "$(git rev-parse HEAD)" ]'
 # tasks that stopped at different points: T4 mid-build, T5 and T6 built, all from the base before
 # the branch moved on; T5's file is then written differently on the branch, so its commits no longer apply
 wr4="$(bash "$RUN" wt add T4 2>/dev/null)"; ( cd "$wr4" && echo f4 > src/t4.py && git add src/t4.py && commit -m "four" )
@@ -2253,6 +2254,15 @@ check "a second resume never overwrites the branch the first one kept" '[ "$(git
 check "a resume run again on the active run goes on where it is" 'bash "$RUN" resume "$rid" >/dev/null 2>&1 && [ "$(bash "$RUN" get id)" = "$rid" ]'
 bash "$RUN" finish "done" >/dev/null
 check "resume refuses a run that finished done, and a name that is no run" '! bash "$RUN" resume "$rid" 2>/dev/null && ! bash "$RUN" resume no-such-run 2>/dev/null && ! bash "$RUN" resume ../x 2>/dev/null'
+# a run stopped before any task, and the branch gained a commit from elsewhere since its plan was checked
+mrid="$(bash "$RUN" new moved-base 2>/dev/null)"; printf '%s\n' '## Tasks' '### T1: one' 'owns: [src/**]' 'acceptance:' '  - A1: ok → verify: true' > .idleflow/runs/active/plan.md
+mpc="$(bash "$RUN" plan-check 2>&1)"; mpc="$?: $mpc"; mpb="$(bash "$RUN" get plan_base)"; bash "$RUN" finish needs-human >/dev/null
+echo moved > src/moved.py && git add src/moved.py && commit -m "moved under the plan"
+mout="$(bash "$RUN" resume "$mrid" 2>&1)"
+check "a resume names the commits that reached the branch since the plan was checked" '[ "${mpc%%:*}" = 0 ] && echo "$mout" | has -F "moved: ${mpb:0:12}..$(git rev-parse HEAD | cut -c1-12), 1 commit since the plan was checked"'
+bash "$RUN" plan-check >/dev/null 2>&1; mout2="$(bash "$RUN" resume "$mrid" 2>&1)"
+check "once the plan is checked again on the moved branch, a resume names no move" '[ "$(bash "$RUN" get plan_base)" = "$(git rev-parse HEAD)" ] && ! echo "$mout2" | has "^moved:"'
+bash "$RUN" finish needs-human >/dev/null
 git branch -q -D "idleflow/$rid/T3-before-resume" "idleflow/$rid/T3-before-resume-2" "idleflow/$rid/T5-before-resume" "idleflow/$rid/T1-away"; git branch -q -D elsewhere
 
 echo "--- a design system file only for a repo with a UI"

@@ -4,6 +4,8 @@
 
 For each debate point, write one of these in the plan's "Debate resolution" section: `accepted — <what changed>`, `rejected — <why, in one sentence>`, or `deferred to human — <the question>`. Adjudicate; do not re-litigate. When the critics disagree and neither is clearly right, prefer the version that ships less code.
 
+When your prompt gives `Moved: <range>`, the branch gained those commits after this plan was written: read their log and diff, and revise every task whose files, interfaces, acceptance or estimate they change.
+
 When your prompt gives `decisions.md`, every line in it is decided. Never overrule one; if applying it breaks an acceptance criterion, apply it anyway and name the criterion under "Open questions for the human". When the file has two lines for one id, the later one is the decision.
 - `Q<n>:` answers that open question: apply it everywhere the plan depends on it (the Goal, every task's acceptance, notes and levers, "Not doing", "Verification after merge"), then rewrite the question as `- Q<n>: answered — <answer>`. A `default` answer keeps what the plan assumed.
 - `[AUTOMATED DECISIONS TAKEN BY AGENT]` tags a decision made for a human not present: its line `- [AUTOMATED DECISIONS TAKEN BY AGENT] <id>: <answer>` reads as `<id>: <answer>`; the `reason:` and `skipped:` lines under it are its record, not decisions.
