@@ -1821,7 +1821,7 @@ resource_holder() { # resource_holder <dir> <name> [<asking owner>]
   if [ -n "$sid" ] && [ -n "${3:-}" ] && [ "${o%$'\t'*}" = "${3%$'\t'*}" ] && [ "$sid" != "${3##*$'\t'}" ]; then
     echo "  (this task's own job from another session; when that session is gone, end the job with idleflow-run.sh stop $t <job>)"
   fi
-  [ -z "${3:-}" ] || [ "$o" != "$3" ] || echo "  (another --alone run of this task; this one starts when it ends)"
+  local f; if [ -n "${3:-}" ] && [ "$o" = "$3" ]; then for f in "$1/$2"/pids/*; do [ ! -s "$f" ] || { echo "  (another --alone run of this task)"; break; }; done; fi
 }
 # Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
 # it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
