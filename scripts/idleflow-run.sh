@@ -3797,11 +3797,11 @@ JSON
   lock)
     # Holds shared resources while a command runs (see with_resources); exec and the gates call it
     # with the owner of the task, and a person may run a command by hand with it.
-    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""; alone=""
+    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""; alone_mark=""
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
       case "$1" in
         --owner) owner="${2:-}"; shift 2 || shift;;
-        --alone) alone=1; shift;;
+        --alone) alone_mark=1; shift;;
         --waited) waited_file="${2:-}"; shift 2 || shift;;
         --wait) wait_s="${2:-}"; shift 2 || shift
           [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "lock: --wait takes whole seconds, 1 or more" >&2; exit 2; };;
@@ -3830,7 +3830,7 @@ JSON
       busy=""
       LOCK_BUSY_FILES=1
       for r in "${names[@]}"; do
-        if take_resource "$dir" "$r" "$owner" "$alone"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
+        if take_resource "$dir" "$r" "$owner" "$alone_mark"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
       done
       [ -z "$busy" ] || lock_release
       lock_sig_check
