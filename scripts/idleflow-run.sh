@@ -15,7 +15,8 @@
 #                                            build, fix (a round still fixing) or remedy (a rejection no round answers
 #                                            yet) (tasks.<id>.resume_at), rebased when the branch moved on; the rest
 #                                            start afresh, keeping their retries and fixes counts. --save-work commits a
-#                                            task worktree's uncommitted work first
+#                                            task worktree's uncommitted work first. A moved: line names the commits
+#                                            that reached the branch from elsewhere since the plan was checked
 #   idleflow-run.sh wt add <task-id> --keep        -> the worktree of a task a resume kept, on its branch as it is (its base kept)
 #   idleflow-run.sh wt add <task-id> [base-ref]    -> creates the task's worktree and branch, records its base sha, runs the approved
 #                                            worktree_setup there (exit 6: setup failed, 7: not approved, 8: the plan
@@ -2395,8 +2396,9 @@ history_ready() {
 # shared with the team (history_in: repo): the history and the decisions log are committed alone, so
 # they reach every clone; says why when one cannot be
 history_commit() { # history_commit <run id>
-  local hf hfs=()
+  local hf hfs=() rj="$RUNS/$1/run.json"
   ! history_local || return 0
+  [ -f "$rj" ] || rj="$ACTIVE/run.json"
   for hf in .idleflow/idleflow-work-history.md .idleflow/decisions.md; do
     [ -f "$REPO/$hf" ] || continue
     if "${G[@]}" check-ignore -q --no-index -- "$hf"; then
@@ -2407,7 +2409,7 @@ history_commit() { # history_commit <run id>
     hfs+=("$hf")
   done
   [ ! -f "$("${G[@]}" rev-parse --absolute-git-dir)/MERGE_HEAD" ] || { echo "work history: a merge is in progress, so ${hfs[*]} was not committed; commit it by hand" >&2; return 1; }
-  if ! "${G[@]}" add -- "${hfs[@]}" || ! { "${G[@]}" diff --cached --quiet -- "${hfs[@]}" || gcommit -m "chore: work history of run $1" -- "${hfs[@]}"; }; then
+  if ! "${G[@]}" add -- "${hfs[@]}" || ! { "${G[@]}" diff --cached --quiet -- "${hfs[@]}" || { gcommit -m "chore: work history of run $1" -- "${hfs[@]}" && plan_base_follow "$rj"; }; }; then
     echo "work history: ${hfs[*]} could not be committed; commit it by hand" >&2; return 1
   fi
 }
@@ -2599,6 +2601,20 @@ purpose_local() { case "$(purpose_value)" in solo|oneoff) return 0;; *) return 1
 # task. The ids `merge` writes as trailers go in a git note instead (refs/notes/idleflow), which stays
 # in this clone unless the human pushes it, and a missing git identity is never filled in with idleflow's.
 if purpose_local; then IDENTITY=(); fi
+# The commit the plan was last checked on (plan-check sets it), so a resume can name the commits that
+# came from elsewhere since. A commit of the run's own (snapshot, merge, work history) moves it on only
+# when it sits right on it, so one from elsewhere in between is still named.
+plan_base_here() {
+  idleflow_rt set "$ACTIVE/run.json" plan_base "\"$("${G[@]}" rev-parse HEAD)\""
+}
+plan_base_follow() { # plan_base_follow [<run.json>], right after the run's own commit
+  local f="${1:-$ACTIVE/run.json}" pb
+  [ -f "$f" ] || return 0
+  pb="$(idleflow_rt get "$f" plan_base 2>/dev/null || true)"
+  case "$pb" in ""|null) return 0;; esac
+  [ "$("${G[@]}" rev-parse -q --verify HEAD^ 2>/dev/null || true)" = "$pb" ] || return 0
+  idleflow_rt set "$f" plan_base "\"$("${G[@]}" rev-parse HEAD)\""
+}
 commit_ids() { # commit_ids <trailer lines>: sets ids, the arguments that add them to a commit, none when incognito
   ids=(); purpose_local || ids=(-m "$1")
 }
@@ -4058,6 +4074,7 @@ JSON
     rm -f "$tracked"
     if [ -s "$problems" ]; then awk '!seen[$0]++' "$problems"; rm -f "$problems"; exit 1; fi
     rm -f "$problems"
+    plan_base_here
     echo "plan-check: every file each task names is in its owns: or shared_files, and no task owns a protected file"
     ;;
   commit-style)
@@ -4419,6 +4436,7 @@ Task: $tid"
     if "${G[@]}" ${IDENTITY[@]+"${IDENTITY[@]}"} merge --no-ff --no-log -q "${merge_msg[@]}" "$br"; then
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.t_merge" "$(date +%s)"
       idleflow_rt set "$ACTIVE/run.json" "tasks.$tid.merge_sha" "\"$("${G[@]}" rev-parse HEAD)\""
+      plan_base_follow
       if purpose_local; then
         "${G[@]}" notes --ref=idleflow add -f -m "$id" HEAD 2>/dev/null ||
           echo "merge $tid: merged, but its run could not be noted on the commit, so the lists of past runs leave it out" >&2
@@ -4559,6 +4577,7 @@ Task: $tid"
       echo "snapshot: nothing to commit"
     else
       gcommit -m "docs: project conventions and run inputs" -- "${commit_files[@]}"
+      plan_base_follow
       echo "snapshot: committed $("${G[@]}" rev-parse --short HEAD)"
     fi
     # setup is over: the run now uses the conventions it just committed
@@ -4689,6 +4708,17 @@ Task: $tid"
     idleflow_rt set "$ACTIVE/run.json" status '"building"'
     idleflow_rt usage "$ACTIVE/run.json" open >/dev/null 2>&1 || true
     echo "resumed $rid: merged:${merged:- none}; to go on:${goon:- none}; to build again:${again:- none}; split:${split:- none} (tasks the run never started are built as planned)"
+    # commits that reached the branch from elsewhere since the plan was checked: the plan check sees
+    # only file ownership, so the plan and context.md may describe code that changed under them
+    pb="$(idleflow_rt get "$ACTIVE/run.json" plan_base 2>/dev/null || true)"
+    at="$("${G[@]}" rev-parse HEAD)"
+    case "$pb" in ""|null|"$at") ;; *)
+      if "${G[@]}" merge-base --is-ancestor "$pb" HEAD 2>/dev/null; then
+        n="$("${G[@]}" rev-list --count "$pb..HEAD")"; w=commits; [ "$n" != 1 ] || w=commit
+        echo "moved: ${pb:0:12}..${at:0:12}, $n $w since the plan was checked"
+      else
+        echo "moved: ${pb:0:12}..${at:0:12}, a rewritten branch that no longer holds ${pb:0:12}, the commit the plan was checked on"
+      fi;; esac
     ;;
   ci)
     sub="${1:-}"; job="${2:-}"; id="$(active_id)"
