@@ -59,12 +59,13 @@
 #                                            Python bytecode of the checkout's own code is cleared first, so the source runs as it is.
 #                                            A task whose plan section has uses: [<resource>...] holds those shared resources
 #                                            while the job runs, waiting for another task that holds one (the wait counts in --limit)
-#   idleflow-run.sh lock [--wait <s>] <resource>... -- <command...> -> runs a command while holding shared resources, waiting up
+#   idleflow-run.sh lock [--wait <s>] [--alone] <resource>... -- <command...> -> runs a command while holding shared resources, waiting up
 #                                            to LOCK_WAIT_SECONDS (or <s>) for whoever holds one; exit 69 without running it when
 #                                            the wait runs out (repo-gate and group-gate then exit 69 too, never as a red gate).
 #                                            exec and the gates use it; every command of one task shares a hold, which lasts
 #                                            while the command itself runs (a server job holds it until stopped), not for
-#                                            processes it leaves behind
+#                                            processes it leaves behind. --alone (exec's too; the gates always): never
+#                                            beside another --alone command, of the same task included
 #   idleflow-run.sh wait <task-id> <job>           -> waits for a job again, the same way
 #   idleflow-run.sh stop <task-id> <job> [--interrupt] -> ends a job and every process it started; --interrupt sends
 #                                            INT first, as Ctrl+C would, and stops it only if it still runs 5 s later
@@ -1785,15 +1786,19 @@ resource_mutex() { # resource_mutex <resource folder>: 0 when this shell holds <
 # Who holds a resource: the repo, the run, the task and the session. Commands of one task in one session
 # share what it holds (a server it started and the tests that use it); another session's job of the same
 # task waits, so two sessions never work one resource at once. Without a session id, the task alone.
+# A whole test run (a gate, a reviewer's checks) takes it --alone: it shares with the task's other
+# commands but never with another --alone run, so two runs of one task never meet on the resource.
 lock_owner() { printf '%s\t%s\t%s\t%s' "$REPO" "$1" "$2" "${CLAUDE_CODE_SESSION_ID:-}"; } # lock_owner <run id> <task>
-take_resource() { # take_resource <dir> <name> <owner>: 0 when this shell now holds it for <owner>
-  local d="$1/$2" rc=1
+take_resource() { # take_resource <dir> <name> <owner> [alone]: 0 when this shell now holds it for <owner>
+  local d="$1/$2" rc=1 f
   resource_mutex "$d" || return 1
   resource_prune "$d"
   if [ ! -d "$d" ]; then
-    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && : > "$d/pids/${BASHPID:-$$}" && rc=0
+    mkdir -p "$d/pids" && printf '%s\n' "$3" > "$d/owner" && printf '%s' "${4:-}" > "$d/pids/${BASHPID:-$$}" && rc=0
   elif [ "$(cat "$d/owner" 2>/dev/null || true)" = "$3" ]; then
-    : > "$d/pids/${BASHPID:-$$}" && rc=0
+    rc=0
+    if [ -n "${4:-}" ]; then for f in "$d"/pids/*; do [ ! -s "$f" ] || rc=1; done; fi
+    [ "$rc" != 0 ] || printf '%s' "${4:-}" > "$d/pids/${BASHPID:-$$}" || rc=1
   fi
   unlock_dir "$d.mutex"
   return "$rc"
@@ -1816,6 +1821,7 @@ resource_holder() { # resource_holder <dir> <name> [<asking owner>]
   if [ -n "$sid" ] && [ -n "${3:-}" ] && [ "${o%$'\t'*}" = "${3%$'\t'*}" ] && [ "$sid" != "${3##*$'\t'}" ]; then
     echo "  (this task's own job from another session; when that session is gone, end the job with idleflow-run.sh stop $t <job>)"
   fi
+  [ -z "${3:-}" ] || [ "$o" != "$3" ] || echo "  (another --alone run of this task; this one starts when it ends)"
 }
 # Runs a command while holding the named shared resources; with none, runs it as it is. The seconds
 # it waited for them go to <waited file>, so a gate's time is its own. Exit 69 (LOCK_BUSY): a resource
@@ -1825,7 +1831,7 @@ with_resources() { # with_resources <owner> <waited file> <command...>, the name
   local owner="$1" waited="$2" names=() r; shift 2
   while IFS= read -r r; do [ -z "$r" ] || names+=("$r"); done <<< "$NAMES_IN"
   if [ "${#names[@]}" = 0 ]; then "$@"; return; fi
-  bash "$HERE/idleflow-run.sh" lock --owner "$owner" --waited "$waited" --wait "${LOCK_WAIT_SECONDS:-1800}" "${names[@]}" -- "$@"
+  bash "$HERE/idleflow-run.sh" lock --owner "$owner" --alone --waited "$waited" --wait "${LOCK_WAIT_SECONDS:-1800}" "${names[@]}" -- "$@"
 }
 # The repo's own commands (setup, gate, tests, preview) run as they would for a person or in CI.
 # Tools change behaviour when they see they run under an agent (Astro's preview detaches, for one),
@@ -3453,9 +3459,10 @@ JSON
     ;;
   exec)
     tid="${1:?task-id}"; check_task_id "$tid"; shift
-    limit=""; on_base=""
+    limit=""; on_base=""; alone=()
     while :; do
       case "${1:-}" in
+        --alone) alone=(--alone); shift;;
         --limit)
           limit="${2:-}"; shift 2 || shift
           [[ "$limit" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "exec: --limit takes whole seconds, 1 or more" >&2; exit 1; };;
@@ -3464,7 +3471,7 @@ JSON
       esac
     done
     [ "${1:-}" = -- ] && shift
-    [ "$#" -gt 0 ] || { echo "usage: idleflow-run.sh exec <task-id> [--limit <seconds>] [--base] -- <command...>" >&2; exit 1; }
+    [ "$#" -gt 0 ] || { echo "usage: idleflow-run.sh exec <task-id> [--limit <seconds>] [--base] [--alone] -- <command...>" >&2; exit 1; }
     rid="$(active_id)"
     dir="$(wt_path "$tid")"; [ -d "$dir" ] || { echo "exec: no worktree for $tid (idleflow-run.sh wt add $tid first)" >&2; exit 1; }
     if [ -n "$on_base" ]; then dir="$(base_worktree "$tid")" || exit $?; fi
@@ -3477,7 +3484,14 @@ JSON
     # what ran and where, so a job cited as evidence can be checked: "base <sha>" or "task"
     printf '%s\n' "$q" > "$jd/command"
     if [ "${#uses[@]}" -gt 0 ]; then
-      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(lock_owner "$rid" "$tid")" --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
+      # the repo's gate as a job is a whole test run, said or not
+      for k in gate gate_quick; do
+        [ "${#alone[@]}" = 0 ] || break
+        g="$(idleflow_rt get "$ACTIVE/run.json" "$k" 2>/dev/null || true)"
+        case "$g" in ""|null) continue;; esac
+        if [ "$*" = "$g" ] || { [ "$#" = 3 ] && [ "$2" = -c ] && [ "$3" = "$g" ]; }; then alone=(--alone); fi
+      done
+      printf -v q '%q ' bash "$HERE/idleflow-run.sh" lock --owner "$(lock_owner "$rid" "$tid")" ${alone[@]+"${alone[@]}"} --wait "${LOCK_WAIT_SECONDS:-1800}" "${uses[@]}" -- "$@"
     fi
     if [ -n "$on_base" ]; then echo "base $(task_base "$tid")" > "$jd/checkout"; else echo task > "$jd/checkout"; fi
     # the start is a whole second, so the deadline is one more: a job always gets its full limit
@@ -3783,10 +3797,11 @@ JSON
   lock)
     # Holds shared resources while a command runs (see with_resources); exec and the gates call it
     # with the owner of the task, and a person may run a command by hand with it.
-    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""
+    owner=""; wait_s="${LOCK_WAIT_SECONDS:-1800}"; names=(); waited_file=""; alone=""
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
       case "$1" in
         --owner) owner="${2:-}"; shift 2 || shift;;
+        --alone) alone=1; shift;;
         --waited) waited_file="${2:-}"; shift 2 || shift;;
         --wait) wait_s="${2:-}"; shift 2 || shift
           [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "lock: --wait takes whole seconds, 1 or more" >&2; exit 2; };;
@@ -3795,7 +3810,7 @@ JSON
       esac
     done
     [ "${1:-}" = -- ] && shift
-    if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: idleflow-run.sh lock [--wait <seconds>] <resource>... -- <command...>" >&2; exit 2; fi
+    if [ "${#names[@]}" = 0 ] || [ "$#" = 0 ]; then echo "usage: idleflow-run.sh lock [--wait <seconds>] [--alone] <resource>... -- <command...>" >&2; exit 2; fi
     [ -n "$owner" ] || owner="$(lock_owner "$(idleflow_rt get "$ACTIVE/run.json" id 2>/dev/null || echo -)" "${IDLEFLOW_TASK:-pid ${BASHPID:-$$}}")"
     dir="$(resource_dir)" || exit 1; mkdir -p "$dir"
     # taken in one order, all or none at a time, so two holders never each wait on the other
@@ -3815,7 +3830,7 @@ JSON
       busy=""
       LOCK_BUSY_FILES=1
       for r in "${names[@]}"; do
-        if take_resource "$dir" "$r" "$owner"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
+        if take_resource "$dir" "$r" "$owner" "$alone"; then LOCK_TAKEN+=("$r"); else busy="$r"; break; fi
       done
       [ -z "$busy" ] || lock_release
       lock_sig_check
