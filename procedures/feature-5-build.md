@@ -25,7 +25,7 @@ Before the group's worktrees: the services check (step 0, "The services the test
    - the task's plan extract: paste the output of `bash "$RUN" extract <task-id>` (the one exception to the no-paste rule);
    - the absolute paths of `context.md` and `.idleflow/conventions.md`;
    - `co_author_claude: <value>` (from `AGENTS.md` or `CLAUDE.md`; `no` when absent), `Commit format: <what bash "$RUN" commit-style prints>`, with `, no ids` after it under a purpose `solo` or `oneoff` (`bash "$RUN" purpose`);
-   - `Run commands with: bash "<absolute path of idleflow-run.sh>" exec <task-id> -- <command>`;
+   - `Run commands with: bash "<absolute path of idleflow-run.sh>" exec <task-id> -- <command>, with --alone before -- for a whole test or gate run`;
    - `Repo gate: <command>`, or `Repo gate: none` when `bash "$RUN" get gate` is empty (under `gate_runs: once`, the line that paragraph names);
    - `Known base failures: <absolute path>` when `.idleflow/runs/active/known-failures.md` exists; `Care: strict` under that mode;
    - for a `ui: true` task: the `design.md`, `DESIGN_SYSTEM` and `${CLAUDE_PLUGIN_ROOT}/procedures/design.md` paths; when the repo has an approved preview, the commands that start and stop it, as the design reviewer gets them; and `Component installer: bash "<absolute path of idleflow-run.sh>" component-add <task-id> <name>` when `bash "$RUN" get component_add` is not empty;

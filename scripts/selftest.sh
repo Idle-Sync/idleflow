@@ -1255,6 +1255,26 @@ ssa="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --wait 1 
 ssb="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-b bash "$RUN" lock --wait 1 device -- echo other-ran 2>&1)"; ssbrc=$?
 touch "$rel"; wait "$lk"
 check "the same task's command from another session waits for the holder, and one from the holder's session goes on" '[ "$ssarc" = 0 ] && echo "$ssa" | has -x same-ran && [ "$ssbrc" = 69 ] && ! echo "$ssb" | has other-ran && echo "$ssb" | has "session sess-a"'
+# one --alone run of a task waits for another of the same task and session; a plain command of it shares with both
+rm -f "$rel"; IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --alone device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -n "$(ls -A "$utmp/resources/device/pids" 2>/dev/null)" ] && break; sleep 0.1; done
+ala="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --wait 1 device -- echo plain-ran 2>&1)"; alarc=$?
+alb="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --alone --wait 1 device -- echo alone-ran 2>&1)"; albrc=$?
+touch "$rel"; wait "$lk"
+check "an --alone run of a task waits for another one of it, and a plain command of the task goes on beside it" '[ "$alarc" = 0 ] && echo "$ala" | has -x plain-ran && [ "$albrc" = 69 ] && ! echo "$alb" | has alone-ran && echo "$alb" | has -F "another --alone run of this task"'
+rm -f "$rel"; IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock device -- sh -c "$(hold_until "$rel")" & lk=$!
+for _ in $(seq 1 600); do [ -n "$(ls -A "$utmp/resources/device/pids" 2>/dev/null)" ] && break; sleep 0.1; done
+alc="$(IDLEFLOW_TASK=T9 CLAUDE_CODE_SESSION_ID=sess-a bash "$RUN" lock --alone --wait 1 device -- echo alone-beside 2>&1)"; alcrc=$?
+touch "$rel"; wait "$lk"
+check "an --alone run goes on beside a plain command of its task, such as the server its tests use" '[ "$alcrc" = 0 ] && echo "$alc" | has -x alone-beside'
+# the repo's gate run as a job of a task is an --alone run without saying so
+gsaved="$(bash "$RUN" get gate)"; rm -f "$rel"; ggate="$(hold_until "$rel")"; bash "$RUN" set gate "$(printf '%s' "$ggate" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')"
+bash "$RUN" exec T1 -- bash -c "$ggate" > /dev/null 2>&1 & e1=$!
+for _ in $(seq 1 600); do [ -n "$(ls -A "$utmp/resources/integration-db/pids" 2>/dev/null)" ] && break; sleep 0.1; done
+bash "$RUN" exec T1 --limit 3 -- bash -c "$ggate" > /dev/null 2>&1; ggrc=$?; ggn=0; for ggj in .idleflow/runs/active/tasks/T1/jobs/*; do [ "${ggj##*/}" -le "$ggn" ] || ggn="${ggj##*/}"; done; gglog="$(cat ".idleflow/runs/active/tasks/T1/jobs/$ggn/log")"
+touch "$rel"; wait "$e1"
+case "$gsaved" in ""|null) bash "$RUN" set gate null;; *) bash "$RUN" set gate "$(printf '%s' "$gsaved" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')";; esac
+check "a task's gate run as a job waits for another gate run of the task" '[ "$ggrc" = 124 ] && echo "$gglog" | has -F "another --alone run of this task"'
 mkdir -p "$utmp/resources/device.mutex"; touch -t 202001010000 "$utmp/resources/device.mutex"
 check "a mutex its taker left without a holder is cleared once it is old" 'bash "$RUN" lock --wait 3 device -- true 2>/dev/null && [ ! -d "$utmp/resources/device.mutex" ]'
 check "lock refuses a name that is not a resource name, and a missing command" '! bash "$RUN" lock "Bad Name" -- true 2>/dev/null && ! bash "$RUN" lock device 2>/dev/null'
